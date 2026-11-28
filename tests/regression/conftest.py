@@ -33,6 +33,16 @@ def pytest_configure(config):
             RUN_INFO["firmware file"] = "%s (md5 %s)" % (os.path.basename(path), hashlib.md5(f.read()).hexdigest())
 
 
+def pytest_collection_modifyitems(items):
+    """The safety rules and the bench checks run first: a run on a bench that is not ready stops early."""
+    def stage(item):
+        if item.path.name == "test_guard.py":
+            return 0
+        return 1 if item.get_closest_marker("bench") else 2
+
+    items.sort(key=stage)
+
+
 def pytest_terminal_summary(terminalreporter):
     if RUN_INFO:
         terminalreporter.section("test bench")
