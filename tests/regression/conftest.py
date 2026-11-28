@@ -100,14 +100,26 @@ def dev_gg(bench_env, record_testsuite_property):
 
 
 @pytest.fixture(scope="session")
-def guest_gg(dev_gg):
-    """Dev-GG, signed in as the non-admin factory user. Its password is taken from factory_settings.ini."""
+def admin_credentials(bench_env):
+    """(user, password) of the administrator."""
+    return bench_env.first("DEV_GG_USER", "GG_USER"), bench_env.first("DEV_GG_PASSWORD", "GG_PASSWORD")
+
+
+@pytest.fixture(scope="session")
+def guest_credentials():
+    """(user, password) of the non-admin factory user, taken from factory_settings.ini."""
     ini = open(os.path.join(REPO_ROOT, "factory_settings.ini"), encoding="utf-8").read()
 
     def factory(key):
         return re.search(key + r'=\\?"([^"\\]*)', ini).group(1)
 
-    return Gateway(dev_gg.base, factory("FACTORY_GUEST_USERNAME"), factory("FACTORY_GUEST_PASSWORD"))
+    return factory("FACTORY_GUEST_USERNAME"), factory("FACTORY_GUEST_PASSWORD")
+
+
+@pytest.fixture(scope="session")
+def guest_gg(dev_gg, guest_credentials):
+    """Dev-GG, signed in as the non-admin factory user."""
+    return Gateway(dev_gg.base, *guest_credentials)
 
 
 @pytest.fixture(scope="session")

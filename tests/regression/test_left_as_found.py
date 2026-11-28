@@ -11,7 +11,7 @@ pytestmark = pytest.mark.bench
 
 def test_no_made_up_detectors_or_lines_on_dev_gg(dev_gg):
     assert [d["id"] for d in dev_gg.devices() if testdata.is_test_device(d["id"])] == []
-    assert [line["id"] for line in dev_gg.lines() if line["id"] == testdata.TEST_LINE] == []
+    assert [line["id"] for line in dev_gg.lines() if testdata.is_test_line(line["id"])] == []
 
 
 def test_dev_gg_configuration_is_as_found(dev_gg):
