@@ -1,3 +1,12 @@
+# v1.6.1
+
+## Bugfixes
+- **Gateway entities in Home Assistant got other entity IDs with v1.6.0 on installations from before v1.3.0**: v1.6.0 gave the entities of the gateway device itself - status, free heap, core temperature, last reset reason, firmware update, restart and the four switches - the `unique_id` they had up to v1.2.x. Home Assistant still knew the entities of that time and brought them back with their old entity IDs, e.g. `sensor.genius_gateway_status_2` instead of `sensor.genius_gateway_<mac>_status`. Gateways set up with v1.3.0 or later kept their entity IDs; smoke detectors and alarm lines were never affected
+    - The entities of the gateway device now have a `unique_id` no earlier version used: `genius-gateway-<mac>_main_<object>`, e.g. `genius-gateway-1a2b3c4d5e6f_main_status`
+    - On the first MQTT connect after the upgrade the gateway clears each of these configs once and publishes it again with the new `unique_id`. Home Assistant creates the entities anew and builds their entity IDs from device and entity name, as up to v1.5.0 - so an upgrade from v1.5.0 keeps the entity IDs, and the IDs that v1.6.0 changed come back. Entities renamed by hand after v1.6.0 keep their IDs as long as they match these names
+    - The gateway records the switch in `/config/ha-identity.json` and does it only once. It clears these configs first, waits three seconds for Home Assistant to drop the entities, then publishes them anew
+    - Customizations of these entities in Home Assistant (display name, icon, area, disabled) are lost once, as Home Assistant creates them anew; their history continues under the same entity ID
+
 # v1.6.0
 
 ## Home Assistant: Entity IDs Follow the Detector Location

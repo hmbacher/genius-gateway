@@ -126,7 +126,7 @@ The gateway device publishes:
 {
   "~": "homeassistant/genius-gateway-1a2b3c4d5e6f",
   "name": "Status",
-  "unique_id": "genius-gateway-1a2b3c4d5e6f_status",
+  "unique_id": "genius-gateway-1a2b3c4d5e6f_main_status",
   "state_topic": "genius-gateway/1a2b3c4d5e6f/status",
   "value_template": "{{ value }}",
   "icon": "mdi:heart-pulse",
@@ -200,7 +200,7 @@ The gateway publishes two diagnostic sensors that share a common state topic for
 {
   "~": "homeassistant/genius-gateway-1a2b3c4d5e6f",
   "name": "Free Heap",
-  "unique_id": "genius-gateway-1a2b3c4d5e6f_free_heap",
+  "unique_id": "genius-gateway-1a2b3c4d5e6f_main_free_heap",
   "state_topic": "~/diagnostics/state",
   "value_template": "{{value_json.free_heap_percent|round(1)}}",
   "unit_of_measurement": "%",
@@ -233,7 +233,7 @@ The gateway publishes two diagnostic sensors that share a common state topic for
 {
   "~": "homeassistant/genius-gateway-1a2b3c4d5e6f",
   "name": "Core Temperature",
-  "unique_id": "genius-gateway-1a2b3c4d5e6f_core_temp",
+  "unique_id": "genius-gateway-1a2b3c4d5e6f_main_core_temp",
   "state_topic": "~/diagnostics/state",
   "value_template": "{{value_json.core_temp|round(1)}}",
   "unit_of_measurement": "°C",
@@ -267,7 +267,7 @@ The gateway publishes two diagnostic sensors that share a common state topic for
 {
   "~": "homeassistant/genius-gateway-1a2b3c4d5e6f",
   "name": "Last Reset Reason",
-  "unique_id": "genius-gateway-1a2b3c4d5e6f_reset_reason",
+  "unique_id": "genius-gateway-1a2b3c4d5e6f_main_reset_reason",
   "state_topic": "~/diagnostics/state",
   "value_template": "{{value_json.reset_reason}}",
   "device_class": "enum",
@@ -367,7 +367,7 @@ The gateway publishes two diagnostic sensors that share a common state topic for
 {
   "~": "homeassistant/genius-gateway-1a2b3c4d5e6f",
   "name": "Restart",
-  "unique_id": "genius-gateway-1a2b3c4d5e6f_restart",
+  "unique_id": "genius-gateway-1a2b3c4d5e6f_main_restart",
   "command_topic": "~/restart/command",
   "payload_press": "PRESS",
   "icon": "mdi:restart",
@@ -430,7 +430,7 @@ Four switches provide remote control of gateway configuration settings that affe
 {
   "~": "homeassistant/genius-gateway-1a2b3c4d5e6f",
   "name": "Alert on Unknown Detectors",
-  "unique_id": "genius-gateway-1a2b3c4d5e6f_alert_unknown",
+  "unique_id": "genius-gateway-1a2b3c4d5e6f_main_alert_unknown",
   "state_topic": "~/gateway/state",
   "value_template": "{{ value_json.alert_unknown }}",
   "command_topic": "~/gateway/alert_unknown/set",
@@ -534,7 +534,7 @@ The gateway publishes an update entity that integrates with Home Assistant's upd
 {
   "~": "homeassistant/genius-gateway-1a2b3c4d5e6f",
   "name": "Firmware Update",
-  "unique_id": "genius-gateway-1a2b3c4d5e6f_firmware_update",
+  "unique_id": "genius-gateway-1a2b3c4d5e6f_main_firmware_update",
   "state_topic": "~/update/state",
   "command_topic": "~/update/install",
   "payload_install": "INSTALL",

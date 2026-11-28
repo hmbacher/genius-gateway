@@ -143,6 +143,9 @@ Name shown in Home Assistant's device registry. The factory default is `Genius G
     - **Smoke detectors and alarm lines are untouched.** Their discovery topics never contained the Device Name, and their `unique_id` is unchanged, so Home Assistant updates them in place. Entity IDs, history, and automations all survive.
     - **The gateway's own entities** (status, free heap, core temperature, restart button, the configuration switches, the firmware update entity) are re-registered under the new device identity. Because the old configs are cleared first, they reclaim their previous entity IDs, so automations referencing them keep working and recorder history - which is keyed by entity ID - is retained.
 
+    !!! note "Fixed in v1.6.1 for gateways from before v1.3.0"
+        v1.6.0 gave the gateway's own entities the `unique_id` they had up to v1.2.x. On gateways that were connected to Home Assistant before v1.3.0, Home Assistant brought back the entities of that time with their old entity IDs (for example `sensor.genius_gateway_status_2`). Since v1.6.1 these entities use a `unique_id` of their own (`genius-gateway-<mac>_main_<object>`): on the first MQTT connect after the upgrade the gateway publishes them once anew, and Home Assistant builds their entity IDs from device and entity name again - the IDs of v1.5.0. Display names, icons or areas set for these entities in Home Assistant have to be set again.
+
     Two things are worth checking afterwards:
 
     - **Home Assistant** :material-arrow-right: *Settings* :material-arrow-right: *Devices & Services* :material-arrow-right: *MQTT*: if a duplicate gateway device is still listed after a restart of Home Assistant, delete it manually.
