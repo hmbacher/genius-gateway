@@ -51,7 +51,15 @@ They are enforced in code (`bench/guard.py`), not left to the person who starts 
 - Radio tests only run while Prod-GG is proven to be off - its status topic on the broker says
   `offline`. Otherwise they are skipped; in a release run (`--release`) that counts as a failure.
 - A test restores every setting it changes.
-- Tests only use made-up smoke detectors and alarm lines, never the IDs of a real installation.
+- Tests only use made-up smoke detectors and alarm lines, never the IDs of a real installation. They add,
+  change and delete single smoke detectors; they never replace the whole list.
+- Before the first test the smoke detectors, alarm lines and settings of Dev-GG are saved to a file in
+  `reports/backups/` (never committed - it holds real room names and serial numbers). After the last
+  test, whatever of them is missing is put back, and the run counts as failed.
+- The last tests check that nothing was left behind or lost: on Dev-GG, on the broker, in Home Assistant.
+
+`tests/test_ha_integration.py` is not part of the suite. It replaces the whole smoke detector list and
+is meant for a gateway without real smoke detectors.
 
 ## Running
 

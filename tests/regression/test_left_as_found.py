@@ -24,13 +24,16 @@ def test_nothing_of_the_suite_is_retained_on_the_broker(broker):
 
 @pytest.mark.ha
 def test_home_assistant_is_as_found(ha):
-    """No entity, device or area more than before - Home Assistant needs a moment to drop removed devices."""
+    """No entity, device or area more than before, and none less - Home Assistant needs a moment to drop
+    removed devices."""
     end = time.time() + 30
     while True:
         now = ha.genius_inventory()
         new = {part: sorted(set(now[part]) - set(ha.found[part])) for part in ("entities", "devices", "areas")}
-        if not any(new.values()) or time.time() >= end:
+        gone = {part: sorted(set(ha.found[part]) - set(now[part])) for part in ("entities", "devices", "areas")}
+        if not (any(new.values()) or any(gone.values())) or time.time() >= end:
             break
         time.sleep(3)
     named = dict(new, areas=[now["areas"][a] for a in new["areas"]])
     assert not any(new.values()), "left in Home Assistant: %s" % named
+    assert not any(gone.values()), "missing in Home Assistant: %s" % dict(gone, areas=[ha.found["areas"][a] for a in gone["areas"]])

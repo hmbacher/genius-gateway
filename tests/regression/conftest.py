@@ -13,10 +13,13 @@ from bench.env import REPO_ROOT, BenchEnv, find_env_file
 from bench.gateway import Gateway
 from bench.guard import BenchError, check_device_under_test, radio_tests_allowed
 from bench.homeassistant import HomeAssistant
-from bench.snapshot import gateway_configuration
+from bench.snapshot import backup, gateway_configuration, restore
 
 # What the run was made against - shown in the summary and written to the JUnit report.
 RUN_INFO = {}
+
+# Backups of the device under test: real room names and serial numbers, never committed.
+BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports", "backups")
 
 
 def pytest_addoption(parser):
@@ -41,13 +44,19 @@ def pytest_collection_modifyitems(items):
     """The safety rules and the bench checks run first - a run on a bench that is not ready stops early -
     and the check that nothing was left behind runs last."""
     def stage(item):
-        if item.path.name == "test_guard.py":
+        if item.path.name in ("test_guard.py", "test_snapshot.py"):
             return 0
         if item.path.name == "test_left_as_found.py":
             return 9
         return 1 if item.get_closest_marker("bench") else 2
 
     items.sort(key=stage)
+
+
+def pytest_sessionfinish(session):
+    """A run after which the device under test had to be repaired is never a successful run."""
+    if ("RESTORED" in RUN_INFO or "RESTORE FAILED" in RUN_INFO) and session.exitstatus == 0:
+        session.exitstatus = 1
 
 
 def pytest_terminal_summary(terminalreporter):
@@ -77,8 +86,9 @@ def broker(bench_env):
 
 @pytest.fixture(scope="session")
 def dev_gg(bench_env, record_testsuite_property):
-    """Dev-GG, signed in as administrator. The identity check runs before any test touches it, and its
-    configuration is recorded as `found` for the final check."""
+    """Dev-GG, signed in as administrator. The identity check runs before any test touches it. Its smoke
+    detectors, alarm lines and settings are saved to a file first; after the last test, whatever of them is
+    missing is put back."""
     base = bench_env.url("DEV_GG_URL", "GG_URL")
     try:
         gg = Gateway(base, bench_env.first("DEV_GG_USER", "GG_USER"), bench_env.first("DEV_GG_PASSWORD", "GG_PASSWORD"))
@@ -95,8 +105,19 @@ def dev_gg(bench_env, record_testsuite_property):
         if key in RUN_INFO:
             record_testsuite_property(key, RUN_INFO[key])
     gg.mac_id = mac
+    saved, path = backup(gg, BACKUP_DIR, "dev-gg-%s" % mac)
+    RUN_INFO["backup"] = path
     gg.found = gateway_configuration(gg)
-    return gg
+    yield gg
+
+    try:
+        gg.sign_in()
+        restored = restore(gg, saved)
+    except Exception as e:  # noqa: BLE001 - the run must end with a clear message, whatever went wrong
+        RUN_INFO["RESTORE FAILED"] = "%s: %s - restore Dev-GG by hand from %s" % (type(e).__name__, e, path)
+    else:
+        if restored:
+            RUN_INFO["RESTORED"] = "Dev-GG was not left as found: " + "; ".join(restored)
 
 
 @pytest.fixture(scope="session")
