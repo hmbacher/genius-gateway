@@ -4,40 +4,44 @@ icon: tabler/smart-home
 
 # Smart Home Integration
 
-Genius Gateway offers two levels of smart home integration via MQTT, allowing you to choose between simple alarm notifications and full Home Assistant device integration with comprehensive automation capabilities.
+Genius Gateway offers three ways of smart home integration via MQTT: simple alarm and fault notifications, a tree of plain values for any smart home system, and full Home Assistant device integration with comprehensive automation capabilities. They work independently of each other and can be switched on together.
 
 | Approach | Description | Best for |
 |----------|-------------|----------|
-| [Simple Alarm Publishing](#simple-alarm-publishing) | Basic fire alarm notifications - and optionally battery warnings and faults - forwarded to your smart home system without individual device tracking. | Quick setup, simple alarm notifications for all smart home systems with MQTT interface |
-| [Home Assistant Integration](#home-assistant-integration) |Full device integration with automatic discovery, individual detector tracking, and rich automation possibilities. | Home Assistant users, detailed monitoring, advanced automation scenarios |
+| [Simple Alarm Publishing](#simple-alarm-publishing) | Basic fire alarm notifications - and optionally battery warnings and faults - forwarded to your smart home system without individual device tracking. | Quick setup, simple alarm and fault notifications for all smart home systems with MQTT interface |
+| [MQTT Value Tree](#mqtt-value-tree) | Every value of every smoke detector and alarm line on a topic of its own, as plain text - alarm, faults, location, alarm line and more. | openHAB, ioBroker, Node-RED, FHEM and other systems that bind MQTT topics directly to items or datapoints |
+| [Home Assistant Integration](#home-assistant-integration) | Full device integration with automatic discovery, individual detector tracking, and rich automation possibilities. | Home Assistant users, detailed monitoring, advanced automation scenarios |
 
-| Feature | Simple Alarm Publishing | Home Assistant Integration |
-|---------|:-----------------------:|:--------------------------:|
-| **Setup Complexity** | :material-star::material-star::material-star:<br>Minimal - one topic | :material-star:<br>Moderate - add detectors |
-| **Detector Configuration** | :material-star::material-star::material-star:<br>Not required | :material-star:<br>Required |
-| **Device Tracking** | :material-close: | **:material-check:**<br>Individual Devices |
-| **Location Information** | :material-close: | **:material-check:**<br>Customizable |
-| **Automation Capabilities** | :material-star:<br>Basic - single trigger | :material-star::material-star::material-star:<br>Advanced - per detector |
-| **Platform Support** | :material-star::material-star::material-star:<br>Any MQTT platform | :material-star::material-star:<br>Home Assistant optimized |
-| **Unknown Detectors** | **:material-check:**<br>Supported | **:material-check:**<br>Supported |
-| **Battery Warnings & Faults** | **:material-check:**<br>Summary topic (registered detectors) | **:material-check:**<br>Per detector, live |
-| **Historical Data**<br>(besides Genius Gateway) | :material-star:<br>Limited | :material-star::material-star::material-star:<br>Full Home Assistant history |
-| **Alarm Lines** | :material-close: | **:material-check:**<br>Individual Devices |
-| **Line Test Triggering** | :material-close: | **:material-check:**<br>Remote Control |
-| **Fire Alarm Triggering** | :material-close: | **:material-check:**<br>Remote Control |
-| **Gateway Monitoring** | :material-close: | **:material-check:**<br>Device Status & Diagnostics |
-| **Remote Gateway Control** | :material-close: | **:material-check:**<br>Restart & Settings |
+| Feature | Simple Alarm Publishing | MQTT Value Tree | Home Assistant Integration |
+|---------|:-----------------------:|:---------------:|:--------------------------:|
+| **Setup Complexity** | :material-star::material-star::material-star:<br>Minimal - one topic, a second one for faults | :material-star::material-star:<br>Low - switch it on, add detectors | :material-star:<br>Moderate - add detectors |
+| **Detector Configuration** | :material-star::material-star::material-star:<br>Not required for alarms | :material-star:<br>Required | :material-star:<br>Required |
+| **Fire Alarms** | **:material-check:**<br>One topic for all detectors, with the number alarming | **:material-check:**<br>Per detector, per alarm line and overall | **:material-check:**<br>Per detector |
+| **Battery Warnings & Faults** | **:material-check:**<br>Optional fault topic: one summary of all registered detectors | **:material-check:**<br>Per detector, one topic per flag; counts per alarm line and overall | **:material-check:**<br>Per detector, live |
+| **Unknown Detectors** | **:material-check:**<br>Alarms, if processing them is enabled | :material-close: | **:material-check:**<br>Supported |
+| **Device Tracking** | :material-close: | **:material-check:**<br>Individual detectors | **:material-check:**<br>Individual Devices |
+| **Location Information** | :material-close: | **:material-check:**<br>Topic per detector | **:material-check:**<br>Customizable |
+| **Payload Format** | JSON | Plain text: `true` / `false`, a number or text | Home Assistant entities (MQTT Discovery) |
+| **Automation Capabilities** | :material-star:<br>Basic - single trigger | :material-star::material-star:<br>Per detector and per alarm line | :material-star::material-star::material-star:<br>Advanced - per detector |
+| **Platform Support** | :material-star::material-star::material-star:<br>Any MQTT platform | :material-star::material-star::material-star:<br>Any MQTT platform | :material-star::material-star:<br>Home Assistant optimized |
+| **Historical Data**<br>(besides Genius Gateway) | :material-star:<br>Limited | :material-star::material-star:<br>Per value, kept by your system | :material-star::material-star::material-star:<br>Full Home Assistant history |
+| **Alarm Lines** | :material-close: | **:material-check:**<br>Name, alarm and counts per line | **:material-check:**<br>Individual Devices |
+| **Line Test Triggering** | :material-close: | :material-close: | **:material-check:**<br>Remote Control |
+| **Fire Alarm Triggering** | :material-close: | :material-close: | **:material-check:**<br>Remote Control |
+| **Gateway Monitoring** | Online / offline only<br>([status topic](../api/mqtt-topics.md#device-status-topic-lwt)) | Online / offline only<br>([status topic](../api/mqtt-topics.md#device-status-topic-lwt)) | **:material-check:**<br>Device Status & Diagnostics |
+| **Remote Gateway Control** | :material-close: | :material-close: | **:material-check:**<br>Restart & Settings |
 
 ## Simple Alarm Publishing
 
 ### Overview
 
-Simple alarm publishing provides a straightforward way to integrate fire alarm detection into your smart home system. When any smoke detector in range triggers an alarm, Genius Gateway publishes a message to a central MQTT topic.
+Simple alarm publishing provides a straightforward way to integrate fire alarm detection into your smart home system. When any smoke detector in range triggers an alarm, Genius Gateway publishes a message to a central MQTT topic. Optionally, battery warnings and faults of the registered smoke detectors go to a second topic.
 
 **Key Characteristics:**
 
 - **Single topic** for all alarm events
-- **No device configuration** required in Genius Gateway
+- **Optional fault topic** with a status summary - low battery, device faults, radio link faults, dismounting - see [Battery Warnings and Faults](#battery-warnings-and-faults)
+- **No device configuration** required in Genius Gateway for alarms
 - **Detects unknown detectors** within radio range (if enabled)
 - **System agnostic** - compatible with any MQTT-capable smart home platform
 
@@ -68,6 +72,54 @@ To enable simple alarm publishing:
 
 !!! gg "Works with Known and Unknown Detectors"
     Simple Alarm Publishing works with or without smoke detectors configured in Genius Gateway. However, if no smoke detectors are configured, [processing alarms from unknown smoke detectors](gateway-settings.md#process-alerts-from-unknown-smoke-detectors) **must** be enabled for Genius Gateway to detect and forward fire alarms.
+
+## MQTT Value Tree {#mqtt-value-tree}
+
+### Overview
+
+For smart home systems other than Home Assistant - openHAB, ioBroker, Node-RED, FHEM or a shell script - the MQTT value tree publishes every value of every registered smoke detector and alarm line to a topic of its own, as plain text: `true` / `false`, a number or text. There is no JSON to parse - a topic can be bound directly to an item, a datapoint or a flow.
+
+**Key Characteristics:**
+
+- **One topic per value** below a root topic, by default `genius-gateway/<mac>`
+- **Plain text payloads**, retained on the broker
+- **Per smoke detector**: alarm, location, serial numbers, alarm line, battery low, device fault, radio link fault, dismounted, reported missing - and for *FM Pro X* modules last seen and signal strength
+- **Per alarm line**: name, alarm, the number of alarming and faulty detectors, the number of detectors
+- **Overall**: alarm, the number of alarming and faulty detectors
+- **Publishes only** - line test and fire alarm are triggered via [Home Assistant](#alarm-lines) or the [REST API](../api/http-api.md)
+
+Example, with the default root:
+
+```
+genius-gateway/1a2b3c4d5e6f/alarm                              false
+genius-gateway/1a2b3c4d5e6f/devices/3/location                 Hallway
+genius-gateway/1a2b3c4d5e6f/devices/3/battery_low              false
+genius-gateway/1a2b3c4d5e6f/devices/3/line_id                  2119672224
+genius-gateway/1a2b3c4d5e6f/lines/2119672224/fault_count       0
+```
+
+### How It Works
+
+1. **Detection**: Genius Gateway keeps the current values of all registered smoke detectors and alarm lines up to date from the radio packets it receives
+2. **Publishing**: Only changes are published - alarms and faults within about a second
+3. **Unknown values**: A value nobody reported has no payload - battery low, faults and dismounting stay empty until the smoke detector announced them or an acoustic readout delivered them
+4. **Reconnect**: After every (re)connect the whole tree is published again, and topics of deleted smoke detectors are cleared
+
+!!! note "Registered smoke detectors only"
+    Unlike the alarm topic of Simple Alarm Publishing, the value tree only covers smoke detectors registered in Genius Gateway - alarms of unknown smoke detectors do not appear in it.
+
+See the [MQTT API - MQTT Value Tree](../api/mqtt-topics.md#mqtt-value-tree) for all topics and the publishing behaviour.
+
+### Configuration Requirements
+
+To enable the MQTT value tree:
+
+1. **[Configure MQTT broker connection](../setup/connections.md#mqtt)** - Set up connection to your MQTT broker
+2. **[Enable the MQTT Value Tree](../setup/connections.md#mqtt-value-tree)** - Optionally set a root topic of your own
+3. **[Add devices to Genius Gateway](../setup/configure-gateway.md)** - Register smoke detectors and/or alarm lines
+
+!!! tip "Is the gateway still there?"
+    The values stay on the broker when the gateway goes offline. Watch the [device status topic](../api/mqtt-topics.md#device-status-topic-lwt) (`online` / `offline`) to notice an outage - with the default root it sits right next to the tree (`genius-gateway/<mac>/status`).
 
 ## Home Assistant Integration
 
@@ -386,6 +438,7 @@ The Button Entities provides comparable functionality to the Web Interface for s
 
 - **[Configure Gateway](../setup/configure-gateway.md)** - Step-by-step setup guide for both integration types
 - **[Connections - MQTT](../setup/connections.md#mqtt)** - Detailed MQTT configuration including broker setup and authentication
+- **[Connections - MQTT Value Tree](../setup/connections.md#mqtt-value-tree)** - Switch on the value tree and set its root topic
 - **[Gateway Settings](gateway-settings.md)** - Enable unknown detector processing and automatic alarm line discovery
 - **[Device Management](device-management.md)** - Adding and managing smoke detectors in Genius Gateway
 - **[Alarm Lines Management](alarm-lines-management.md)** - Configure alarm lines and understand MQTT integration capabilities
