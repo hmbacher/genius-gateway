@@ -63,9 +63,12 @@ cd tests/regression
 python -m pytest test_guard.py             # no hardware
 python -m pytest -m "bench or device"      # against Dev-GG, no radio transmission
 python -m pytest --release \
-    --expect-version 1.6.1 --firmware-bin <path to the .bin> \
-    --junitxml report.xml --html report.html --self-contained-html
+    --expect-version=1.6.1 --firmware-bin=<path to the .bin> \
+    --junitxml=report.xml --html=report.html --self-contained-html
 ```
+
+Write the options of the suite with `=`: given as a separate word, a path would be taken for a test
+directory.
 
 The summary names the device, its firmware and the MD5 of the firmware file the run was made for - the
 file that is released should be exactly that one.
