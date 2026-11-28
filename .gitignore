@@ -40,3 +40,8 @@ CMakeLists.txt
 src/CMakeLists.txt
 todo*
 unpacked_fs
+# Regression suite: access data of the test bench, caches and reports
+.gg-test.env
+.pytest_cache
+__pycache__
+/tests/regression/report*
