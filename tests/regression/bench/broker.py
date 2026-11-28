@@ -4,8 +4,10 @@ import time
 
 import paho.mqtt.client as mqtt
 
-# The only place on the broker the suite itself publishes to.
+# The only place on the broker the suite itself publishes to ...
 TEST_PREFIX = "gg-test/"
+# ... except Home Assistant discovery for gateways that do not exist: their made-up MAC starts like this.
+MADE_UP_MAC_PREFIX = "decaf"
 _ids = itertools.count(1)
 
 
@@ -118,5 +120,22 @@ class Broker:
         c.loop_start()
         for topic, payload in topics.items():
             c.publish(topic, payload.encode(), qos=1, retain=True).wait_for_publish(5)
+        c.loop_stop()
+        c.disconnect()
+
+    def publish_for_made_up_gateway(self, topics, mac, pause=0.0):
+        """Publish retained Home Assistant discovery messages ({topic: payload}, in order; an empty payload
+        clears) for a gateway that does not exist. Every topic must carry its made-up MAC - the suite never
+        publishes discovery for a real device."""
+        assert mac.startswith(MADE_UP_MAC_PREFIX) and len(mac) == 12, "not a made-up MAC: %s" % mac
+        for topic in topics:
+            assert topic.startswith("homeassistant/") and mac in topic, "not a topic of the made-up gateway: %s" % topic
+        c = self.client("made-up")
+        c.connect(self.host, self.port, keepalive=30)
+        c.loop_start()
+        for topic, payload in topics.items():
+            c.publish(topic, payload.encode(), qos=1, retain=True).wait_for_publish(5)
+            if pause:
+                time.sleep(pause)
         c.loop_stop()
         c.disconnect()

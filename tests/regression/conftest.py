@@ -13,13 +13,9 @@ from bench.env import REPO_ROOT, BenchEnv, find_env_file
 from bench.gateway import Gateway
 from bench.guard import BenchError, check_device_under_test, radio_tests_allowed
 from bench.homeassistant import HomeAssistant
+from bench.run import BACKUP_DIR, RUN_INFO
 from bench.snapshot import backup, gateway_configuration, restore
 
-# What the run was made against - shown in the summary and written to the JUnit report.
-RUN_INFO = {}
-
-# Backups of the device under test: real room names and serial numbers, never committed.
-BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports", "backups")
 
 
 def pytest_addoption(parser):
@@ -28,6 +24,8 @@ def pytest_addoption(parser):
                                         "then .gg-test.env in the repository root)")
     group.addoption("--expect-version", help="Firmware version Dev-GG must run, e.g. 1.6.1")
     group.addoption("--firmware-bin", help="The firmware file under test; its MD5 goes into the report")
+    group.addoption("--upgrade-from", default="1.5.0",
+                    help="Old releases the upgrade stage starts from, separated by commas (default: 1.5.0)")
     group.addoption("--release", action="store_true",
                     help="Release run: a stage that cannot run (radio tests while Prod-GG is on) fails instead of "
                          "being skipped")
@@ -48,6 +46,8 @@ def pytest_collection_modifyitems(items):
             return 0
         if item.path.name == "test_left_as_found.py":
             return 9
+        if item.get_closest_marker("upgrade"):
+            return 8  # the device runs another firmware meanwhile: after everything else
         return 1 if item.get_closest_marker("bench") else 2
 
     items.sort(key=stage)

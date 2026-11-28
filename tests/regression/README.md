@@ -13,7 +13,7 @@ Home Assistant and the web interface.
 | `ha` | Entities and states in Home Assistant | Home Assistant on the same broker |
 | `rf` | Radio behaviour end to end, with packets sent by a simulator | Simulator, Prod-GG switched off |
 | `ui` | The web interface in a browser | Dev-GG |
-| `upgrade` | Upgrade paths: configuration migration, Home Assistant registry across versions | Dev-GG, Home Assistant |
+| `upgrade` | A real upgrade from an old release: configuration migration, MQTT topics, entity IDs in Home Assistant | Dev-GG on a serial port, Home Assistant, `--firmware-bin` |
 
 `test_guard.py` needs no hardware at all.
 
@@ -37,6 +37,9 @@ MQTT_HOST=<broker>
 MQTT_PORT=1883
 MQTT_USER=<user>
 MQTT_PASSWORD=<password>
+HA_URL=http://<address of Home Assistant>
+HA_TOKEN=<long-lived access token>
+DEV_GG_SERIAL_PORT=<serial port of Dev-GG, e.g. COM5 or /dev/ttyACM0>
 ```
 
 The file is looked up as `--bench-env <file>`, then `$GG_TEST_ENV`, then `.gg-test.env` in the
@@ -57,6 +60,27 @@ They are enforced in code (`bench/guard.py`), not left to the person who starts 
   `reports/backups/` (never committed - it holds real room names and serial numbers). After the last
   test, whatever of them is missing is put back, and the run counts as failed.
 - The last tests check that nothing was left behind or lost: on Dev-GG, on the broker, in Home Assistant.
+
+## The Upgrade Stage
+
+Some faults only show on an installation that has a past - a configuration written by an old release,
+entities Home Assistant remembers. The upgrade stage gives the device under test such a past:
+
+1. The complete flash of Dev-GG is saved over its serial port (`reports/backups/`).
+2. Dev-GG gets the old release (`--upgrade-from`, default 1.5.0; downloaded from the GitHub release) and
+   a file system that only knows how to reach WiFi and the broker. Home Assistant discovery is switched
+   on below `gg-test/` instead of `homeassistant/`, so Home Assistant never sees Dev-GG as an old release.
+3. Made-up smoke detectors and an alarm line are created over the REST API of the old release, which
+   writes them in its own file format.
+4. The firmware under test is installed by an OTA upload, as a user does it. The tests check the migrated
+   configuration and what the gateway publishes on its first connect.
+5. That recording is published again for gateways with made-up MAC addresses, after Home Assistant was
+   given three different pasts of such a gateway. The entity IDs must survive in each of them.
+6. The saved flash is written back. Dev-GG is exactly what it was.
+
+Before the first write the suite checks that the chip on the serial port has the MAC address of Dev-GG.
+If writing the flash back fails, the summary of the run names the file to write back by hand
+(`esptool write-flash 0x0 <file>`).
 
 `tests/test_ha_integration.py` is not part of the suite. It replaces the whole smoke detector list and
 is meant for a gateway without real smoke detectors.
