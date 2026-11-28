@@ -1,5 +1,7 @@
 # v1.6.1
 
+First regular release of the v1.6.0 changes - v1.6.0 was available as a pre-release for a few hours only. Coming from v1.5.0 or earlier, read the v1.6.0 section below as well: its features and upgrade notes are part of this release.
+
 ## Bugfixes
 - **Gateway entities in Home Assistant got other entity IDs with v1.6.0 on installations from before v1.3.0**: v1.6.0 gave the entities of the gateway device itself - status, free heap, core temperature, last reset reason, firmware update, restart and the four switches - the `unique_id` they had up to v1.2.x. Home Assistant still knew the entities of that time and brought them back with their old entity IDs, e.g. `sensor.genius_gateway_status_2` instead of `sensor.genius_gateway_<mac>_status`. Gateways set up with v1.3.0 or later kept their entity IDs; smoke detectors and alarm lines were never affected
     - The entities of the gateway device now have a `unique_id` no earlier version used: `genius-gateway-<mac>_main_<object>`, e.g. `genius-gateway-1a2b3c4d5e6f_main_status`
@@ -7,7 +9,7 @@
     - The gateway records the switch in `/config/ha-identity.json` and does it only once. It clears these configs first, waits three seconds for Home Assistant to drop the entities, then publishes them anew
     - Customizations of these entities in Home Assistant (display name, icon, area, disabled) are lost once, as Home Assistant creates them anew; their history continues under the same entity ID
 
-# v1.6.0
+# v1.6.0 (withdrawn)
 
 ## Home Assistant: Entity IDs Follow the Detector Location
 Home Assistant builds an entity ID once, when an entity is first registered, and never changes it afterwards - renaming a detector's location in the gateway left IDs such as `sensor.hallway_genius_plus_x_alarm_line` behind. A new opt-in setting makes the entity IDs follow the location (#24).
@@ -158,7 +160,7 @@ The Home Assistant topic tree carried a redundant namespace level and derived it
 - **Renaming the gateway is now safe**: the **Device Name** is purely cosmetic and feeds only Home Assistant's display label. Previously it drove the topic namespace, the discovery `node_id`, and `device.identifiers`, so a rename silently re-registered the gateway as a *new* device in Home Assistant and abandoned the old one - along with all its retained discovery configs - as an unremovable ghost
 - **Sub-devices no longer go stale on rename**: a sub-device captured its topic namespace once, when it was created, and never re-synced. After a rename the gateway published under the new tree while every smoke detector kept publishing under the old one. With a stable identity this cannot happen
 - **Automatic cleanup of the old topic tree**: on the first MQTT connect after the upgrade, the gateway clears every retained discovery config and state message it previously published under the old paths, retiring each old config immediately before publishing its replacement so Home Assistant reclaims the entity ID instead of suffixing the new entity with `_2`. Smoke detectors and alarm lines are untouched by the migration - their topics never contained the device name and their `unique_id` is unchanged, so Home Assistant updates them in place and their history and automations survive
-- **Known issue - gateways that were connected to Home Assistant with a version before v1.3.0**: the new identity of the gateway device is the one it had up to v1.2.x, before v1.3.0 put the MAC address into the default device name. Home Assistant still knows the entities of that time and brings them back with their old entity IDs (e.g. `sensor.genius_gateway_status_2` instead of `sensor.genius_gateway_<mac>_status`) - only the entities of the gateway device itself, not smoke detectors or alarm lines. Rename them in Home Assistant to the entity IDs they had before; a fix follows with v1.6.1
+- **Known issue - gateways that were connected to Home Assistant with a version before v1.3.0**: the new identity of the gateway device is the one it had up to v1.2.x, before v1.3.0 put the MAC address into the default device name. Home Assistant still knows the entities of that time and brings them back with their old entity IDs (e.g. `sensor.genius_gateway_status_2` instead of `sensor.genius_gateway_<mac>_status`) - only the entities of the gateway device itself, not smoke detectors or alarm lines. Rename them in Home Assistant to the entity IDs they had before; fixed in v1.6.1
 
 See **[Home Assistant Integration](https://hmbacher.github.io/genius-gateway/setup/connections/#home-assistant-integration)** for upgrade details and the two things worth verifying afterwards.
 
