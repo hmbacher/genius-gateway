@@ -49,6 +49,7 @@ The broker notices a gateway that disappeared - no power, no WiFi - after one an
 
 - Home Assistant does: every entity is unavailable while this topic says `offline`, see [Availability](#availability)
 - Any other system that reads the [global alarm topic](#global-alarm-state-topic), the [global fault topic](#global-fault-state-topic) or the [MQTT value tree](#mqtt-value-tree): their retained values stay as they are when the gateway goes offline
+
 ---
 
 ## Home Assistant Auto-Discovery
@@ -1078,6 +1079,7 @@ Published when two smoke detectors are alarming (example):
 **:material-home-automation: Integration**
 
 This topic enables integration with *all* smart home systems that support MQTT.
+
 ---
 
 ## Global Fault State Topic
