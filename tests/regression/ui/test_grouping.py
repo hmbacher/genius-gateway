@@ -29,12 +29,13 @@ def installation(dev_gg):
 
 
 @pytest.fixture(scope="module")
-def two_more_detectors(dev_gg, ha_or_none, installation):
+def two_more_detectors(webui, dev_gg, ha_or_none, installation):
     dev_gg.put_device(testdata.detector(ON_LINE, LOCATIONS[0], radio_model=testdata.RM_FM_BASIS_X))
     time.sleep(2)
     dev_gg.put_device(testdata.detector(NO_LINE, LOCATIONS[1], radio_model=testdata.RM_FM_BASIS_X, line_id=0))
     time.sleep(6)
     yield
+    webui.close()  # no page may reload lists while the test data is deleted
     remove_test_data(dev_gg, ha_or_none, LOCATIONS)
 
 

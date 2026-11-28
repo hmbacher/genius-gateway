@@ -58,7 +58,16 @@ They are enforced in code (`bench/guard.py`), not left to the person who starts 
   change and delete single smoke detectors; they never replace the whole list.
 - Before the first test the smoke detectors, alarm lines and settings of Dev-GG are saved to a file in
   `reports/backups/` (never committed - it holds real room names and serial numbers). After the last
-  test, whatever of them is missing is put back, and the run counts as failed.
+  test - once Dev-GG answers again, should it have stopped (up to 10 minutes) - made-up test data and
+  what Dev-GG left of it on the broker are removed, whatever of the saved configuration is missing is
+  put back, and such a run counts as failed.
+- Browser pages are closed before test data is deleted, and test data is deleted one item at a time.
+- On Windows the PC does not go to sleep while the suite runs.
+
+With `DEV_GG_SERIAL_PORT` set, the serial log of Dev-GG is recorded for the whole run
+(`reports/serial-*.log`, with a line per test). When Dev-GG stops answering during a run, that log is
+the evidence of what it was doing. The port is opened without a reset; the upgrade stage pauses the
+recording while it needs the port itself.
 - The last tests check that nothing was left behind or lost: on Dev-GG, on the broker, in Home Assistant.
 
 ## The Upgrade Stage

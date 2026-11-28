@@ -36,10 +36,11 @@ def old_module_detector(line_id=0):
 
 
 @pytest.fixture(scope="module")
-def detector(dev_gg, ha_or_none):
+def detector(webui, dev_gg, ha_or_none):
     dev_gg.put_device(old_module_detector())
     time.sleep(3)
     yield
+    webui.close()  # no page may reload lists while the test data is deleted
     remove_test_data(dev_gg, ha_or_none, [NAME])
 
 

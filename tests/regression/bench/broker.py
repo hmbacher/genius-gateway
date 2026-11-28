@@ -123,6 +123,22 @@ class Broker:
         c.loop_stop()
         c.disconnect()
 
+    def clear_leftovers(self, topics, dev_mac):
+        """Clear retained topics the device under test left of made-up smoke detectors and alarm lines - only
+        topics bench.cleanup.leftovers_of_made_up_devices() picked, never those of another gateway."""
+        from .cleanup import is_made_up
+        for topic in topics:
+            assert is_made_up(topic), "not a topic of a made-up device: %s" % topic
+            assert topic.startswith("homeassistant/") and ("/genius-gateway-%s/" % dev_mac in topic
+                                                           or topic.endswith("/config")), topic
+        c = self.client("leftovers")
+        c.connect(self.host, self.port, keepalive=30)
+        c.loop_start()
+        for topic in topics:
+            c.publish(topic, b"", qos=1, retain=True).wait_for_publish(5)
+        c.loop_stop()
+        c.disconnect()
+
     def publish_for_made_up_gateway(self, topics, mac, pause=0.0):
         """Publish retained Home Assistant discovery messages ({topic: payload}, in order; an empty payload
         clears) for a gateway that does not exist. Every topic must carry its made-up MAC - the suite never

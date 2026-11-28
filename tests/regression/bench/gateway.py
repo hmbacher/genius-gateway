@@ -63,6 +63,19 @@ class Gateway:
     def system_status(self):
         return self.get("/rest/systemStatus")
 
+    def wait_until_answering(self, timeout=600):
+        """Wait until the gateway answers and accepts the login again. Returns the seconds waited."""
+        started = time.time()
+        while True:
+            try:
+                self.sign_in()
+                self.system_status()
+                return time.time() - started
+            except (requests.RequestException, KeyError, ValueError):
+                if time.time() - started >= timeout:
+                    raise
+            time.sleep(5)
+
     def restart(self, timeout=120):
         """Restart the gateway and wait until it answers again. Returns the seconds it took."""
         started = time.time()

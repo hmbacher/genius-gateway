@@ -16,7 +16,7 @@ def pytest_generate_tests(metafunc):
 
 
 @pytest.fixture(scope="module")
-def upgrade(request, dev_gg, broker, bench_env, pytestconfig):
+def upgrade(request, dev_gg, broker, bench_env, pytestconfig, serial_log):
     """The device under test, upgraded from the old release `request.param` to the firmware under test.
     The device is put back - flash and all - when the tests of the file are through."""
     candidate = pytestconfig.getoption("--firmware-bin")
@@ -29,6 +29,8 @@ def upgrade(request, dev_gg, broker, bench_env, pytestconfig):
     status = dev_gg.system_status()
     old_binary = release_binary(request.param, status["build_target"], FIRMWARE_DIR)
     run = UpgradeRun(dev_gg, broker, SerialFlash(port), bench_env["DEV_GG_MAC"], BACKUP_DIR)
+    pause = serial_log.paused("upgrade from %s - esptool needs the port" % request.param)
+    pause.__enter__()
     try:
         run.run(request.param, old_binary, status["firmware_version"], os.path.abspath(candidate))
         yield run
@@ -38,6 +40,7 @@ def upgrade(request, dev_gg, broker, bench_env, pytestconfig):
         except Exception as e:  # noqa: BLE001 - the run must end with a clear message, whatever went wrong
             RUN_INFO["RESTORE FAILED"] = ("%s: %s - write %s back to Dev-GG by hand (esptool write-flash 0x0)"
                                                 % (type(e).__name__, e, run.backup_path))
+        pause.__exit__(None, None, None)
         RUN_INFO["upgrade from %s" % request.param] = "; ".join(run.log)
 
 

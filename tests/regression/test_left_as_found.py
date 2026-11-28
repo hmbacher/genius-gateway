@@ -4,6 +4,7 @@ import time
 import pytest
 
 from bench import testdata
+from bench.cleanup import leftovers_of_made_up_devices
 from bench.snapshot import differences, gateway_configuration
 
 pytestmark = pytest.mark.bench
@@ -20,6 +21,12 @@ def test_dev_gg_configuration_is_as_found(dev_gg):
 
 def test_nothing_of_the_suite_is_retained_on_the_broker(broker):
     assert broker.retained("gg-test/#") == {}
+
+
+def test_gateway_cleared_the_topics_of_deleted_devices(broker, dev_gg):
+    """Dev-GG clears the retained topics of a smoke detector or alarm line it deletes. What is left of the
+    made-up ones means it did not - Home Assistant then keeps showing a device that is gone."""
+    assert leftovers_of_made_up_devices(broker.retained("homeassistant/#", 5), dev_gg.mac_id) == []
 
 
 @pytest.mark.ha

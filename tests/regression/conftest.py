@@ -2,18 +2,20 @@
 import hashlib
 import os
 import re
+import time
 
 import pytest
 import requests
 
 from bench import testdata
 from bench.broker import Broker
-from bench.cleanup import remove_test_data
+from bench.cleanup import leftovers_of_made_up_devices, remove_test_data
 from bench.env import REPO_ROOT, BenchEnv, find_env_file
 from bench.gateway import Gateway
 from bench.guard import BenchError, check_device_under_test, radio_tests_allowed
 from bench.homeassistant import HomeAssistant
-from bench.run import BACKUP_DIR, RUN_INFO
+from bench.run import BACKUP_DIR, REPORTS_DIR, RUN_INFO
+from bench.seriallog import NoSerialLog, SerialLog
 from bench.snapshot import backup, gateway_configuration, restore
 
 
@@ -31,7 +33,21 @@ def pytest_addoption(parser):
                          "being skipped")
 
 
+def _keep_awake(on):
+    """Windows: no sleep while the suite runs - a sleeping PC looks like a device that stopped answering."""
+    if os.name != "nt":
+        return
+    import ctypes
+    es_continuous, es_system_required = 0x80000000, 0x00000001
+    ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | (es_system_required if on else 0))
+
+
+def pytest_unconfigure(config):
+    _keep_awake(False)
+
+
 def pytest_configure(config):
+    _keep_awake(True)
     path = config.getoption("--firmware-bin")
     if path:
         with open(path, "rb") as f:
@@ -85,10 +101,32 @@ def broker(bench_env):
 
 
 @pytest.fixture(scope="session")
-def dev_gg(bench_env, record_testsuite_property):
+def serial_log(bench_env):
+    """The serial log of Dev-GG for the whole run, in reports/ - if the bench names its serial port."""
+    port = bench_env.first("DEV_GG_SERIAL_PORT", "GG_SERIAL_PORT")
+    if not port:
+        yield NoSerialLog()
+        return
+    os.makedirs(REPORTS_DIR, exist_ok=True)
+    log = SerialLog(port, os.path.join(REPORTS_DIR, "serial-%s.log" % time.strftime("%Y%m%d-%H%M%S"))).start()
+    RUN_INFO["serial log"] = log.path
+    yield log
+    log.stop()
+
+
+@pytest.fixture(autouse=True)
+def _mark_test_in_serial_log(request):
+    """Every test that talks to Dev-GG leaves its name in the serial log."""
+    if "dev_gg" in request.fixturenames:
+        request.getfixturevalue("serial_log").note("test " + request.node.nodeid)
+
+
+@pytest.fixture(scope="session")
+def dev_gg(bench_env, broker, serial_log, ha_or_none, record_testsuite_property):
     """Dev-GG, signed in as administrator. The identity check runs before any test touches it. Its smoke
-    detectors, alarm lines and settings are saved to a file first; after the last test, whatever of them is
-    missing is put back."""
+    detectors, alarm lines and settings are saved to a file first. After the last test - once Dev-GG answers
+    again, should it have stopped - made-up test data and its broker leftovers are removed, and whatever of
+    the saved configuration is missing is put back."""
     base = bench_env.url("DEV_GG_URL", "GG_URL")
     try:
         gg = Gateway(base, bench_env.first("DEV_GG_USER", "GG_USER"), bench_env.first("DEV_GG_PASSWORD", "GG_PASSWORD"))
@@ -111,8 +149,16 @@ def dev_gg(bench_env, record_testsuite_property):
     yield gg
 
     try:
-        gg.sign_in()
+        waited = gg.wait_until_answering(timeout=600)
+        if waited > 10:
+            RUN_INFO["Dev-GG waited"] = "Dev-GG answered only after %.0f s at the end of the run" % waited
+        remove_test_data(gg, ha_or_none)
         restored = restore(gg, saved)
+        time.sleep(3)
+        leftovers = leftovers_of_made_up_devices(broker.retained("homeassistant/#", 5), mac)
+        if leftovers:
+            broker.clear_leftovers(leftovers, mac)
+            restored.append("%d retained topics of made-up devices cleared on the broker" % len(leftovers))
     except Exception as e:  # noqa: BLE001 - the run must end with a clear message, whatever went wrong
         RUN_INFO["RESTORE FAILED"] = "%s: %s - restore Dev-GG by hand from %s" % (type(e).__name__, e, path)
     else:

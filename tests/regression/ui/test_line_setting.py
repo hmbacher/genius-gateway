@@ -93,7 +93,7 @@ CLICK_IN_ROW = """([id, label]) => {
 
 
 @pytest.fixture(scope="module")
-def lines_and_detectors(dev_gg, ha_or_none):
+def lines_and_detectors(webui, dev_gg, ha_or_none):
     remove_test_data(dev_gg, ha_or_none)
     dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line(name, line_id, source, code)
                                        for line_id, name, source, code in LINES])
@@ -106,6 +106,7 @@ def lines_and_detectors(dev_gg, ha_or_none):
         time.sleep(0.4)
     time.sleep(3)
     yield
+    webui.close()  # no page may reload lists while the test data is deleted
     remove_test_data(dev_gg, ha_or_none, [d[1] for d in DETECTORS])
 
 
