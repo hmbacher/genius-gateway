@@ -347,3 +347,60 @@ img[src*="#uart-sample"] {
   border-radius: 0.25em;
   display: inline-block;
 }
+
+/* Badges as the gateway's web interface shows them (daisyUI themes "corporate" light, "business" dark) */
+.md-typeset .gg-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 1.6em;
+  padding: 0 0.6em;
+  border: 1px solid transparent;
+  border-radius: 0.25rem;
+  font-size: 0.8em;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.md-typeset .gg-badge--xs {
+  height: 1.4em;
+  padding: 0 0.45em;
+  font-size: 0.7em;
+}
+
+.md-typeset .gg-badge--neutral   { background: oklch(0% 0 0); color: oklch(100% 0 0); }
+.md-typeset .gg-badge--primary   { background: oklch(58% 0.158 241.966); color: oklch(100% 0 0); }
+.md-typeset .gg-badge--secondary { background: oklch(55% 0.046 257.417); color: oklch(100% 0 0); }
+.md-typeset .gg-badge--warning   { background: oklch(85% 0.199 91.936); color: oklch(0% 0 0); }
+.md-typeset .gg-badge--outline   { border-color: currentColor; color: var(--md-default-fg-color); opacity: 0.6; font-weight: 400; }
+
+/* Line setting that does not matter: plain light grey text */
+.md-typeset .gg-line-muted {
+  color: oklch(22.389% 0.031 278.072 / 0.4);
+  font-size: 0.8em;
+}
+
+/* Count of differing detectors at the line setting badge */
+.md-typeset .gg-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.4em;
+  height: 1.4em;
+  margin-left: -0.4em;
+  padding: 0 0.3em;
+  border-radius: 999px;
+  background: oklch(0% 0 0);
+  color: oklch(100% 0 0);
+  font-size: 0.65em;
+  vertical-align: top;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .gg-badge--neutral   { background: oklch(27.441% 0.013 253.041); color: oklch(85.488% 0.002 253.041); }
+[data-md-color-scheme="slate"] .md-typeset .gg-badge--primary   { background: oklch(41.703% 0.099 251.473); color: oklch(88.34% 0.019 251.473); }
+[data-md-color-scheme="slate"] .md-typeset .gg-badge--secondary { background: oklch(64.092% 0.027 229.389); color: oklch(12.818% 0.005 229.389); }
+[data-md-color-scheme="slate"] .md-typeset .gg-badge--warning   { background: oklch(77.482% 0.115 81.519); color: oklch(15.496% 0.023 81.519); }
+[data-md-color-scheme="slate"] .md-typeset .gg-badge            { border-radius: 0; }
+[data-md-color-scheme="slate"] .md-typeset .gg-line-muted       { color: oklch(84.87% 0 0 / 0.4); }
+[data-md-color-scheme="slate"] .md-typeset .gg-count            { background: oklch(27.441% 0.013 253.041); color: oklch(85.488% 0.002 253.041); }

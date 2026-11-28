@@ -45,24 +45,39 @@ A descriptive label for the alarm line (e.g., "First Floor", "Building A"), whic
 #### Smoke Detectors
 The locations of the smoke detectors whose alarm line is known to be this one - from an acoustic readout, a range test or the radio packets of their modules. Shown as soon as a detector with a radio module is registered.
 
-While a smoke detector of the line is set to another line than the one the gateway sends for, every detector of the line shows its line as a small badge: yellow for the ones that differ - they would have to be set again - and outlined for the others.
+While a smoke detector of the line is set to another line than the one the gateway sends for, every detector of the line shows its line as a small badge:
+
+| Badge | Meaning |
+|---|---|
+| <span class="gg-badge gg-badge--warning gg-badge--xs">A.1</span> | The detector is set to another line than the one the gateway sends for - it would have to be set again |
+| <span class="gg-badge gg-badge--outline gg-badge--xs">A.3</span> | The detector is set to the line the gateway sends for |
 
 #### Line Setting {#line-setting-column}
-The one line the gateway sends line test, fire alarm and commissioning for, see [Line Setting](#line-setting). The :tabler-info-circle: next to the column title explains it briefly; hover over a value for where it comes from:
+The one line the gateway sends line test, fire alarm and commissioning for, see [Line Setting](#line-setting). The :tabler-info-circle: next to the column title explains it briefly; hover over a value for where it comes from.
+
+The line setting is shown as a coloured badge as soon as it matters - when the line has radio modules with rotary switches, or when it is set to something other than A.0. The colour tells where it comes from:
 
 | Display | Meaning |
 |---|---|
-| `A.0` in light grey | Only *FM Basis X* modules on the line (fixed to A.0), or the line setting is not known and the gateway falls back to A.0 |
-| badge, e.g. **`A.3`** | The line setting matters: the line has radio modules with rotary switches, or it is set to something other than A.0. The colour tells where it comes from: black from the smoke detectors, primary colour set by hand, secondary colour taken from a radio packet |
-| yellow badge with a number | Smoke detectors of the line are set to another line - the number says how many. They carry a yellow badge with their line in the *Smoke Detectors* column and will not react to the gateway's packets. That happens when the detectors are set differently, or when a line setting set by hand or taken from a packet differs from theirs |
+| <span class="gg-line-muted">A.0</span> | Light grey, no badge: only *FM Basis X* modules on the line (fixed to A.0), or the line setting is not known and the gateway falls back to A.0 |
+| <span class="gg-badge gg-badge--neutral">A.3</span> | Black: from the smoke detectors of the line |
+| <span class="gg-badge gg-badge--primary">A.3</span> | Blue: set by hand in the [edit dialog](#editing-an-alarm-line) |
+| <span class="gg-badge gg-badge--secondary">A.3</span> | Grey-blue: taken from a radio packet of the line |
+| <span class="gg-badge gg-badge--warning">A.3</span><span class="gg-count">2</span> | Yellow with a number: smoke detectors of the line are set to another line - the number says how many. They carry a yellow badge with their line in the *Smoke Detectors* column and will not react to the gateway's packets. That happens when the detectors are set differently, or when a line setting set by hand or taken from a packet differs from theirs |
+
+The colour names refer to the light theme of the web interface; its dark theme shows the same badges in its own shades.
 
 #### Source
-Indicates how the alarm line was added to the system:
+How the alarm line was added. The column shows an icon; hover over it for the tooltip:
 
-- :tabler-forms: **Manual**: Alarm line was manually configured by an administrator
-- :tabler-access-point: **Automatic**: Alarm line was automatically registered when the gateway received a Genius packet with a new alarm line ID
-- :tabler-microphone: **Acoustic**: Alarm line was discovered via an acoustic device readout
-- :tabler-radar: **Signal probe**: Alarm line was discovered while probing directly-reachable radio modules
+| Icon | Source | Tooltip | Added |
+|---|---|---|---|
+| :tabler-forms:{ .lg .middle } | **Manual** | "Manually added alarm line" | By an administrator with :tabler-circle-plus: **Add alarm line**, see [Manually Registering a New Alarm Line](#manually-registering-a-new-alarm-line) |
+| :tabler-access-point:{ .lg .middle } | **Automatic** | "Alarm line extracted from Genius radio packet" | By the gateway, from a radio packet with an alarm line ID it did not know - a commissioning, alarm or line test packet, as enabled in [Gateway Settings](gateway-settings.md#alarm-lines). See [Automatic Alarm Line Discovery](#automatic-alarm-line-discovery) |
+| :tabler-microphone:{ .lg .middle } | **Acoustic** | "Alarm line discovered via acoustic device readout" | When a smoke detector is saved whose [acoustic readout](device-management.md#adding-via-acoustic-readout) names an alarm line that is not registered yet, and **Add alarm line** is confirmed |
+| :tabler-radar:{ .lg .middle } | **Signal probe** | "Alarm line discovered via signal probe" | With **Add alarm line** in the [Signal Probe](device-management.md#signal-probe-discovery) dialog, for an alarm line of an answering module that is not registered yet |
+
+The ID of an alarm line added automatically, acoustically or by a signal probe cannot be changed in the edit dialog - only its name and line setting.
 
 #### Line Actions
 Buttons to trigger RF actions for the line - start commissioning, line test, and fire alarm (described in detail below).
@@ -131,7 +146,7 @@ When [automatic alarm line registration](gateway-settings.md#alarm-lines) is ena
     - **ID**: Extracted from the packet
     - **Name**: The ID followed by "(automatically added)", e.g. `2119672224 (automatically added)` - rename it as you like
     - **Source**: Marked as "Automatic" (:tabler-access-point:)
-    - **Line setting**: Taken from the packet - the rotary position of the radio module that sent it. Packets of another gateway tell none; such a line starts on Automatic
+    - **Line setting**: Taken from the packet - the rotary position of the radio module that sent it. Packets of a Genius Gateway tell none; such a line starts on Automatic
 4. A success notification appears: "New alarm line detected."
 
 You can later edit automatically discovered alarm lines to assign meaningful names.
@@ -159,12 +174,12 @@ To modify an existing alarm line:
 
 A radio module accepts a packet only if it carries both its alarm line ID and its line setting, and it forwards only packets of its own line setting. A packet sent for the wrong line setting is ignored by every module of the line - it does not even reach the ones in direct range (see [Line Addressing](../reverse-engineering/protocol-analysis.md#line-addressing-fm-basis-x-vs-old-fm-basis)). That is why the gateway sends its [line actions](#alarm-line-actions) for the line setting of the alarm line. Where it comes from:
 
-| Line setting | Where it comes from | Tooltip |
-|---|---|---|
-| **Automatic** (default) | The smoke detectors of the line: an *FM Basis X* is A.0, an *FM Pro X* tells it in an acoustic readout or in its radio packets, an old module by the rotary position entered by hand. Detectors set differently: the most frequent line setting is used | "From the smoke detectors of this line", or "FM Basis X - fixed to A.0" |
-| **Automatic, not known** | No smoke detector of the line tells it, e.g. a line without registered detectors. The gateway sends for A.0 - and takes the line setting from the next radio packet of the line, which then counts as *taken from a radio packet* | "Not known from the smoke detectors of this line - A.0 is used" |
-| **Set by hand** | Selected in the [edit dialog](#editing-an-alarm-line) | "Set by hand" |
-| **Taken from a radio packet** | The packet that added the line [automatically](#automatic-alarm-line-discovery), or the first packet of a line whose detectors did not tell it | "Taken from a radio packet of this line" |
+| Line setting | Where it comes from | Shown as | Tooltip |
+|---|---|---|---|
+| **Automatic** (default) | The smoke detectors of the line: an *FM Basis X* is A.0, an *FM Pro X* tells it in an acoustic readout or in its radio packets, an old module by the rotary position entered by hand. Detectors set differently: the most frequent line setting is used | <span class="gg-badge gg-badge--neutral">A.3</span>, or <span class="gg-line-muted">A.0</span> for a line of *FM Basis X* modules only | "From the smoke detectors of this line", or "FM Basis X - fixed to A.0" |
+| **Automatic, not known** | No smoke detector of the line tells it, e.g. a line without registered detectors. The gateway sends for A.0 - and takes the line setting from the next radio packet of the line, which then counts as *taken from a radio packet* | <span class="gg-line-muted">A.0</span> | "Not known from the smoke detectors of this line - A.0 is used" |
+| **Set by hand** | Selected in the [edit dialog](#editing-an-alarm-line) | <span class="gg-badge gg-badge--primary">A.3</span> | "Set by hand" |
+| **Taken from a radio packet** | The packet that added the line [automatically](#automatic-alarm-line-discovery), or the first packet of a line whose detectors did not tell it | <span class="gg-badge gg-badge--secondary">A.3</span> | "Taken from a radio packet of this line" |
 
 A line setting set by hand or taken from a packet stays until it is changed in the edit dialog - also when the detectors tell another one. Whenever smoke detectors of the line are set to another line than the one used, the value turns yellow, its tooltip says how many detectors differ, and the detectors carry a yellow badge with their line. Select **Automatic** to follow the detectors again.
 
@@ -174,8 +189,8 @@ Before a line action is sent to such a line, its confirmation dialog names the d
 
 ![Confirmation of a line test with the warning about a detector set to another line](../assets/images/software/gg-gateway-alarm-lines-mismatch-warning.png){ .off-glb }
 
-!!! info "Packets of a gateway"
-    Packets sent by a gateway (originator `FF FF FF FE`) are never used for the line setting: up to v1.6.0 a gateway sent every packet for A.0, whatever the line was set to.
+!!! info "Packets of a Genius Gateway"
+    Packets sent by a Genius Gateway - this one or another one in range - are never used for the line setting. They carry the originator `FF FF FF FE`. Up to v1.5.0 Genius Gateway sent every packet for A.0, whatever the line was set to, and since v1.6.0 it sends for its own line setting, which can be the fallback A.0.
 
 ## Deleting an Alarm Line
 
