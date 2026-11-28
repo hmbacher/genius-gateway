@@ -2,13 +2,13 @@
 import hashlib
 import os
 import re
-import time
 
 import pytest
 import requests
 
 from bench import testdata
 from bench.broker import Broker
+from bench.cleanup import remove_test_data
 from bench.env import REPO_ROOT, BenchEnv, find_env_file
 from bench.gateway import Gateway
 from bench.guard import BenchError, check_device_under_test, radio_tests_allowed
@@ -150,26 +150,6 @@ def test_detectors(dev_gg, ha_or_none):
 
     yield add
     remove_test_data(dev_gg, ha_or_none, [d["location"] for d in added])
-
-
-def remove_test_data(dev_gg, ha, locations=()):
-    """Delete every made-up smoke detector and the made-up alarm line from Dev-GG, and Home Assistant
-    areas that did not exist before the run and carry one of `locations`."""
-    removed = False
-    for device in dev_gg.devices():
-        if testdata.is_test_device(device["id"]):
-            dev_gg.delete_device(device["id"])
-            removed = True
-    lines = dev_gg.lines()
-    if any(line["id"] == testdata.TEST_LINE for line in lines):
-        dev_gg.set_lines([line for line in lines if line["id"] != testdata.TEST_LINE])
-        removed = True
-    if ha is not None and locations:
-        if removed:
-            time.sleep(3)  # Home Assistant drops the devices first; an area with devices is not "left behind" yet
-        for area_id, name in ha.areas_by_id().items():
-            if area_id not in ha.found["areas"] and name in locations:
-                ha.delete_area(area_id)
 
 
 # -- radio tests need Prod-GG off --------------------------------------------------------------------
