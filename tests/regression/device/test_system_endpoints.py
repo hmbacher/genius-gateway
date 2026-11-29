@@ -1,0 +1,182 @@
+"""The framework's status endpoints say what is true: system status, health and features, the release check
+against GitHub, WiFi and time, migrations, the radio, the app version event.
+
+Read only, except the time zone (changed and put back) and a WiFi scan.
+"""
+import datetime
+import os
+import re
+import time
+from urllib.parse import urlparse
+
+import pytest
+
+from bench.env import REPO_ROOT
+from bench.events import EventStream
+
+pytestmark = pytest.mark.device
+
+FEATURES = {"security": "FT_SECURITY", "mqtt": "FT_MQTT", "ntp": "FT_NTP", "upload_firmware": "FT_UPLOAD_FIRMWARE",
+            "download_firmware": "FT_DOWNLOAD_FIRMWARE", "sleep": "FT_SLEEP", "battery": "FT_BATTERY",
+            "analytics": "FT_ANALYTICS", "coredump": "FT_COREDUMP", "allow_broadcast": "FT_ALLOW_BROADCAST"}
+
+
+def _version_tuple(version):
+    return tuple(int(x) for x in re.match(r"v?(\d+)\.(\d+)\.(\d+)", version).groups())
+
+
+# -- system status, health, features -----------------------------------------------------------------------
+
+
+def test_system_status_is_plausible(dev_gg, pytestconfig):
+    s = dev_gg.system_status()
+    expected = pytestconfig.getoption("--expect-version")
+    assert s["firmware_version"] == expected if expected else re.match(r"^\d+\.\d+\.\d+$", s["firmware_version"])
+    assert s["used_heap"] + s["free_heap"] == s["total_heap"]
+    assert s["min_free_heap"] <= s["free_heap"] and s["max_alloc_heap"] <= s["free_heap"]
+    if s["psram_size"]:
+        assert s["used_psram"] + s["free_psram"] == s["psram_size"]
+    assert s["sketch_size"] < s["free_sketch_space"], "the running image fits the other app partition"
+    assert 0 < s["fs_used"] <= s["fs_total"]
+    assert s["flash_chip_size"] >= 4 * 1024 * 1024
+    assert "ESP32" in s["cpu_type"] and s["cpu_cores"] in (1, 2) and 80 <= s["cpu_freq_mhz"] <= 240
+    assert 5 < s["core_temp"] < 95
+    time.sleep(2)
+    assert dev_gg.system_status()["uptime"] >= s["uptime"] + 1, "uptime goes on"
+
+
+def test_health_answers_without_login(anonymous_gg):
+    assert anonymous_gg.get("/rest/health") == {"up": True}
+
+
+def test_features_match_the_build(anonymous_gg):
+    """The build flags of features.ini (the gateway builds do not override them)."""
+    ini = open(os.path.join(REPO_ROOT, "features.ini"), encoding="utf-8").read()
+    flags = {m.group(1): m.group(2) == "1" for m in re.finditer(r"-D (FT_\w+)=(\d)", ini)}
+    features = anonymous_gg.get("/rest/features")
+    for key, flag in FEATURES.items():
+        assert features[key] is flags[flag], key
+    assert features["event_use_json"] is False, "events are MessagePack"
+
+
+# -- release check -----------------------------------------------------------------------------------------
+
+
+def test_latest_release_is_checked(dev_gg):
+    status = dev_gg.system_status()
+    r = dev_gg.get("/rest/github-release", timeout=30)
+    assert r["success"] is True
+    assert r["tag_name"] == r["version"], "the tag without its leading v"
+    assert r["current_version"] == status["firmware_version"]
+    assert r["build_target"] == status["build_target"]
+    assert r["update_available"] is (_version_tuple(r["version"]) > _version_tuple(r["current_version"]))
+    asset = "Genius-Gateway_%s_%s.bin" % (status["build_target"], r["version"].replace(".", "-"))
+    assert r["download_url"].endswith("/v" + r["version"] + "/" + asset)
+
+
+def test_all_releases_carry_only_firmware_files(dev_gg):
+    r = dev_gg.get("/rest/github-release?all=true", timeout=30)
+    assert r["build_target"] == dev_gg.system_status()["build_target"]
+    releases = r["releases"]
+    assert releases, "at least one release with firmware"
+    for release in releases:
+        assert re.match(r"^v?\d+\.\d+\.\d+$", release["tag_name"]) and release["assets"], "tags up to 1.0.1 have no v"
+        assert all(a["name"].endswith(".bin") and a["browser_download_url"].startswith("https://")
+                   for a in release["assets"])
+    latest = "v" + dev_gg.get("/rest/github-release", timeout=30)["version"]
+    assert any(rel["tag_name"] == latest and any(r["build_target"] in a["name"] for a in rel["assets"])
+               for rel in releases), "the latest release has a file for this board"
+
+
+# -- WiFi --------------------------------------------------------------------------------------------------
+
+
+def test_wifi_status_describes_the_connection(dev_gg):
+    w = dev_gg.get("/rest/wifiStatus")
+    assert w["status"] == 3, "connected"
+    assert w["mac_address"].replace(":", "").lower() == dev_gg.mac_id
+    assert w["local_ip"] == urlparse(dev_gg.base).hostname
+    assert w["rssi"] < 0 and 1 <= w["channel"] <= 14 and w["ssid"]
+
+
+def test_wifi_scan_finds_the_own_network(dev_gg):
+    """Scans only; the settings are never read (they hold the password)."""
+    assert dev_gg.request("GET", "/rest/scanNetworks").status_code == 202
+    end = time.time() + 30
+    while True:
+        r = dev_gg.request("GET", "/rest/listNetworks")
+        if r.status_code == 200 or time.time() > end:
+            break
+        time.sleep(2)
+    assert r.status_code == 200
+    networks = r.json()["networks"]
+    assert networks and all("ssid" in n and n["rssi"] < 0 for n in networks)
+    assert dev_gg.get("/rest/wifiStatus")["ssid"] in [n["ssid"] for n in networks]
+
+
+# -- time --------------------------------------------------------------------------------------------------
+
+
+def _parse(t):
+    return datetime.datetime.fromisoformat(t.replace("Z", "+00:00")[:19])
+
+
+def test_time_is_synchronized(dev_gg):
+    s = dev_gg.get("/rest/ntpStatus")
+    assert s["status"] == 1, "synchronized"
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    assert abs((_parse(s["utc_time"]) - now).total_seconds()) < 120
+
+
+def test_time_zone_change_moves_the_local_time(dev_gg):
+    found = dev_gg.get("/rest/ntpSettings")
+    try:
+        dev_gg.post("/rest/ntpSettings", dict(found, tz_label="Asia/Kolkata", tz_format="IST-5:30"))
+        time.sleep(2)
+        s = dev_gg.get("/rest/ntpStatus")
+        offset = (_parse(s["local_time"]) - _parse(s["utc_time"])).total_seconds()
+        assert abs(offset - 5.5 * 3600) < 60, "local time follows the time zone (UTC+5:30)"
+    finally:
+        dev_gg.post("/rest/ntpSettings", found)
+    assert dev_gg.get("/rest/ntpSettings") == found
+
+
+# -- migrations --------------------------------------------------------------------------------------------
+
+
+def test_migrations_are_listed_and_retry_answers(dev_gg):
+    listed = dev_gg.get("/rest/migrations")["migrations"]
+    assert listed, "at least the device file migration"
+    r = dev_gg.post("/rest/migrations/retry")
+    assert r["success"] is True
+    assert dev_gg.get("/rest/migrations")["migrations"] == listed
+
+
+# -- radio -------------------------------------------------------------------------------------------------
+
+
+def test_radio_is_up_and_configured(dev_gg):
+    assert dev_gg.get("/rest/cc1101/status") == {"state": "ok", "mode": "rx", "configured": True}
+    assert dev_gg.get("/rest/cc1101/state")["state_success"] is True
+
+
+def test_radio_pins_are_valid(dev_gg):
+    pins = dev_gg.get("/rest/cc1101-pins")
+    valid = {g["num"] for g in dev_gg.get("/rest/cc1101/valid-pins")["gpios"] if not g["reserved"]}
+    assert pins["configured"] is True
+    used = {k: pins[k] for k in ("csn", "miso", "mosi", "sck", "gdo0")}
+    assert set(used.values()) <= valid and len(set(used.values())) == 5, "valid, distinct GPIOs"
+    profile = dev_gg.get("/rest/cc1101/pin-profile")
+    assert profile["label"]
+    assert any(p["pins"] == dict(used, spi_host=pins["spi_host"]) for p in profile["presets"]), \
+        "the pins of a preset of this board"
+
+
+# -- app version -------------------------------------------------------------------------------------------
+
+
+def test_app_version_is_sent_to_a_new_subscriber(dev_gg):
+    with EventStream(dev_gg, "app_version") as stream:
+        event = stream.wait("app_version", timeout=5)
+    assert event is not None
+    assert event.data["version"].startswith(dev_gg.system_status()["firmware_version"] + "-")
