@@ -46,17 +46,37 @@ def test_detectors_module(dev_gg, ha_or_none):
     remove_test_data(dev_gg, ha_or_none, added)
 
 
+DIALOG_BOX = DIALOG + " div.rounded-box"
+DIALOG_WIDTH = 28 * 16  # md:w-[28rem]
+
+
+def _open_dialog(page):
+    page.get_by_role("button", name="End all active alarms").click()
+    dialog = page.locator(DIALOG)
+    dialog.locator("select").wait_for(timeout=5000)
+    return dialog
+
+
+def test_dialog_fits_a_phone_screen(webui, admin_credentials, alarming):
+    """At 390 px the dialog stays inside the screen, also with the hint (in v1.6.2 it was 474 px wide)."""
+    phone = webui.sign_in(*admin_credentials, width=390, height=844)
+    dialog = _open_dialog(phone)
+    dialog.locator("select").select_option(str(5 * 60))
+    box = phone.locator(DIALOG_BOX).first.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390, box
+    dialog.get_by_role("button", name="Cancel").click()
+
+
 def test_dialog_explains_the_blocking(alarming):
-    alarming.get_by_role("button", name="End all active alarms").click()
-    dialog = alarming.locator(DIALOG)
-    assert "smoke detectors alarming now" in dialog.locator("label").first.inner_text()
+    dialog = _open_dialog(alarming)
+    assert dialog.locator("label").first.inner_text().strip() == "Ignore the alarming smoke detectors for"
     assert dialog.locator("[data-testid=blocking-hint]").count() == 0, "no hint without a blocking time"
     dialog.locator("select").select_option(str(5 * 60))
     hint = " ".join(dialog.locator("[data-testid=blocking-hint]").inner_text().split())
     assert "Any other smoke detector alarms as usual" in hint
     assert "still alarming when the time is up raises its alarm" in hint
-    box = dialog.locator("[data-testid=blocking-hint]").bounding_box()
-    assert box and box["width"] <= 32 * 16 + 1, "the hint wraps inside the dialog (28rem)"
+    box = alarming.locator(DIALOG_BOX).first.bounding_box()
+    assert box["width"] <= DIALOG_WIDTH + 1, "the dialog keeps its width of 28rem"
     dialog.get_by_role("button", name="End alarms").click()
 
 
