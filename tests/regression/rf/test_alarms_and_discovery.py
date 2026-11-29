@@ -16,13 +16,13 @@ from bench.events import EventStream
 from conftest import ha_entity, status_of, wait_for
 
 DEVICE = 900251             # registered, FM Pro X, on the made-up line
+OTHER = 900256              # registered as well: not alarming when the alarms are ended
 UNKNOWN_ON, UNKNOWN_OFF, UNKNOWN_STATUS = 900252, 900253, 900254  # never registered by the test
 ON_NEW_LINE = 900255        # registered, on an alarm line the gateway does not list
 NEW_LINE, NEW_LINE_OFF = testdata.TEST_LINE + 0x1E, testdata.TEST_LINE + 0x1D
 ALARM_TOPIC, FAULT_TOPIC = "gg-test/alarm", "gg-test/fault"
 PUBLISHING, GATEWAY_SETTINGS = "/rest/alarm-publishing", "/rest/gateway-settings"
-EVENTS = ("alarm", "alarm-state-change", "device-status", "rem-alarm-block-time", "genius-device-added-from-packet",
-          "new-alarm-line")
+EVENTS = ("alarm", "device-status", "rem-alarm-block-time", "new-alarm-line")
 REGISTRATION_FROM_PACKET, ACQUISITION_PACKET = 1, 1
 ALARM_ENTRY, ENDED_BY_DETECTOR, ENDED_BY_HAND = 5, 0, 1  # activity log
 
@@ -32,6 +32,7 @@ def bench(dev_gg, broker, made_up, ha_or_none):
     """Two detectors, the made-up line, publishing below gg-test/, a watch on the topics and the event stream."""
     found_publishing, found_settings = dev_gg.get(PUBLISHING), dev_gg.get(GATEWAY_SETTINGS)
     made_up(testdata.detector(DEVICE, "Regression Alarms"))
+    made_up(testdata.detector(OTHER, "Regression Alarms Other"))
     made_up(testdata.detector(ON_NEW_LINE, "Regression New Line", line_id=NEW_LINE))
     dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression alarms")])
     with broker.watch("gg-test/#") as watch, EventStream(dev_gg, *EVENTS) as events:
@@ -166,20 +167,26 @@ def test_end_all_alarms_with_a_blocking_time(bench, dev_gg, simulator):
     assert payload(bench["watch"], ALARM_TOPIC, lambda d: not d["isAlarming"], since=ended)
     assert bench["events"].wait("alarm", lambda d: not d["isAlarming"], since=ended)
     time.sleep(3)
-    counts = [e.data["remainingBlockingTimeS"] for e in bench["events"].since(ended, "rem-alarm-block-time")
-              if e.data["isBlocked"]]
+    blocking = [e.data for e in bench["events"].since(ended, "rem-alarm-block-time") if e.data["isBlocked"]]
+    counts = [d["remainingBlockingTimeS"] for d in blocking]
     assert counts and counts[0] <= 30 and counts == sorted(counts, reverse=True), "the blocking time counts down"
+    assert all(d["detectors"] == 1 for d in blocking), "the detector that was alarming is blocked"
 
 
-@pytest.mark.xfail(strict=True, reason="AlarmBlocker::isBlocked() is not checked anywhere: alarms are not blocked "
-                                       "during the blocking time (TODO, found 2026-11-29)")
 def test_alarm_during_the_blocking_time_is_blocked(bench, dev_gg, simulator):
+    """Only the detector whose alarm was ended is blocked (since v1.6.2; up to v1.6.1 nothing was)."""
     sent = simulator.send(sim.status_change(DEVICE, set_mask=sim.ALARM), "Alarm start while blocked")
     alarmed = wait_for(lambda: dev_gg.device(DEVICE)["isAlarming"], timeout=8)
-    if alarmed:
-        dev_gg.post("/rest/end-alarms", {"alarmBlockingTime": 0})
-    assert not alarmed, "no alarm while alarms are blocked"
+    assert not alarmed, "no alarm of the blocked detector"
     assert payload(bench["watch"], ALARM_TOPIC, lambda d: d["isAlarming"], since=sent, timeout=1) is None
+
+
+def test_other_detector_alarms_during_the_blocking_time(bench, dev_gg, simulator):
+    sent = simulator.send(sim.status_change(OTHER, set_mask=sim.ALARM), "Alarm start of another detector, blocked")
+    assert wait_for(lambda: dev_gg.device(OTHER)["isAlarming"], timeout=8), "its alarm is processed"
+    assert payload(bench["watch"], ALARM_TOPIC, lambda d: d["isAlarming"], since=sent)
+    simulator.send(sim.status_change(OTHER, cleared_mask=sim.ALARM), "Alarm stop of the other detector", settle=4)
+    assert not dev_gg.device(OTHER)["isAlarming"]
 
 
 @pytest.fixture(scope="module")
@@ -190,6 +197,13 @@ def blocking_ended(bench, dev_gg):
     return ended
 
 
+def test_blocked_alarm_that_lasts_is_raised_when_the_blocking_is_ended(bench, dev_gg, blocking_ended):
+    """The detector announces its alarm start once: an alarm that still lasts must not get lost."""
+    assert wait_for(lambda: dev_gg.device(DEVICE)["isAlarming"], timeout=5), "raised at the end of the blocking"
+    assert payload(bench["watch"], ALARM_TOPIC, lambda d: d["isAlarming"], since=blocking_ended)
+    assert bench["events"].wait("alarm", lambda d: d["isAlarming"], since=blocking_ended)
+
+
 def test_ending_the_blocking_time_stops_the_countdown(bench, dev_gg, simulator, blocking_ended):
     later = [e for e in bench["events"].since(blocking_ended + 1.5, "rem-alarm-block-time") if e.data["isBlocked"]]
     assert later == []
@@ -197,10 +211,47 @@ def test_ending_the_blocking_time_stops_the_countdown(bench, dev_gg, simulator, 
     assert not dev_gg.device(DEVICE)["isAlarming"]
 
 
-@pytest.mark.xfail(strict=True, reason="POST /rest/end-alarmblocking emits no rem-alarm-block-time event: other "
-                                       "open pages keep showing the frozen countdown (TODO, found 2026-11-29)")
 def test_end_of_the_blocking_time_is_announced(bench, blocking_ended):
+    """Other open pages stop their countdown (up to v1.6.1 they kept showing it)."""
     assert bench["events"].wait("rem-alarm-block-time", lambda d: not d["isBlocked"], since=blocking_ended, timeout=1)
+
+
+def _alarm_and_end_it(dev_gg, simulator, blocking_time):
+    simulator.send(sim.status_change(DEVICE, set_mask=sim.ALARM), "Alarm start before ending all")
+    assert wait_for(lambda: dev_gg.device(DEVICE)["isAlarming"], timeout=10)
+    dev_gg.post("/rest/end-alarms", {"alarmBlockingTime": blocking_time})
+    assert not dev_gg.device(DEVICE)["isAlarming"]
+
+
+def test_blocked_alarm_that_ended_meanwhile_is_not_raised(bench, dev_gg, simulator):
+    _alarm_and_end_it(dev_gg, simulator, 30)
+    simulator.send(sim.status_change(DEVICE, set_mask=sim.ALARM), "Alarm start while blocked", settle=2)
+    simulator.send(sim.status_change(DEVICE, cleared_mask=sim.ALARM), "Alarm stop while blocked", settle=2)
+    ended = time.time()
+    dev_gg.post("/rest/end-alarmblocking", {})
+    time.sleep(3)
+    assert not dev_gg.device(DEVICE)["isAlarming"]
+    assert payload(bench["watch"], ALARM_TOPIC, lambda d: d["isAlarming"], since=ended, timeout=1) is None
+
+
+def test_blocked_alarm_that_lasts_is_raised_when_the_time_is_up(bench, dev_gg, simulator):
+    t = time.time()
+    _alarm_and_end_it(dev_gg, simulator, 10)
+    simulator.send(sim.status_change(DEVICE, set_mask=sim.ALARM), "Alarm start while blocked", settle=1)
+    assert not dev_gg.device(DEVICE)["isAlarming"], "blocked"
+    assert wait_for(lambda: dev_gg.device(DEVICE)["isAlarming"], timeout=20), "raised when the 10 s are up"
+    assert bench["events"].wait("rem-alarm-block-time", lambda d: not d["isBlocked"], since=t, timeout=1)
+    simulator.send(sim.status_change(DEVICE, cleared_mask=sim.ALARM), "Alarm stop after blocking", settle=4)
+    assert not dev_gg.device(DEVICE)["isAlarming"]
+
+
+def test_alarms_ended_without_alarming_detectors_block_nothing(bench, dev_gg):
+    assert not any(d["isAlarming"] for d in dev_gg.devices() if d["id"] in (DEVICE, OTHER))
+    t = time.time()
+    dev_gg.post("/rest/end-alarms", {"alarmBlockingTime": 60})
+    time.sleep(2.5)
+    assert not [e for e in bench["events"].since(t, "rem-alarm-block-time") if e.data["isBlocked"]], \
+        "no countdown when no detector was alarming"
 
 
 def test_blocking_time_has_a_maximum(dev_gg, bench):
@@ -222,7 +273,7 @@ def test_unknown_detector_is_ignored_when_switched_off(bench, dev_gg, simulator)
     time.sleep(6)
     assert by_serial(dev_gg, sim.detector_of(UNKNOWN_OFF)) is None
     assert alarming_now(dev_gg) == before
-    assert not bench["events"].since(sent, "genius-device-added-from-packet")
+    assert not [e for e in bench["events"].since(sent, "alarm") if e.data["isAlarming"]], "no alarm"
     time.sleep(2)
     simulator.send(sim.status_change(UNKNOWN_OFF, cleared_mask=sim.ALARM), "Alarm stop (off)", settle=4)
     set_gateway(dev_gg, alert_on_unknown_detectors=True)

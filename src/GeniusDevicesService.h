@@ -443,8 +443,13 @@ public:
     /// Reset alarm state for a device with specified ending reason
     const GeniusDevice *resetAlarm(uint32_t detectorSN, genius_alarm_ending_t endingReason);
 
-    /// Reset all active alarms
-    bool resetAllAlarms();
+    /**
+     * @brief Reset all active alarms
+     *
+     * @param ended if given, receives the serial numbers of the smoke detectors whose alarm was ended
+     * @return true if an alarm was ended
+     */
+    bool resetAllAlarms(std::vector<uint32_t> *ended = nullptr);
 
     /// Check if any device is currently alarming
     bool isAlarming();
