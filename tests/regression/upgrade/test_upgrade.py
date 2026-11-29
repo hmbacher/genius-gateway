@@ -1,7 +1,9 @@
 """Upgrade from an old release to the firmware under test: the configuration is migrated, the MQTT topics
-are tidied up, and Home Assistant keeps the entity IDs - whatever it has seen of the gateway before.
+are tidied up, and Home Assistant ends up with the entity IDs it builds from device and entity name -
+whatever it has seen of the gateway before.
 
 The device under test really runs the old release and is upgraded by an OTA upload (see bench/upgrade.py).
+Every start version (--upgrade-from) runs the tests of this file; a few only apply to some of them.
 """
 import json
 import re
@@ -9,7 +11,7 @@ import re
 import pytest
 
 from bench.testdata import TEST_LINE
-from bench.upgrade import DISCOVERY_PREFIX, OLD_DEVICES, OLD_GATEWAY_SETTINGS
+from bench.upgrade import DISCOVERY_PREFIX, OLD_DEVICES, OLD_GATEWAY_SETTINGS, version_tuple
 
 pytestmark = pytest.mark.upgrade
 
@@ -19,6 +21,15 @@ BATTERY_LOW, DEVICE_FAULT, RADIO_FAULT = 4, 2, 8
 
 def devices(state):
     return {d["id"]: d for d in state["devices"]["devices"]}
+
+
+def starting_before(upgrade, version):
+    return version_tuple(upgrade.old_version) < version_tuple(version)
+
+
+def only_from_before(upgrade, version, why):
+    if not starting_before(upgrade, version):
+        pytest.skip("applies to upgrades from releases before v%s: %s" % (version, why))
 
 
 # -- the upgrade itself ----------------------------------------------------------------------------------
@@ -65,7 +76,46 @@ def test_readout_values_survive(upgrade):
     assert after["radioModule"]["radioInterference"] == 5
 
 
+def test_detector_without_readout_gets_no_status(upgrade):
+    """Nothing was ever reported for it - no status may be made up."""
+    after = devices(upgrade.new_state)[900202]
+    assert not after.get("status")
+    assert not [e for e in after.get("events", []) if e["type"] != 0], "no entry but 'added'"
+
+
+def test_rotary_position_entered_by_hand_survives(upgrade):
+    radio = devices(upgrade.new_state)[900203]["radioModule"]
+    assert (radio["lineCharacter"], radio["lineNumber"], radio["lineManual"]) == ("B", 2, True)
+    assert radio["lineId"] == TEST_LINE
+
+
+def test_devices_file_is_not_downgraded(upgrade):
+    assert upgrade.new_state["devices"]["version"] >= upgrade.old_state["devices"]["version"]
+
+
+def test_alarm_lines_survive(upgrade):
+    old, new = upgrade.old_state["lines"]["lines"], upgrade.new_state["lines"]["lines"]
+    assert [(line["id"], line["name"], line["acquisition"], line.get("lineCodeSource", 0)) for line in new] == \
+        [(line["id"], line["name"], line["acquisition"], line.get("lineCodeSource", 0)) for line in old]
+
+
+def test_settings_survive(upgrade):
+    assert upgrade.new_state["gateway-settings"] == OLD_GATEWAY_SETTINGS
+    for name in ("haSettings", "alarm-publishing"):
+        old, new = upgrade.old_state[name], upgrade.new_state[name]
+        assert {key: new[key] for key in old} == old, name
+
+
+# -- configuration: from releases before v1.6.0 (devices file version 2) ----------------------------------
+
+
+def test_devices_file_is_converted(upgrade):
+    only_from_before(upgrade, "1.6.0", "the devices file goes from version 2 to 3")
+    assert upgrade.old_state["devices"]["version"] < upgrade.new_state["devices"]["version"]
+
+
 def test_alarms_move_into_the_activity_log(upgrade):
+    only_from_before(upgrade, "1.6.0", "alarms were a list of the smoke detector")
     before, after = devices(upgrade.old_state)[900201], devices(upgrade.new_state)[900201]
     assert "alarms" not in after
     alarms = [e for e in after["events"] if e["type"] == ALARM]
@@ -75,6 +125,7 @@ def test_alarms_move_into_the_activity_log(upgrade):
 
 def test_faults_of_the_readout_become_the_status(upgrade):
     """The readout said battery low: that is the status now, confirmed by the readout and dated with it."""
+    only_from_before(upgrade, "1.6.0", "faults were fields of the readout")
     after = devices(upgrade.new_state)[900201]
     status = {s["flag"]: s for s in after["status"]}
     assert status[BATTERY_LOW]["active"] is True
@@ -85,41 +136,23 @@ def test_faults_of_the_readout_become_the_status(upgrade):
     assert len(readouts) == 1 and readouts[0]["time"] == after["readoutTime"]
 
 
-def test_detector_without_readout_gets_no_status(upgrade):
-    """Nothing was ever reported for it - no status may be made up."""
-    after = devices(upgrade.new_state)[900202]
-    assert not after.get("status")
-    assert not after.get("events")
-
-
-def test_rotary_position_entered_by_hand_survives(upgrade):
-    radio = devices(upgrade.new_state)[900203]["radioModule"]
-    assert (radio["lineCharacter"], radio["lineNumber"], radio["lineManual"]) == ("B", 2, True)
-    assert radio["lineId"] == TEST_LINE
-
-
-def test_devices_file_is_converted(upgrade):
-    assert upgrade.old_state["devices"]["version"] < upgrade.new_state["devices"]["version"]
-
-
-def test_alarm_lines_survive(upgrade):
-    old, new = upgrade.old_state["lines"]["lines"], upgrade.new_state["lines"]["lines"]
-    assert [(line["id"], line["name"], line["acquisition"]) for line in new] == \
-        [(line["id"], line["name"], line["acquisition"]) for line in old]
-    assert all(line.get("lineCodeSource", 0) == 0 for line in new), "the line setting starts on automatic"
-
-
-def test_settings_survive(upgrade):
-    assert upgrade.new_state["gateway-settings"] == OLD_GATEWAY_SETTINGS
-    for name in ("haSettings", "alarm-publishing"):
-        old, new = upgrade.old_state[name], upgrade.new_state[name]
-        assert {key: new[key] for key in old} == old, name
-
-
 def test_new_options_start_switched_off(upgrade):
+    only_from_before(upgrade, "1.6.0", "the options came with v1.6.0")
     assert upgrade.new_state["haSettings"]["rename_entity_ids"] is False
     assert upgrade.new_state["alarm-publishing"]["faultEnabled"] is False
     assert upgrade.new_state["alarm-publishing"]["treeEnabled"] is False
+
+
+# -- configuration: from v1.6.0 on (same file format) ------------------------------------------------------
+
+
+def test_activity_log_and_status_are_taken_over_unchanged(upgrade):
+    if starting_before(upgrade, "1.6.0"):
+        pytest.skip("applies to upgrades from v1.6.0 on: the file format is the same")
+    old, new = devices(upgrade.old_state), devices(upgrade.new_state)
+    for device_id in old:
+        for key in ("events", "status", "alarmCount"):
+            assert new[device_id].get(key) == old[device_id].get(key), (device_id, key)
 
 
 # -- MQTT ------------------------------------------------------------------------------------------------
@@ -132,7 +165,7 @@ def own_configs(upgrade, retained):
             if topic.endswith("/config") and pattern.search(topic)}
 
 
-def test_topics_of_the_old_release_are_cleared(upgrade):
+def test_configs_of_the_old_release_are_replaced(upgrade):
     old, new = own_configs(upgrade, upgrade.old_retained), own_configs(upgrade, upgrade.new_retained)
     assert old, "the old release announced the gateway's entities"
     for topic, config in old.items():
@@ -140,7 +173,7 @@ def test_topics_of_the_old_release_are_cleared(upgrade):
         assert topic not in new or new[topic]["unique_id"] != config["unique_id"], topic
     states_left = [t for t in upgrade.new_retained if t in upgrade.old_retained and not t.endswith("/config")
                    and "%s-%s" % (upgrade.mac, upgrade.mac) in t]
-    assert states_left == [], "retained states below the old topic tree"
+    assert states_left == [], "retained states below the old topic tree of v1.3 - v1.5"
 
 
 def test_gateway_entities_get_unique_ids_of_their_own(upgrade):
@@ -174,34 +207,50 @@ def test_smoke_detectors_and_alarm_lines_are_announced_again(upgrade):
         assert [t for t in upgrade.new_retained if "/%s/" % kind in t and t.endswith("/config")], kind
 
 
-# -- Home Assistant: the entity IDs survive, whatever it has seen of the gateway before ---------------------
+# -- Home Assistant: the entity IDs are those of device and entity name, whatever it has seen before ----------
 
 
-def assert_entity_ids_kept(history, upgrade, before):
-    assert before, "Home Assistant registered the entities of the old release"
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+
+
+def expected_entity_ids(history, upgrade):
+    """What Home Assistant builds from device and entity name for the gateway's entities after the upgrade:
+    {end of the unique_id: entity_id}, e.g. {"status": "sensor.genius_gateway_decaf1234567_status"}."""
+    expected = {}
+    for topic, config in own_configs(upgrade, upgrade.new_retained).items():
+        component = topic.split("/")[0]
+        device = config["device"]["name"].replace(upgrade.mac, history.mac)
+        expected[config["unique_id"].split("_main_", 1)[1]] = "%s.%s" % (component, slug(device + " " + config["name"]))
+    return expected
+
+
+def assert_entity_ids_after_the_upgrade(history, upgrade):
     history.replay(upgrade.traffic)
     after = history.by_object("_main_")
-    assert {obj: after.get(obj) for obj in before} == before
-    assert not [entity_id for entity_id in history.entity_ids().values() if re.search(r"_\d+$", entity_id)], \
-        "no entity ID with a counter"
+    assert after == expected_entity_ids(history, upgrade)
 
 
 @pytest.mark.ha
-def test_entity_ids_survive__gateway_only_known_from_the_old_release(history, upgrade):
+def test_entity_ids__gateway_only_known_from_the_old_release(history, upgrade):
+    """Set up with the old release: the entity IDs stay as they are."""
     history.announce_recorded(upgrade.old_retained)
-    assert_entity_ids_kept(history, upgrade, history.by_object("%s-%s_" % (history.mac, history.mac)))
+    before = history.by_object("")
+    assert before, "Home Assistant registered the entities of the old release"
+    assert_entity_ids_after_the_upgrade(history, upgrade)
+    assert {obj: history.by_object("_main_").get(obj) for obj in before} == before
 
 
 @pytest.mark.ha
-def test_entity_ids_survive__gateway_known_since_v1_2_and_its_old_entities_deleted(history, upgrade):
+def test_entity_ids__gateway_known_since_v1_2_and_its_old_entities_deleted(history, upgrade):
     history.announce_v1_2()
     history.forget_v1_2()
     history.announce_recorded(upgrade.old_retained)
-    assert_entity_ids_kept(history, upgrade, history.by_object("%s-%s_" % (history.mac, history.mac)))
+    assert_entity_ids_after_the_upgrade(history, upgrade)
 
 
 @pytest.mark.ha
-def test_entity_ids_survive__gateway_known_since_v1_2_and_its_old_configs_still_there(history, upgrade):
+def test_entity_ids__gateway_known_since_v1_2_and_its_old_configs_still_there(history, upgrade):
     history.announce_v1_2()
     history.announce_recorded(upgrade.old_retained)
-    assert_entity_ids_kept(history, upgrade, history.by_object("%s-%s_" % (history.mac, history.mac)))
+    assert_entity_ids_after_the_upgrade(history, upgrade)

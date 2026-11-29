@@ -26,8 +26,8 @@ def pytest_addoption(parser):
                                         "then .gg-test.env in the repository root)")
     group.addoption("--expect-version", help="Firmware version Dev-GG must run, e.g. 1.6.1")
     group.addoption("--firmware-bin", help="The firmware file under test; its MD5 goes into the report")
-    group.addoption("--upgrade-from", default="1.5.0",
-                    help="Old releases the upgrade stage starts from, separated by commas (default: 1.5.0)")
+    group.addoption("--upgrade-from", default="1.5.0,1.6.0",
+                    help="Old releases the upgrade stage starts from, separated by commas (default: 1.5.0,1.6.0)")
     group.addoption("--release", action="store_true",
                     help="Release run: a stage that cannot run (radio tests while Prod-GG is on) fails instead of "
                          "being skipped")

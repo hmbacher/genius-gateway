@@ -57,14 +57,23 @@ OLD_GATEWAY_SETTINGS = {"alert_on_unknown_detectors": False, "add_alarm_line_fro
 
 
 def release_binary(version, target, directory):
-    """Path of the firmware file of a release: taken from `directory` if it is there, else downloaded from
-    the GitHub release and checked against the MD5 published with it."""
+    """Path of the firmware file of a release: taken from `directory` if it is there - checked against the
+    .md5 next to it - else downloaded from the GitHub release and checked against the MD5 published with it.
+    A release that is no longer on GitHub (v1.6.0) has to be put into `directory` by hand."""
     name = "Genius-Gateway_%s_%s.bin" % (target, version.replace(".", "-"))
     path = os.path.join(directory, name)
     if os.path.isfile(path):
+        md5_path = path[:-4] + ".md5"
+        if os.path.isfile(md5_path):
+            with open(path, "rb") as f, open(md5_path, encoding="utf-8") as m:
+                if hashlib.md5(f.read()).hexdigest() != m.read().strip().lower():
+                    raise RuntimeError("%s does not match the MD5 next to it" % path)
         return path
     os.makedirs(directory, exist_ok=True)
     binary = requests.get("%s/v%s/%s" % (RELEASES, version, name), timeout=120)
+    if binary.status_code == 404:
+        raise FileNotFoundError("v%s is not on GitHub (any more): put %s and its .md5 into %s"
+                                % (version, name, directory))
     binary.raise_for_status()
     md5 = requests.get("%s/v%s/%s" % (RELEASES, version, name[:-4] + ".md5"), timeout=60)
     md5.raise_for_status()
@@ -72,7 +81,13 @@ def release_binary(version, target, directory):
         raise RuntimeError("%s: the download does not match the MD5 published with the release" % name)
     with open(path, "wb") as f:
         f.write(binary.content)
+    with open(path[:-4] + ".md5", "w", encoding="utf-8") as f:
+        f.write(md5.text.strip())
     return path
+
+
+def version_tuple(version):
+    return tuple(int(part) for part in version.split("."))
 
 
 def minimal_filesystem(image, device_name):

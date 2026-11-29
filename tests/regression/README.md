@@ -97,7 +97,8 @@ Some faults only show on an installation that has a past - a configuration writt
 entities Home Assistant remembers. The upgrade stage gives the device under test such a past:
 
 1. The complete flash of Dev-GG is saved over its serial port (`reports/backups/`).
-2. Dev-GG gets the old release (`--upgrade-from`, default 1.5.0; downloaded from the GitHub release) and
+2. Dev-GG gets the old release (`--upgrade-from`, default `1.5.0,1.6.0`; downloaded from the GitHub release
+   once and kept in `reports/firmware/`) and
    a file system that only knows how to reach WiFi and the broker. Home Assistant discovery is switched
    on below `gg-test/` instead of `homeassistant/`, so Home Assistant never sees Dev-GG as an old release.
 3. Made-up smoke detectors and an alarm line are created over the REST API of the old release, which
@@ -105,8 +106,13 @@ entities Home Assistant remembers. The upgrade stage gives the device under test
 4. The firmware under test is installed by an OTA upload, as a user does it. The tests check the migrated
    configuration and what the gateway publishes on its first connect.
 5. That recording is published again for gateways with made-up MAC addresses, after Home Assistant was
-   given three different pasts of such a gateway. The entity IDs must survive in each of them.
+   given three different pasts of such a gateway. In each of them the entity IDs must end up as Home
+   Assistant builds them from device and entity name (`sensor.genius_gateway_<mac>_status`) - unchanged
+   for a gateway that had them, repaired for one that v1.6.0 gave the IDs of v1.2.x.
 6. The saved flash is written back. Dev-GG is exactly what it was.
+
+v1.6.0 is no longer on GitHub: put `Genius-Gateway_<target>_1-6-0.bin` and its `.md5` into
+`reports/firmware/` (the files are checked against each other).
 
 Before the first write the suite checks that the chip on the serial port has the MAC address of Dev-GG.
 If writing the flash back fails, the summary of the run names the file to write back by hand
