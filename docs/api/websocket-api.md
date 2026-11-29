@@ -436,6 +436,8 @@ Pin configuration of the radio
 
 **Data Format:** the object of [`GET /rest/cc1101-pins`](http-api.md#restcc1101-pins)
 
+Report only: a message with this event name sent by a client is ignored. The pins are changed with [`POST /rest/cc1101-pins`](http-api.md#restcc1101-pins) (administrators). Up to v1.6.1 any signed-in client could change them this way.
+
 ---
 
 ### `gateway-settings`
@@ -444,6 +446,8 @@ Gateway settings
 **Trigger:** Sent to a new subscriber right away and whenever the settings change
 
 **Data Format:** the object of [`GET /rest/gateway-settings`](http-api.md#restgateway-settings)
+
+Report only: a message with this event name sent by a client is ignored. The settings are changed with [`POST /rest/gateway-settings`](http-api.md#restgateway-settings) (administrators). Up to v1.6.1 any signed-in client could change them this way.
 
 ---
 

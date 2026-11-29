@@ -568,9 +568,9 @@ void GeniusGateway::_probeFinalizeTask()
     const TickType_t listenTicks = pdMS_TO_TICKS(CONFIG_CHECK_PROBE_COLLECT_MS);
     while (1)
     {
-        // Woken by _handleStartProbe right after it fired sweep 1. Mirror the Genius-Port
-        // "Bahlinger" pattern: listen a full window after each sweep, re-broadcasting between
-        // windows to catch nodes that missed or answered late. RX collects for the whole time.
+        // Woken by _handleStartProbe right after it fired sweep 1: listen a full window after each
+        // sweep, re-broadcasting between windows to catch nodes that missed or answered late. RX
+        // collects for the whole time.
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         for (uint8_t sweep = 1; sweep < CONFIG_CHECK_PROBE_SWEEPS && _probeActive && !_probeStopRequested; sweep++)
         {

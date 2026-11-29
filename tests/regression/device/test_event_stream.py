@@ -76,6 +76,24 @@ def test_unknown_event_is_ignored(dev_gg):
         assert stream.wait("rssi", timeout=5 * RSSI_EVERY_S) is not None
 
 
+@pytest.mark.parametrize("who", ["guest_gg", "dev_gg"], ids=["non-admin user", "administrator"])
+def test_gateway_settings_cannot_be_changed_over_the_event_stream(request, dev_gg, who):
+    """The event only reports the settings; changing them is for administrators over REST. Up to v1.6.1 any
+    signed-in client changed them by sending the event. A harmless switch is tried, and put back if it moved."""
+    found = dev_gg.get("/rest/gateway-settings")
+    key = "add_alarm_line_from_line_test_packet"
+    try:
+        with EventStream(request.getfixturevalue(who), "gateway-settings") as stream:
+            reported = stream.wait("gateway-settings", timeout=5)
+            assert reported is not None and reported.data == found, "the settings are reported to a subscriber"
+            stream._send({"event": "gateway-settings", "data": dict(found, **{key: not found[key]})})
+            time.sleep(2)
+        assert dev_gg.get("/rest/gateway-settings") == found
+    finally:
+        if dev_gg.get("/rest/gateway-settings") != found:
+            dev_gg.post("/rest/gateway-settings", found)
+
+
 def test_two_connections_get_the_same_events(dev_gg, guest_gg):
     with EventStream(dev_gg, "rssi") as first, EventStream(guest_gg, "rssi") as second:
         assert first.wait("rssi", timeout=5 * RSSI_EVERY_S) is not None
