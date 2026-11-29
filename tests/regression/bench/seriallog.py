@@ -4,6 +4,7 @@ When the device stops answering during a run, its log is the only evidence of wh
 opened with DTR and RTS low, so opening it does not reset the chip. Tests that need the port themselves
 (esptool) pause the recording.
 """
+import collections
 import contextlib
 import re
 import threading
@@ -15,6 +16,8 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 class SerialLog:
+    available = True
+
     def __init__(self, port, path, baud=115200):
         self.port, self.path, self.baud = port, path, baud
         self._file = open(path, "a", encoding="utf-8")
@@ -23,6 +26,7 @@ class SerialLog:
         self._closed = threading.Event()
         self._thread = threading.Thread(target=self._run, name="serial-log", daemon=True)
         self.lines = 0
+        self._recent = collections.deque(maxlen=20000)  # (time, line) of the device, for tests to look at
 
     def start(self):
         self._thread.start()
@@ -66,12 +70,26 @@ class SerialLog:
                         text = _ANSI.sub("", line.decode("utf-8", "replace")).rstrip("\r")
                         if text.strip():
                             self._write(text[:500])
+                            self._recent.append((time.time(), text))
                             self.lines += 1
             except serial.SerialException as e:
                 self._write("## serial port lost: %s" % e)
             finally:
                 port.close()
                 self._closed.set()
+
+    def lines_since(self, since):
+        """What the device logged since the time `since`."""
+        return [text for at, text in list(self._recent) if at >= since]
+
+    def wait_for(self, needle, since, timeout=20):
+        """Wait until the device logged a line containing `needle` after `since`. Returns it, or None."""
+        end = time.time() + timeout
+        while True:
+            hits = [text for text in self.lines_since(since) if needle in text]
+            if hits or time.time() >= end:
+                return hits[0] if hits else None
+            time.sleep(0.2)
 
     @contextlib.contextmanager
     def paused(self, why):
@@ -94,8 +112,15 @@ class SerialLog:
 class NoSerialLog:
     """Stands in when the bench has no serial port."""
 
+    available = False
     path = None
     lines = 0
+
+    def lines_since(self, since):
+        return []
+
+    def wait_for(self, needle, since, timeout=20):
+        return None
 
     def note(self, text):
         pass

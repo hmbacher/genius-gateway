@@ -24,6 +24,8 @@ Home Assistant and the web interface.
 - **Prod-GG** - a gateway in productive use that shares the broker or the radio range. The suite never
   talks to it, and it refuses to transmit while Prod-GG is on.
 - An MQTT broker, and for the `ha` and `upgrade` stages a Home Assistant connected to it.
+- For the `rf` stage: a radio simulator in range of Dev-GG that sends frames given over its REST API
+  (`SIM_URL`).
 
 The access data live in a file that is never committed, a plain `KEY=VALUE` list:
 
@@ -40,6 +42,7 @@ MQTT_PASSWORD=<password>
 HA_URL=http://<address of Home Assistant>
 HA_TOKEN=<long-lived access token>
 DEV_GG_SERIAL_PORT=<serial port of Dev-GG, e.g. COM5 or /dev/ttyACM0>
+SIM_URL=http://<address of the radio simulator>
 ```
 
 The file is looked up as `--bench-env <file>`, then `$GG_TEST_ENV`, then `.gg-test.env` in the
@@ -69,6 +72,24 @@ With `DEV_GG_SERIAL_PORT` set, the serial log of Dev-GG is recorded for the whol
 the evidence of what it was doing. The port is opened without a reset; the upgrade stage pauses the
 recording while it needs the port itself.
 - The last tests check that nothing was left behind or lost: on Dev-GG, on the broker, in Home Assistant.
+
+## The Radio Stage
+
+The simulator sends frames of made-up radio modules on made-up alarm lines: status changes (alarm,
+battery low, faults) and the radio link supervision of FM Pro X modules. Dev-GG receives them like
+frames of a real installation. Every frame is checked before it is sent (`bench/simulator.py`):
+
+- the alarm line is one of the made-up ones, the radio modules - also one a supervision report names -
+  are made-up ones;
+- only status changes, the line clock and the radio link supervision: commissioning and line tests are
+  never sent.
+
+The simulator gets back the blocks it had.
+
+One test has Dev-GG itself transmit (`rf/test_gateway_transmits.py`): it sends line test start and
+stop for made-up alarm lines and reads from the serial log of Dev-GG which line setting it sent them for.
+Only made-up lines, only line test start and stop, and every start is followed by a stop - fire alarm
+and commissioning are never sent. Without `DEV_GG_SERIAL_PORT` the test is skipped.
 
 ## The Upgrade Stage
 

@@ -1,7 +1,6 @@
 """WebSocket logger: what a client receives is what the gateway counts for it - for a logging tool and for
 the Packet Visualizer, which also shows the packet."""
 import threading
-import time
 
 import pytest
 import websocket
