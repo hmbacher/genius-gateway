@@ -103,9 +103,11 @@ def check_frame(frame):
         raise ValueError("frame of radio module %d / %d - only made-up modules are sent" % (origin, sender))
     if frame[FAMILY] not in ALLOWED_FAMILIES:
         raise ValueError("message family 0x%02x - only status changes and radio link supervision are sent" % frame[FAMILY])
-    if len(frame) > FAMILY + 6 and frame[FAMILY] == FAMILY_SUPERVISION and frame[TYPE] in (0x02, 0x03):
+    if frame[FAMILY] == FAMILY_SUPERVISION and frame[TYPE] in (0x02, 0x03):
+        if len(frame) < 32:
+            raise ValueError("supervision report without the radio module it names")
         named = struct.unpack(">I", frame[28:32])[0]
-        if not is_made_up_module(named) and named != 70900299:
+        if not is_made_up_module(named):
             raise ValueError("supervision frame names radio module %d - only made-up modules" % named)
 
 
