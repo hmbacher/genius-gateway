@@ -80,12 +80,17 @@ class Gateway:
         """Restart the gateway and wait until it answers again. Returns the seconds it took."""
         started = time.time()
         self.request("POST", "/rest/restart")
-        time.sleep(5)
-        while time.time() - started < timeout:
+        return self.wait_for_restart(started, timeout)
+
+    def wait_for_restart(self, since, timeout=120):
+        """Wait until the gateway answers again after a restart that was asked for at `since` - it may still
+        answer for some seconds before it goes down. Returns the seconds since `since`."""
+        time.sleep(2)
+        while time.time() - since < timeout:
             try:
                 self.sign_in()
-                if self.system_status()["uptime"] < time.time() - started + 5:
-                    return time.time() - started
+                if self.system_status()["uptime"] < time.time() - since + 5:
+                    return time.time() - since
             except (requests.RequestException, KeyError, ValueError):
                 pass
             time.sleep(2)

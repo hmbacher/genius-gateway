@@ -23,6 +23,12 @@ class HomeAssistant:
         r.raise_for_status()
         return r.json()
 
+    def call_service(self, domain, service, entity_id):
+        """Run a service on one entity, e.g. call_service("switch", "turn_on", "switch.x")."""
+        r = self.session.post(self.base + "/api/services/%s/%s" % (domain, service), json={"entity_id": entity_id},
+                              timeout=15)
+        r.raise_for_status()
+
     def wait_state(self, entity_id, value, timeout=60):
         """Wait until the entity has the state `value`. Returns the last state seen."""
         end = time.time() + timeout

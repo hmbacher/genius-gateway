@@ -14,6 +14,7 @@ PUBLIC = ["/rest/features", "/rest/health"]
 # Any signed-in user
 SIGNED_IN = [
     "/rest/alarm-lines", "/rest/alarm-publishing", "/rest/apStatus", "/rest/cc1101/pin-profile",
+    "/rest/cc1101/state", "/rest/cc1101/status", "/rest/config-check-probe/discovered",
     "/rest/gateway-devices", "/rest/gateway-devices/runtime", "/rest/github-release", "/rest/migrations",
     "/rest/mqttStatus", "/rest/ntpStatus", "/rest/report-settings", "/rest/systemStatus",
     "/rest/verifyAuthorization", "/rest/wifiStatus", "/rest/wslogger",
@@ -22,12 +23,16 @@ SIGNED_IN = [
 # Administrators only
 ADMIN = [
     "/rest/cc1101-pins", "/rest/cc1101/valid-pins", "/rest/gateway-settings", "/rest/haSettings",
-    "/rest/ntpSettings", "/rest/packet-visualizer", "/rest/wslogger/clients",
+    "/rest/listNetworks", "/rest/ntpSettings", "/rest/packet-visualizer", "/rest/wslogger/clients",
 ]
 
-# Administrators only, and never read by the suite: they hold passwords
-ADMIN_SECRET = ["/rest/apSettings", "/rest/generateToken", "/rest/mqttSettings", "/rest/securitySettings",
-                "/rest/wifiSettings"]
+# Administrators only, and never read by the suite: they hold passwords - or, for the network scan, reading
+# starts a WiFi scan
+ADMIN_SECRET = ["/rest/apSettings", "/rest/generateToken", "/rest/mqttSettings", "/rest/scanNetworks",
+                "/rest/securitySettings", "/rest/wifiSettings"]
+
+# Should be administrators only, but every signed-in user may read it (finding)
+SHOULD_BE_ADMIN = ["/rest/coreDump"]
 
 REFUSED = (401, 403)
 
@@ -37,7 +42,7 @@ def test_public_endpoint_answers_without_login(anonymous_gg, path):
     assert anonymous_gg.request("GET", path).status_code == 200
 
 
-@pytest.mark.parametrize("path", SIGNED_IN + ADMIN + ADMIN_SECRET)
+@pytest.mark.parametrize("path", SIGNED_IN + ADMIN + ADMIN_SECRET + SHOULD_BE_ADMIN)
 def test_anonymous_request_is_refused(anonymous_gg, path):
     assert anonymous_gg.request("GET", path).status_code in REFUSED
 
@@ -55,7 +60,14 @@ def test_non_admin_user_is_refused(guest_gg, path):
 
 @pytest.mark.parametrize("path", ADMIN)
 def test_administrator_may_read(dev_gg, path):
-    assert dev_gg.request("GET", path).status_code == 200
+    # the network list answers 202 while there is no scan result
+    assert dev_gg.request("GET", path).status_code in ((200, 202) if path == "/rest/listNetworks" else (200,))
+
+
+@pytest.mark.xfail(strict=True, reason="finding: every signed-in user may read the core dump information")
+@pytest.mark.parametrize("path", SHOULD_BE_ADMIN)
+def test_non_admin_user_is_refused_the_core_dump(guest_gg, path):
+    assert guest_gg.request("GET", path).status_code in REFUSED
 
 
 def test_non_admin_user_cannot_change_smoke_detectors(guest_gg):
