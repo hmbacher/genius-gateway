@@ -113,9 +113,32 @@ def check_frame(frame):
 
 
 class Simulator:
+    # The simulator refuses a start while it still sends ("Simulation already running.") and has no way to
+    # ask whether it does. A run takes about `repeat` x (pause after a frame + the frame itself).
+    FRAME_MS = 15
+    MARGIN_S = 0.5
+    BUSY_TIMEOUT_S = 30
+
     def __init__(self, base_url):
         self.base = base_url.rstrip("/")
         self.found = None
+        self._busy_until = 0.0
+
+    def _wait_until_idle(self):
+        left = self._busy_until - time.time()
+        if left > 0:
+            time.sleep(left)
+
+    def _start(self):
+        """Start the simulation; while the simulator still sends, try again."""
+        end = time.time() + self.BUSY_TIMEOUT_S
+        while True:
+            r = requests.post(self.base + "/rest/simulation/start", timeout=30)
+            if r.status_code == 400 and "already running" in r.text and time.time() < end:
+                time.sleep(0.5)
+                continue
+            r.raise_for_status()
+            return time.time()
 
     def config(self):
         r = requests.get(self.base + "/rest/simulation", timeout=10)
@@ -145,17 +168,19 @@ class Simulator:
             block["repeat"] = repeat
         for other in config["blocks"][1:]:
             other["active"] = False
+        self._wait_until_idle()  # the frame of a running simulation must not change under it
         self._store(config)
         if self.config()["blocks"][0]["packet_data"] != list(frame):
             raise RuntimeError("the simulator did not take the frame")
-        started = time.time()
-        r = requests.post(self.base + "/rest/simulation/start", timeout=30)
-        r.raise_for_status()
+        started = self._start()
+        self._busy_until = started + block["repeat"] * (block.get("pause_after", 100) + self.FRAME_MS) / 1000.0 \
+            + self.MARGIN_S
         if settle:
             time.sleep(settle)
         return started
 
     def restore(self):
+        self._wait_until_idle()
         if self.found is not None:
             self._store(self.found)
             if self.config() != self.found:
