@@ -328,9 +328,9 @@ Authorization: Bearer <token>
 - `lineCodeSource` - Where the [line setting](../features/alarm-lines-management.md#line-setting) comes from: 0 = automatic (from the smoke detectors, A.0 when they do not tell it), 1 = set by hand, 2 = taken from a radio packet. Optional in a POST; missing = automatic
 - `lineCode` - The line setting as line code, `letter << 4 | number` (A.0 = 0, A.3 = 3, B.2 = 18, H.7 = 119). Only with `lineCodeSource` 1 or 2. Valid: A.0 - G.9, H.0, H.1, H.2, H.4, H.5, H.7; an invalid one makes the line automatic
 
-**POST Request:** Same format as GET response
+**POST Request:** Same format as GET response. The list replaces the stored one. Each `id` may appear once, `name` must have 1 to 100 characters and `acquisition` one of the values above; at most 100 lines. Entries with the reserved IDs 0 and 0xFFFFFFFF are left out
 
-**POST Response:** 200 OK with updated alarm line list
+**POST Response:** 200 OK with updated alarm line list; 400 if the list fails one of the checks - nothing is changed then
 
 ---
 
@@ -419,9 +419,9 @@ Authorization: Bearer <token>
 - `treeEnabled` - Enable the [MQTT value tree](mqtt-topics.md#mqtt-value-tree)
 - `treeBaseTopic` - Root topic of the value tree; empty = `genius-gateway/{mac}`
 
-A POST may carry any subset of these fields; fields that are left out keep their value.
+A POST may carry any subset of these fields; fields that are left out keep their value. A topic must have 1 to 64 characters out of letters, digits, `-`, `_`, `.` and `/`, with no `/` at the start or the end and no empty level (`//`); the wildcards `+` and `#` are not allowed (a broker drops a client that publishes to one). `treeBaseTopic` may also be empty.
 
-**POST Response:** 200 OK with updated settings
+**POST Response:** 200 OK with updated settings; 400 if a topic fails the check - nothing is changed then
 
 ---
 
@@ -475,7 +475,7 @@ All fields are strings, empty by default. A POST may carry any subset of these f
 **Settings:**
 
 - `enabled` - Enable Home Assistant MQTT auto-discovery
-- `discovery_prefix` - MQTT Discovery prefix (must match Home Assistant `discovery_prefix`, default `homeassistant/`)
+- `discovery_prefix` - MQTT Discovery prefix (must match Home Assistant `discovery_prefix`, default `homeassistant/`). Checked like the topics of [`/rest/alarm-publishing`](#restalarm-publishing), but it may end with `/`; an invalid prefix is refused with 400
 - `device_name` - Device name shown in Home Assistant; empty string falls back to the firmware name
 - `manufacturer` - Manufacturer label shown in Home Assistant device info
 - `model` - Model label shown in Home Assistant device info
