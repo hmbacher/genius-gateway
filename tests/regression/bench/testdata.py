@@ -23,6 +23,18 @@ def is_test_device(device_id):
     return device_id in TEST_DEVICE_IDS
 
 
+def is_test_serial(serial):
+    """Serial number of the smoke detector or radio module of a made-up detector."""
+    return (serial or 0) - 80000000 in TEST_DEVICE_IDS or (serial or 0) - 70000000 in TEST_DEVICE_IDS
+
+
+def is_made_up(device):
+    """A made-up smoke detector - by its ID, or, for one the gateway registered from a radio packet and gave an
+    ID of its own, by the serial numbers of its smoke detector or radio module."""
+    return (is_test_device(device["id"]) or is_test_serial((device.get("smokeDetector") or {}).get("sn"))
+            or is_test_serial((device.get("radioModule") or {}).get("sn")))
+
+
 def is_test_line(line_id):
     return line_id in TEST_LINES
 

@@ -15,7 +15,7 @@ def remove_test_data(dev_gg, ha, locations=(), pause=0.5):
     Assistant areas that did not exist before the run and carry one of `locations`."""
     removed = False
     for device in dev_gg.devices():
-        if testdata.is_test_device(device["id"]):
+        if testdata.is_made_up(device):
             dev_gg.delete_device(device["id"])
             removed = True
             time.sleep(pause)
