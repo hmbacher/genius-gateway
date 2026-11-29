@@ -12,7 +12,7 @@ from bench import testdata
 from bench.cleanup import remove_test_data
 from bench.testdata import (LINE_AUTOMATIC, LINE_BY_HAND, LINE_FROM_PACKET, RM_FM_BASIS_X, RM_FM_PRO, RM_FM_PRO_X,
                             line_code)
-from bench.webui import DIALOG
+from bench.webui import CLICK_IN_ROW, DIALOG
 
 pytestmark = pytest.mark.ui
 
@@ -77,19 +77,6 @@ READ_BADGES = r"""() => [...document.querySelectorAll('[data-testid=detector-lin
         return {id: Number(((row.innerText || '').match(/(\d{6,})/) || [])[1]), text: el.textContent.trim(),
                 warn: el.className.includes('badge-warning')};
     })"""
-
-# Click the button with this label in the row of this alarm line
-CLICK_IN_ROW = """([id, label]) => {
-    let best = null, bestDepth = 99;
-    for (const b of document.querySelectorAll("button[aria-label='" + label + "']")) {
-        if (!b.offsetParent) continue;
-        let row = b, depth = 0;
-        while (row && !(row.innerText || '').includes(String(id))) { row = row.parentElement; depth++; }
-        if (row && depth < bestDepth) { best = b; bestDepth = depth; }
-    }
-    if (best) best.click();
-    return !!best;
-}"""
 
 
 @pytest.fixture(scope="module")

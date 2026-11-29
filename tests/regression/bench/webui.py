@@ -10,6 +10,21 @@ GROUP_TOGGLE = "button[aria-label='Group smoke detectors by alarm line']"
 DIALOG = "[role=dialog]"
 
 
+# Click the visible button with this label in the smallest element around it that shows this text (the row of
+# an alarm line: its ID). page.evaluate(CLICK_IN_ROW, [text, label]) returns whether there was one.
+CLICK_IN_ROW = """([id, label]) => {
+    let best = null, bestDepth = 99;
+    for (const b of document.querySelectorAll("button[aria-label='" + label + "']")) {
+        if (!b.offsetParent) continue;
+        let row = b, depth = 0;
+        while (row && !(row.innerText || '').includes(String(id))) { row = row.parentElement; depth++; }
+        if (row && depth < bestDepth) { best = b; bestDepth = depth; }
+    }
+    if (best) best.click();
+    return !!best;
+}"""
+
+
 def redact(text):
     return _TOKEN.sub(r"\1***", text)
 
