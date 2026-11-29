@@ -275,26 +275,28 @@ def _quiet(call):
         return None
 
 
-@pytest.mark.xfail(strict=True, reason="the gateway crashes: registering a detector from its alarm publishes its "
-                                       "Home Assistant configs in the receive task, whose stack overflows "
-                                       "(genius-rx, 4 KB) - TODO, found 2026-11-29")
-def test_unknown_detector_is_registered_by_its_alarm(bench, dev_gg, simulator):
-    """Last in this file: the gateway restarts when it crashes."""
+def test_unknown_detector_is_registered_by_its_alarm(bench, dev_gg, simulator, broker):
+    """Last in this file: up to v1.6.1 the gateway crashed here (the receive task published the Home Assistant
+    configs of the new detector and overflowed its stack) and restarted."""
     set_gateway(dev_gg, alert_on_unknown_detectors=True)
     uptime = dev_gg.system_status()["uptime"]
-    sent = simulator.send(sim.status_change(UNKNOWN_ON, set_mask=sim.ALARM), "Alarm of an unknown detector")
+    simulator.send(sim.status_change(UNKNOWN_ON, set_mask=sim.ALARM), "Alarm of an unknown detector")
     device = wait_for(lambda: _quiet(lambda: by_serial(dev_gg, sim.detector_of(UNKNOWN_ON))), timeout=30)
     assert device, "registered from the alarm packet"
     assert device["registration"] == REGISTRATION_FROM_PACKET
     assert device["location"] == "Unknown location"
     assert device["radioModule"]["sn"] == sim.module_of(UNKNOWN_ON)
-    assert wait_for(lambda: by_serial(dev_gg, sim.detector_of(UNKNOWN_ON))["isAlarming"], timeout=8), \
-        "its alarm is processed at once"
-    added = bench["events"].wait("genius-device-added-from-packet",
-                                 lambda d: d["smokeDetectorSN"] == sim.detector_of(UNKNOWN_ON), since=sent)
-    assert added and added.data["radioModuleSN"] == sim.module_of(UNKNOWN_ON)
     try:
         assert dev_gg.system_status()["uptime"] >= uptime, "no restart"
+        assert wait_for(lambda: by_serial(dev_gg, sim.detector_of(UNKNOWN_ON))["isAlarming"], timeout=8), \
+            "its alarm is processed at once"
+        configs = wait_for(lambda: {t: p for t, p in broker.retained("homeassistant/+/genius-%d/#" % device["id"],
+                                                                      2).items() if t.endswith("/smoke/config")},
+                           timeout=20)
+        assert configs, "its Home Assistant device is announced"
+        smoke = json.loads(next(iter(configs.values())))
+        topic = smoke["state_topic"].replace("~", smoke.get("~", ""), 1)
+        assert broker.retained(topic).get(topic) == "ON", "with its alarm"
     finally:
         dev_gg.wait_until_answering(timeout=120)
         time.sleep(3)

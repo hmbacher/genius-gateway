@@ -176,7 +176,7 @@ void GeniusGateway::begin()
      * to work without deadlocking. */
     _mqttClient->onConnect([this](bool /*sessionPresent*/)
                            {
-                               xTaskNotifyGive(_mqttPublishTaskHandle);
+                               xTaskNotify(_mqttPublishTaskHandle, MQTT_PUBLISH_NOTIFY_CONNECT, eSetBits);
                            });
 
     xTaskCreatePinnedToCore(
@@ -674,15 +674,40 @@ void GeniusGateway::_mqttPublishTask()
     ESP_LOGI(TAG, "HA publish task started, waiting for MQTT connect notifications.");
     while (1)
     {
-        // Block indefinitely until onConnect sends a notification
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        // Block indefinitely until onConnect or the packet reception sends a notification
+        uint32_t requests = 0;
+        xTaskNotifyWait(0, UINT32_MAX, &requests, portMAX_DELAY);
 
-        ESP_LOGI(TAG, "MQTT connected - publishing all app-specific devices.");
-        _geniusDevices.mqttPublishAllDevices(false); // Full republish on connect: broker state unknown after reconnect
-        _geniusDevices.mqttPublishSimpleAlarmState();
-        _geniusDevices.mqttPublishSimpleFaultState();
-        ESP_LOGI(TAG, "HA publish complete.");
+        if (requests & MQTT_PUBLISH_NOTIFY_CONNECT)
+        {
+            ESP_LOGI(TAG, "MQTT connected - publishing all app-specific devices.");
+            _geniusDevices.mqttPublishAllDevices(false); // Full republish on connect: broker state unknown after reconnect
+            _geniusDevices.mqttPublishSimpleAlarmState();
+            _geniusDevices.mqttPublishSimpleFaultState();
+            ESP_LOGI(TAG, "HA publish complete.");
+        }
+
+        if (requests & MQTT_PUBLISH_NOTIFY_ADDED)
+        {
+            // Sub-devices for what the packet reception added; published at once if MQTT is up,
+            // else with everything else on the next connect
+            ESP_LOGI(TAG, "Publishing smoke detectors and alarm lines added from radio packets.");
+            _geniusDevices.mqttPublishAllDevices();
+            _alarmLines.syncHaSubDevices();
+        }
     }
+}
+
+void GeniusGateway::_requestHaPublishOfAdded()
+{
+    if (_mqttPublishTaskHandle != nullptr)
+        xTaskNotify(_mqttPublishTaskHandle, MQTT_PUBLISH_NOTIFY_ADDED, eSetBits);
+}
+
+void GeniusGateway::_addAlarmLineFromPacket(uint32_t lineId, int lineCode)
+{
+    if (_alarmLines.addAlarmLineFromPacket(lineId, lineCode) == ESP_OK)
+        _requestHaPublishOfAdded();
 }
 
 void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
@@ -714,7 +739,7 @@ void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
             if (dev)
             {
                 if (deviceAdded)
-                    _geniusDevices.mqttPublishAllDevices(); // New device: publish config + state
+                    _requestHaPublishOfAdded(); // New device: config + state, published by the HA publish task
                 else
                     _geniusDevices.mqttPublishDeviceState(detectorSN); // Known device: publish only this device's state
             }
@@ -734,7 +759,7 @@ void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
 
         /* Store alarm line id */
         if (_gatewaySettings.isAddAlarmLineFromAlarmPacketEnabled())
-            _alarmLines.addAlarmLineFromPacket(details.line_id, details.origin_id != GATEWAY_ID ? details.origin_line_code : -1);
+            _addAlarmLineFromPacket(details.line_id, details.origin_id != GATEWAY_ID ? details.origin_line_code : -1);
     }
 
     /* ---- Every other status flag: battery low, faults, ... including flags not known yet ---- */
@@ -848,9 +873,9 @@ void GeniusGateway::_rx_packets()
                             if (_gatewaySettings.isAddAlarmLineFromCommissioningPacketEnabled())
                             {
                                 uint32_t newLineID = EXTRACT32(packet.data, DATAPOS_COMISSIONING_NEW_LINE_ID);
-                                _alarmLines.addAlarmLineFromPacket(newLineID, packet_details.origin_id != GATEWAY_ID
-                                                                                  ? packet_details.origin_line_code
-                                                                                  : -1);
+                                _addAlarmLineFromPacket(newLineID, packet_details.origin_id != GATEWAY_ID
+                                                                       ? packet_details.origin_line_code
+                                                                       : -1);
                             }
                         }
                         else if (packet_details.type == HPT_STATUS_CHANGE)
@@ -864,9 +889,9 @@ void GeniusGateway::_rx_packets()
                             if (_gatewaySettings.isAddAlarmLineFromLineTestPacketEnabled())
                             {
                                 uint32_t lineID = EXTRACT32(packet.data, DATAPOS_GENERAL_LINE_ID);
-                                _alarmLines.addAlarmLineFromPacket(lineID, packet_details.origin_id != GATEWAY_ID
-                                                                               ? packet_details.origin_line_code
-                                                                               : -1);
+                                _addAlarmLineFromPacket(lineID, packet_details.origin_id != GATEWAY_ID
+                                                                    ? packet_details.origin_line_code
+                                                                    : -1);
                             }
                         }
                         else if (packet_details.type == HPT_MODULE_MISSING)
