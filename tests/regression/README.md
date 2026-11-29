@@ -119,7 +119,8 @@ If writing the flash back fails, the summary of the run names the file to write 
 (`esptool write-flash 0x0 <file>`).
 
 `tests/test_ha_integration.py` is not part of the suite. It replaces the whole smoke detector list and
-is meant for a gateway without real smoke detectors.
+is meant for a gateway without real smoke detectors. Its cases that still apply to v1.6 are in
+`device/test_device_fields.py`, with one made-up smoke detector at a time.
 
 ## Running
 
