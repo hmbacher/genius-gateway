@@ -57,3 +57,42 @@ def test_bench_env_never_prints_secrets(tmp_path):
     assert env["DEV_GG_PASSWORD"] == "hunter2"
     assert "hunter2" not in repr(env) and "abc.def" not in str(env)
     assert "http://192.0.2.1" in repr(env)
+
+
+# -- frames the simulator may send ------------------------------------------------------------------------
+
+from bench import simulator as sim  # noqa: E402
+
+
+def test_frames_of_made_up_modules_on_a_made_up_line_may_be_sent():
+    for frame in (sim.status_change(900201, set_mask=sim.ALARM), sim.supervision_series(sim.module_of(900202)),
+                  sim.module_missing(sim.module_of(900202), sim.module_of(900201)),
+                  sim.module_present(sim.module_of(900203), sim.module_of(900201))):
+        sim.check_frame(frame)
+
+
+def _changed(frame, position, value):
+    data = bytearray(frame)
+    data[position:position + len(value)] = value
+    return bytes(data)
+
+
+@pytest.mark.parametrize("position, value, why", [
+    (sim.LINE_ID, (195936478).to_bytes(4, "big"), "alarm line"),
+    (sim.ORIGIN_ID, (202374880).to_bytes(4, "big"), "radio module"),
+    (sim.SENDER_ID, (202374880).to_bytes(4, "big"), "radio module"),
+    (sim.FAMILY, bytes([0x66]), "family"),
+])
+def test_other_frames_are_refused(position, value, why):
+    with pytest.raises(ValueError, match=why):
+        sim.check_frame(_changed(sim.status_change(900201, set_mask=sim.ALARM), position, value))
+
+
+def test_supervision_report_about_a_real_module_is_refused():
+    with pytest.raises(ValueError, match="names radio module"):
+        sim.check_frame(sim.module_missing(sim.module_of(900202), 202374880))
+
+
+def test_every_frame_gets_a_new_sequence_number():
+    a, b = sim.status_change(900201, set_mask=sim.ALARM), sim.status_change(900201, set_mask=sim.ALARM)
+    assert a != b and a[sim.SEQUENCE] != b[sim.SEQUENCE]
