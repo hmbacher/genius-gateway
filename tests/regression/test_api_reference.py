@@ -30,13 +30,9 @@ NOT_IN_CODE = {("GET", "/rest/time")}
 
 # (method, path): (login check in the code, in the reference)
 AUTH_DIFFERS = {
-    # the code is too open (finding)
-    ("GET", "/rest/alarm-publishing"): ("user", "admin"),
-    ("POST", "/rest/alarm-publishing"): ("user", "admin"),
-    ("GET", "/rest/wslogger"): ("user", "admin"),
-    ("POST", "/rest/wslogger"): ("user", "admin"),
-    ("GET", "/rest/coreDump"): ("user", "admin"),
     # the reference is wrong
+    ("GET", "/rest/alarm-publishing"): ("user", "admin"),
+    ("GET", "/rest/wslogger"): ("user", "admin"),
     ("GET", "/rest/features"): ("public", "user"),
     ("GET", "/rest/wifiSettings"): ("admin", "user"),
     ("POST", "/rest/wifiSettings"): ("admin", "user"),
@@ -96,7 +92,6 @@ def test_access_tests_read_every_endpoint_with_its_check(code):
     tested = {p: "public" for p in rights.PUBLIC}
     tested.update({p: "user" for p in rights.SIGNED_IN})
     tested.update({p: "admin" for p in rights.ADMIN + rights.ADMIN_SECRET})
-    tested.update({p: "user" for p in rights.SHOULD_BE_ADMIN})  # what the code does today
     expected = {path: auth for (method, path), auth in code.items() if method == "GET"}
     assert tested == expected
 
@@ -105,11 +100,11 @@ def test_write_tests_send_to_every_endpoint(code):
     """device/test_write_rights.py sends to every endpoint that changes something - or says why not."""
     writes = _load(os.path.join("device", "test_write_rights.py"))
     tested = {(m, p) for m, p in writes.ADMIN_WRITES}
-    tested |= {("POST", p) for p in writes.ADMIN_ACTIONS + writes.SIGNED_IN_WRITES + writes.OWN_TESTS}
+    tested |= {("POST", p) for p in writes.ADMIN_ACTIONS + writes.OWN_TESTS}
     tested |= {("POST", p) for p in writes.NOT_SENT}
     expected = {k for k in code if k[0] in ("POST", "PUT")}
     assert tested == expected
     for method, path in writes.ADMIN_WRITES:
         assert code[(method, path)] == "admin", path
-    for path in writes.SIGNED_IN_WRITES:
-        assert code[("POST", path)] == "user", path
+    for path in writes.ADMIN_ACTIONS:
+        assert code[("POST", path)] == "admin", path

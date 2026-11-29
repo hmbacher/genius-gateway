@@ -19,6 +19,8 @@ ReportSettingsService::ReportSettingsService(ESP32SvelteKit *sveltekit)
                     sveltekit->getServer(),
                     REPORT_SETTINGS_PATH,
                     sveltekit->getSecurityManager(),
+                    AuthenticationPredicates::IS_ADMIN,
+                    // Every signed-in user may read them (the report); changing them is for administrators
                     AuthenticationPredicates::IS_AUTHENTICATED),
       _fsPersistence(ReportSettings::read,
                      ReportSettings::update,
