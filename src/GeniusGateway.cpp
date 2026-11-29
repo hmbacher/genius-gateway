@@ -742,6 +742,10 @@ void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
         {
             deviceAdded = _geniusDevices.AddGeniusDevice(details.origin_id, detectorSN);
             isDetectorKnown = true; // Now we know the detector, as it was intentionally added
+            // The alarm line of this very packet: it was looked for before the detector existed
+            if (deviceAdded)
+                _geniusDevices.learnAlarmLine(details.origin_id, details.sender_id, details.line_id,
+                                              details.origin_line_code);
         }
 
         if (isDetectorKnown)
