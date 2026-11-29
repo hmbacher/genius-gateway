@@ -19,6 +19,8 @@ AlarmPublishingSettingsService::AlarmPublishingSettingsService(ESP32SvelteKit *s
                     sveltekit->getServer(),
                     ALARM_PUBLISHING_SETTINGS_PATH,
                     sveltekit->getSecurityManager(),
+                    AuthenticationPredicates::IS_ADMIN,
+                    // Every signed-in user may read them; changing them is for administrators
                     AuthenticationPredicates::IS_AUTHENTICATED),
       _fsPersistence(AlarmPublishingSettings::read,
                      AlarmPublishingSettings::update,

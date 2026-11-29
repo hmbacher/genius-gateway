@@ -167,7 +167,7 @@
 					title: 'Core Dump',
 					icon: Bug,
 					href: '/system/coredump',
-					feature: page.data.features.coredump
+					feature: page.data.features.coredump && $user.admin
 				},
 				{
 					title: 'Migrations',

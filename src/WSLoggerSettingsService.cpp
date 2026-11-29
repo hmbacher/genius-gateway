@@ -33,6 +33,8 @@ WSLoggerSettingsService::WSLoggerSettingsService(ESP32SvelteKit *sveltekit) : _h
                                                                                             sveltekit->getServer(),
                                                                                             WSLOGGER_SETTINGS_PATH,
                                                                                             sveltekit->getSecurityManager(),
+                                                                                            AuthenticationPredicates::IS_ADMIN,
+                                                                                            // Read by the Packet Visualizer of every signed-in user
                                                                                             AuthenticationPredicates::IS_AUTHENTICATED),
                                                                               _fsPersistence(WSLoggerSettings::read,
                                                                                              WSLoggerSettings::update,

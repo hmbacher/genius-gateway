@@ -26,12 +26,12 @@ ADMIN_WRITES = [
     ("POST", "/rest/cc1101/probe"), ("POST", "/rest/haSettings"), ("POST", "/rest/apSettings"),
     ("POST", "/rest/mqttSettings"), ("POST", "/rest/ntpSettings"), ("POST", "/rest/securitySettings"),
     ("POST", "/rest/wifiSettings"), ("POST", "/rest/time"), ("POST", "/rest/downloadUpdate"),
+    # every signed-in user may read these, up to v1.6.1 also change them
+    ("POST", "/rest/alarm-publishing"), ("POST", "/rest/report-settings"), ("POST", "/rest/wslogger"),
 ]
 # Administrators only, without a body: harmless should one be wrongly accepted (nothing runs, nothing is open)
 ADMIN_ACTIONS = ["/rest/end-alarmblocking", "/rest/config-check-probe/stop", "/rest/config-check-probe/cancel",
                  "/rest/cc1101/rx", "/rest/migrations/retry"]
-# Any signed-in user may change these - see test_non_admin_user_cannot_change_*_settings
-SIGNED_IN_WRITES = ["/rest/alarm-publishing", "/rest/report-settings", "/rest/wslogger"]
 # Sent on their own below
 OWN_TESTS = ["/rest/gateway-devices/import/begin", "/rest/restart", "/rest/uploadFirmware"]
 # Never sent: why
@@ -162,16 +162,3 @@ def test_firmware_upload_is_refused(anonymous_gg, guest_gg):
     for gateway in (anonymous_gg, guest_gg):
         r = gateway.request("POST", "/rest/uploadFirmware", files={"file": ("gg-test.md5", b"0123")})
         assert r.status_code in REFUSED
-
-
-@pytest.mark.parametrize("path", SIGNED_IN_WRITES)
-def test_signed_in_settings_refuse_a_write_without_login(anonymous_gg, path):
-    assert _send(anonymous_gg, "POST", path) in REFUSED
-
-
-@pytest.mark.xfail(strict=True, reason="finding: any signed-in user may change the alarm publishing, report and "
-                                       "WebSocket logger settings - their endpoints use one login check for "
-                                       "reading and writing")
-@pytest.mark.parametrize("path", SIGNED_IN_WRITES)
-def test_non_admin_user_cannot_change_signed_in_settings(guest_gg, path):
-    assert _send(guest_gg, "POST", path) in REFUSED
