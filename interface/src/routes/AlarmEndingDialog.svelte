@@ -87,7 +87,8 @@
 						{/each}
 					</select>
 					{#if time > 0}
-						<p class="mt-2 text-sm opacity-80" data-testid="blocking-hint">
+						<!-- w-0 min-w-full: wraps within the dialog instead of widening it -->
+						<p class="mt-2 w-0 min-w-full text-sm opacity-80" data-testid="blocking-hint">
 							Any other smoke detector alarms as usual. A blocked smoke detector that is still
 							alarming when the time is up raises its alarm then.
 						</p>
