@@ -9,6 +9,8 @@ import time
 import msgpack
 import websocket
 
+from .env import Secret
+
 
 class Event:
     __slots__ = ("time", "name", "data")
@@ -26,8 +28,8 @@ class EventStream:
     def __init__(self, gateway, *events, token=None):
         self.events = []
         self._names = list(events)
-        if token is None:
-            token = gateway.session.headers["Authorization"].split(" ", 1)[1]
+        # A Secret: a failing test prints this argument - the token of a session never expires
+        token = Secret(gateway.session.headers["Authorization"].split(" ", 1)[1] if token is None else token)
         url = gateway.ws_base + "/ws/events" + ("?access_token=" + token if token else "")
         try:
             self._ws = websocket.create_connection(url, timeout=10)

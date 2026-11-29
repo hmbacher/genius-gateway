@@ -10,6 +10,8 @@ import json
 
 import pytest
 
+from bench.env import Secret
+
 pytestmark = pytest.mark.device
 
 REFUSED = (401, 403)
@@ -103,12 +105,17 @@ def test_unsigned_token_is_refused(guest_gg):
     assert gateway.request("GET", "/rest/gateway-settings").status_code in REFUSED
 
 
+def _status_with_query_token(gateway, token):
+    return gateway.request("GET", "/rest/systemStatus?access_token=" + token).status_code
+
+
 def test_token_in_the_query_is_checked_too(guest_gg):
-    """The web interface signs its WebSocket connections in with ?access_token=."""
-    token = guest_gg.session.headers["Authorization"].split(" ", 1)[1]
+    """The web interface signs its WebSocket connections in with ?access_token=. The tokens are Secrets: a
+    failing assertion shows the arguments of the call."""
+    token = Secret(guest_gg.session.headers["Authorization"].split(" ", 1)[1])
     anonymous = guest_gg.anonymous()
-    assert anonymous.request("GET", "/rest/systemStatus?access_token=" + token).status_code == 200
-    assert anonymous.request("GET", "/rest/systemStatus?access_token=" + token[:-2] + "AA").status_code in REFUSED
+    assert _status_with_query_token(anonymous, token) == 200
+    assert _status_with_query_token(anonymous, Secret(token[:-2] + "AA")) in REFUSED
 
 
 # -- writing endpoints ----------------------------------------------------------------------------
