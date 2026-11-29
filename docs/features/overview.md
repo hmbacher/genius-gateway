@@ -104,17 +104,23 @@ Clicking this button opens a dialog where you can:
 
 ![End Alarming Dialog](../assets/images/software/gg-gateway-overview-dialog-end-alarming.png){ .off-glb }
 
-1. Specify an alarm blocking time (0-600 seconds)
+1. Choose an alarm blocking time - no blocking, or 5 to 60 minutes
 2. Confirm the action to end all active alarms
-3. Temporarily prevent new alarms during the blocking period
+
+The blocking time applies to the smoke detectors that were alarming when the alarms were ended - typically the ones still in smoke after cooking or a false alarm:
+
+- **A new alarm of one of these detectors is held back** for the blocking time.
+- **Every other smoke detector alarms as usual.** An alarm elsewhere in the house is never blocked.
+- **An alarm that still lasts when the blocking time is over is raised then** - whether the time ran out or the blocking was ended by hand. A smoke detector announces an alarm only once when it starts, so the gateway keeps track of a held-back alarm until the detector reports that it has ended.
+- If no smoke detector was alarming, nothing is blocked.
 
 #### Alarm Blocking Counter
 
-When an alarm blocking time is active, a countdown is displayed showing the remaining seconds:
+When an alarm blocking time is active, a countdown is displayed showing the remaining time; its tooltip names the number of blocked smoke detectors:
 
 ![Blocking Counter](../assets/images/software/gg-gateway-overview-blocking-counter.png)
 
-You can press the counter button to immediately end the blocking period and resume normal alarm processing:
+An administrator can press the counter button to end the blocking period at once - a blocked detector that is still alarming raises its alarm then:
 
 ![Blocking Counter Press](../assets/images/software/gg-gateway-overview-blocking-counter-press.png){ .off-glb }
 
@@ -129,7 +135,10 @@ This feature is useful for:
 - Managing nuisance alarms while addressing the root cause
 
 !!! warning "Alarm Blocking Time"
-    Setting a blocking time prevents the gateway from processing new alarm signals during the specified period. Use this feature carefully to avoid missing genuine fire alerts.
+    During the blocking time the gateway does not report a new alarm of the blocked smoke detectors - not in the web interface, not over MQTT and not to Home Assistant. A fire that starts in one of these rooms is only reported when the blocking time is over. Choose the blocking time as short as the situation allows.
+
+!!! note "Up to v1.6.1"
+    Up to v1.6.1 the blocking time only counted down: alarms were processed as usual. Since v1.6.2 it blocks the smoke detectors described above.
 
 ## Empty State
 

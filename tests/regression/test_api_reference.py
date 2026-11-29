@@ -13,32 +13,14 @@ from bench.routes import Source, reference
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# In the code, missing from the overview tables of the reference (finding)
-UNDOCUMENTED = {
-    ("PUT", "/rest/gateway-devices/device"), ("POST", "/rest/gateway-devices/device/delete"),
-    ("POST", "/rest/gateway-devices/reorder"), ("POST", "/rest/gateway-devices/import/begin"),
-    ("POST", "/rest/gateway-devices/import/chunk"), ("POST", "/rest/gateway-devices/import/commit"),
-    ("POST", "/rest/gateway-devices/import/abort"), ("GET", "/rest/report-settings"),
-    ("POST", "/rest/report-settings"), ("GET", "/rest/cc1101-pins"), ("POST", "/rest/cc1101-pins"),
-    ("GET", "/rest/cc1101/pin-profile"), ("GET", "/rest/cc1101/valid-pins"), ("GET", "/rest/cc1101/status"),
-    ("POST", "/rest/cc1101/probe"), ("POST", "/rest/config-check-probe"), ("POST", "/rest/config-check-probe/stop"),
-    ("POST", "/rest/config-check-probe/cancel"), ("GET", "/rest/config-check-probe/discovered"),
-}
+# In the code, missing from the overview tables of the reference (finding) - none at present
+UNDOCUMENTED = set()
 
-# In the reference, not in the code
-NOT_IN_CODE = {("GET", "/rest/time")}
+# In the reference, not in the code - none at present
+NOT_IN_CODE = set()
 
-# (method, path): (login check in the code, in the reference)
-AUTH_DIFFERS = {
-    # the reference is wrong
-    ("GET", "/rest/alarm-publishing"): ("user", "admin"),
-    ("GET", "/rest/wslogger"): ("user", "admin"),
-    ("GET", "/rest/features"): ("public", "user"),
-    ("GET", "/rest/wifiSettings"): ("admin", "user"),
-    ("POST", "/rest/wifiSettings"): ("admin", "user"),
-    ("GET", "/rest/scanNetworks"): ("admin", "user"),
-    ("GET", "/rest/listNetworks"): ("admin", "user"),
-}
+# (method, path): (login check in the code, in the reference) - none at present
+AUTH_DIFFERS = {}
 
 
 @pytest.fixture(scope="module")
