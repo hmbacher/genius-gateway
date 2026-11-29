@@ -250,7 +250,7 @@ Field            | Rem-TX |                             |   Org-SN    |    |   F
 
 The packets described here announce a change of a smoke detector's **status flags** to all other smoke detectors of an alarm line. The most prominent case is the detection of smoke, which makes all smoke detectors of the alarm line signal it - the exact signaling behavior can be found in the operating instructions. The same packet also announces a low battery, device faults, radio link faults and the dismounting of a smoke detector.
 
-The packet carries the change as a pair of masks over the same 16-bit flag field: the flags newly **set** and the flags newly **cleared**. The flag field is the *ErrorValue* of Hekatron's FM.GW interface - the identical `set/cleared/serial` triple is forwarded 1:1 by the FM.GW serial protocol (`IndNwkStateChange`), which confirms the field semantics and supplies the flag names:
+The packet carries the change as a pair of masks over the same 16-bit flag field: the flags newly **set** and the flags newly **cleared**. The flags:
 
 <div class="pckt-table" markdown>
 
@@ -641,7 +641,7 @@ captured gaps of 90 s and 60 s.
 | `0x33/0x01` is a roll call, `0x33/0x03` the answer to a report | Not visible in the captures as such. `0x33/0x03` has not been captured yet |
 | Timing (89 s, 59 s, bursts, 4 h between rounds, fault in the third round) | Consistent with every captured gap |
 | After the fault the module's supervision is off; only a commissioning (silently) or a reset on the module clears the fault | Captures: both modules stayed silent after the failure until a new commissioning. A reset on the module has not been captured |
-| A radio link fault follows as status flag `0x0008`, muting as `0x0010` | Captures. The host protocol of the Genius Port names exactly these two flags (*Funkstreckenfehler*, *Mute eines Funkstrecken- oder Demontage-Fehlers*) |
+| A radio link fault follows as status flag `0x0008`, muting as `0x0010` | Captures |
 | 26 repetitions | Captures. The initial `Rem-TX` of 427 is the one of the other packets with 26 repetitions |
 
 Not verified on the air: lines with three or more modules, with FM Basis X modules among them, or with several missing

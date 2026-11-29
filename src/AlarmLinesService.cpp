@@ -267,10 +267,13 @@ void AlarmLinesService::begin()
     // Initialize cached alarm-publishing settings
     _updateAlarmPublishingSettingsCache();
 
-    /* Sync sub-devices and republish MQTT when alarm lines change */
+    /* Sync sub-devices and republish MQTT when alarm lines change - not for a change from the
+     * packet reception task: publishing there overflows its stack, and the HA registry lock
+     * would hold up reception. Its caller has syncHaSubDevices() run elsewhere. */
     this->addUpdateHandler([this](const String &originId)
                           {
-                              _syncAlarmLineSubDevices();
+                              if (originId != ALARMLINES_ORIGIN_ID_PACKET)
+                                  _syncAlarmLineSubDevices();
                               refreshLineCodeCache();
                           },
                           false);
@@ -532,7 +535,8 @@ esp_err_t AlarmLinesService::addAlarmLine(uint32_t id, String name, alarm_line_a
 
     ESP_LOGI(TAG, "Added alarm line '%s' with id %lu", newLine.name.c_str(), newLine.id);
 
-    callUpdateHandlers(ALARMLINES_ORIGIN_ID);
+    // A line from a packet is added by the packet reception task (see addAlarmLineFromPacket())
+    callUpdateHandlers(acquisition == ALA_GENIUS_PACKET ? ALARMLINES_ORIGIN_ID_PACKET : ALARMLINES_ORIGIN_ID);
 
     if (acquisition == ALA_GENIUS_PACKET) // Alarm line has been added from a genius packet
         _emitNewAlarmLineEvent(id);
@@ -625,7 +629,9 @@ bool AlarmLinesService::learnLineCode(uint32_t lineId, uint8_t lineCode)
 
     ESP_LOGI(TAG, "Line setting of alarm line %lu taken from a radio packet: %c.%u.", (unsigned long)lineId,
              genius_line_code_letter(lineCode), genius_line_code_number(lineCode));
-    callUpdateHandlers(ALARMLINES_ORIGIN_ID); // persist, refresh the list
+    // Persist, refresh the list. Called by the packet reception task; the line setting is
+    // not part of the Home Assistant entities, so nothing is to be published.
+    callUpdateHandlers(ALARMLINES_ORIGIN_ID_PACKET);
     return true;
 }
 

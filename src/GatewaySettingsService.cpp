@@ -40,7 +40,8 @@ GatewaySettingsService::GatewaySettingsService(ESP32SvelteKit *sveltekit) : _htt
                                                                                           GatewaySettings::update,
                                                                                           this,
                                                                                           sveltekit->getSocket(),
-                                                                                          GATEWAY_SETTINGS_EVENT),
+                                                                                          GATEWAY_SETTINGS_EVENT,
+                                                                                          false), // reports only: changing them is for administrators (REST)
                                                                             _fsPersistence(GatewaySettings::read,
                                                                                            GatewaySettings::update,
                                                                                            this,

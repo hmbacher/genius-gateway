@@ -6,9 +6,11 @@
 
 - **200 OK** - Request successful
 - **400 Bad Request** - Invalid JSON or missing required fields
-- **401 Unauthorized** - Authentication required or token invalid
-- **403 Forbidden** - Insufficient permissions (admin required)
+- **401 Unauthorized** - No valid token, or the endpoint needs an administrator and the signed-in user is none. Only `/rest/uploadFirmware` answers a user without admin privileges with **403 Forbidden** instead
 - **500 Internal Server Error** - Server-side error
+
+!!! note "Unknown paths"
+    A path below `/rest` that the firmware does not know is answered with the web interface (HTTP 200, HTML), not with 404. A client should check the content type (`application/json`) of a response.
 
 ### Authorization Levels
 - **✅ Public** - No authentication required (public endpoints like `/rest/signIn`)
@@ -30,19 +32,39 @@ Authorization: Bearer <token>
 |----------|--------|------|-------------|
 | `/rest/gateway-devices` | GET | 🔒 | Read the smoke detector devices |
 | `/rest/gateway-devices` | POST | 🛡️ | Replace the smoke detector devices |
+| `/rest/gateway-devices/device` | PUT | 🛡️ | Add or update one smoke detector |
+| `/rest/gateway-devices/device/delete` | POST | 🛡️ | Delete one smoke detector |
 | `/rest/gateway-devices/device/reset-status` | POST | 🛡️ | Reset a smoke detector's status flags |
+| `/rest/gateway-devices/reorder` | POST | 🛡️ | Change the order of the smoke detectors |
+| `/rest/gateway-devices/import/begin` | POST | 🛡️ | Start a chunked device import |
+| `/rest/gateway-devices/import/chunk` | POST | 🛡️ | Add devices to the running import |
+| `/rest/gateway-devices/import/commit` | POST | 🛡️ | Replace the device list with the imported devices |
+| `/rest/gateway-devices/import/abort` | POST | 🛡️ | Discard the running import |
 | `/rest/gateway-devices/runtime` | GET | 🔒 | Last seen / signal of supervised radio modules |
 | `/rest/alarm-lines` | GET | 🔒 | Read the alarm lines (RF groups) |
 | `/rest/alarm-lines` | POST | 🛡️ | Replace the alarm lines |
 | `/rest/alarm-lines/do` | POST | 🛡️ | Execute alarm line actions |
 | `/rest/gateway-settings` | GET, POST | 🛡️ | Configure gateway behavior |
-| `/rest/alarm-publishing` | GET, POST | 🛡️ | Configure simple alarm publishing |
+| `/rest/alarm-publishing` | GET | 🔒 | Read the simple alarm publishing settings |
+| `/rest/alarm-publishing` | POST | 🛡️ | Configure simple alarm publishing |
+| `/rest/report-settings` | GET | 🔒 | Read the header of the PDF report |
+| `/rest/report-settings` | POST | 🛡️ | Set the header of the PDF report |
 | `/rest/haSettings` | GET, POST | 🛡️ | Configure Home Assistant integration |
-| `/rest/end-alarms` | POST | 🛡️ | End all alarms and block new ones |
+| `/rest/end-alarms` | POST | 🛡️ | End all alarms and block the ended ones |
 | `/rest/end-alarmblocking` | POST | 🛡️ | End alarm blocking period |
+| `/rest/config-check-probe` | POST | 🛡️ | Start a Signal Probe survey |
+| `/rest/config-check-probe/stop` | POST | 🛡️ | Finish the running survey now and keep its results |
+| `/rest/config-check-probe/cancel` | POST | 🛡️ | Abort the running survey and discard its results |
+| `/rest/config-check-probe/discovered` | GET | 🔒 | Unregistered radio modules that answered the last survey |
 | `/rest/cc1101/state` | GET | 🔒 | Get radio transceiver status |
 | `/rest/cc1101/rx` | POST | 🛡️ | Force radio into RX state |
-| `/rest/wslogger` | GET, POST | 🛡️ | Configure WebSocket logger |
+| `/rest/cc1101/status` | GET | 🔒 | Set-up state of the radio |
+| `/rest/cc1101/probe` | POST | 🛡️ | Test the wiring of a pin set |
+| `/rest/cc1101-pins` | GET, POST | 🛡️ | Pin configuration of the radio |
+| `/rest/cc1101/pin-profile` | GET | 🔒 | Pin presets of the board |
+| `/rest/cc1101/valid-pins` | GET | 🛡️ | GPIOs of the chip for a custom pin set |
+| `/rest/wslogger` | GET | 🔒 | Read the WebSocket logger setting |
+| `/rest/wslogger` | POST | 🛡️ | Configure WebSocket logger |
 | `/rest/wslogger/clients` | GET | 🛡️ | Clients connected to the WebSocket logger |
 | `/rest/packet-visualizer` | GET, POST | 🛡️ | Configure packet visualizer |
 | `/rest/migrations` | GET | 🔒 | List config migrations with state |
@@ -122,6 +144,39 @@ Authorization: Bearer <token>
 
 ---
 
+#### `/rest/gateway-devices/device`
+- **Method:** PUT
+- **Auth:** 🛡️ Admin
+- **Description:** Add or update one smoke detector, found by its `id`. An existing device is updated in place; the fields owned by the gateway (see the Device Fields above) keep their value. A new `id` adds the device; `registration` defaults to 2 (manual).
+- **Request:** One device object, in the format of an entry of the device list
+```json
+{
+  "id": 1,
+  "smokeDetector": { "sn": 12345678, "productionDate": "2024-01-15T00:00:00Z", "model": 0 },
+  "radioModule": { "sn": 87654321, "productionDate": "2024-01-15T00:00:00Z", "model": 0 },
+  "location": "Living Room"
+}
+```
+
+**Response:** 200 OK with the stored device (same format as one entry of the device list), 400 if the body is no device object or its `id` is missing or 0, 409 if a new device would exceed the device limit (50 devices, 10 on the build for boards without PSRAM)
+
+---
+
+#### `/rest/gateway-devices/device/delete`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Delete one smoke detector. Its device is also removed from Home Assistant.
+- **Request:**
+```json
+{
+  "id": 1
+}
+```
+
+**Response:** 200 OK with `{"success": true}`, 400 if `id` is missing or 0, 404 if no device has that `id`
+
+---
+
 #### `/rest/gateway-devices/device/reset-status`
 - **Method:** POST
 - **Auth:** 🛡️ Admin
@@ -137,6 +192,85 @@ Authorization: Bearer <token>
 
 ---
 
+#### `/rest/gateway-devices/reorder`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Put the smoke detectors into a new order. `order` must hold exactly the ids of the current devices, each once.
+- **Request:**
+```json
+{
+  "order": [3, 1, 2]
+}
+```
+
+**Response:** 200 OK with `{"success": true}`, 400 if `order` is missing or is not the current set of ids
+
+---
+
+#### `/rest/gateway-devices/import/begin`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Start a chunked import, which replaces the device list with a list sent in parts, so that a large list does not have to fit into one request. Only one import session runs at a time; a session that gets no request for 60 seconds expires and its devices are discarded.
+
+**Request:** No body
+
+**Response:** 200 OK with the id of the new session, 409 while another session runs
+```json
+{
+  "sessionId": "9f86d081884c7d65"
+}
+```
+
+---
+
+#### `/rest/gateway-devices/import/chunk`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Add devices to the import session; can be sent as often as needed. Each entry has the format of an entry of the device list; unlike an update, `status`, `events` and `alarmCount` are taken over.
+- **Request:**
+```json
+{
+  "sessionId": "9f86d081884c7d65",
+  "devices": [
+    { "id": 1, "smokeDetector": { "sn": 12345678 }, "radioModule": { "sn": 87654321 }, "location": "Living Room" }
+  ]
+}
+```
+
+**Response:** 200 OK with `{"success": true}`; 400 if `sessionId` or `devices` is missing or an entry has no valid `id` (missing or 0), 409 if the session would exceed the device limit (50 devices, 10 on the build for boards without PSRAM), 410 if the session is unknown or expired. The entries of a rejected chunk that come before the bad entry stay in the session.
+
+---
+
+#### `/rest/gateway-devices/import/commit`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Replace the device list with the devices of the import session and end the session. Devices that are not in the import are deleted, also in Home Assistant.
+- **Request:**
+```json
+{
+  "sessionId": "9f86d081884c7d65"
+}
+```
+
+**Response:** 200 OK with `{"success": true}` as soon as the list is replaced, 410 if the session is unknown or expired. Writing the list to flash and updating Home Assistant follow in the background; their progress is reported with the [`device-import`](websocket-api.md#device-import) WebSocket event.
+
+---
+
+#### `/rest/gateway-devices/import/abort`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Discard the import session and the devices sent so far.
+- **Request:**
+```json
+{
+  "sessionId": "9f86d081884c7d65"
+}
+```
+
+**Response:** 200 OK with `{"success": true}`, 410 if the session is unknown
+
+---
+
 #### `/rest/gateway-devices/runtime`
 - **Method:** GET
 - **Auth:** 🔒 User
@@ -147,7 +281,7 @@ Authorization: Bearer <token>
 {
   "devices": [
     {
-      "id": 1758215385,
+      "id": 1234567890,
       "lastSeen": "2026-11-23T17:14:12.000Z",
       "rssi": -87,
       "rssiTime": "2026-11-23T17:14:12.000Z"
@@ -261,8 +395,8 @@ Authorization: Bearer <token>
 
 #### `/rest/alarm-publishing`
 - **Methods:** GET, POST
-- **Auth:** 🛡️ Admin
-- **Description:** Configure simple alarm publishing
+- **Auth:** GET 🔒 User, POST 🛡️ Admin
+- **Description:** Configure simple alarm publishing. Every signed-in user can read the settings; changing them requires administrator privileges
 
 **GET Response / POST Request:**
 ```json
@@ -286,6 +420,34 @@ Authorization: Bearer <token>
 - `treeBaseTopic` - Root topic of the value tree; empty = `genius-gateway/{mac}`
 
 A POST may carry any subset of these fields; fields that are left out keep their value.
+
+**POST Response:** 200 OK with updated settings
+
+---
+
+### Report Settings
+
+#### `/rest/report-settings`
+- **Methods:** GET, POST
+- **Auth:** GET 🔒 User, POST 🛡️ Admin
+- **Description:** Header of the PDF report: property and customer. Every signed-in user can read it; changing it requires administrator privileges
+
+**GET Response / POST Request:**
+```json
+{
+  "propertyName": "Example House",
+  "propertyAddress": "Example Street 1\n12345 Example Town",
+  "customerName": "Jane Doe"
+}
+```
+
+**Settings:**
+
+- `propertyName` - Name of the property or site (at most 80 bytes)
+- `propertyAddress` - Address of the property, may have several lines (at most 200 bytes)
+- `customerName` - Name of the customer or owner (at most 80 bytes)
+
+All fields are strings, empty by default. A POST may carry any subset of these fields; fields that are left out keep their value, longer values are cut off (UTF-8: a character can take more than one byte).
 
 **POST Response:** 200 OK with updated settings
 
@@ -328,16 +490,16 @@ A POST may carry any subset of these fields; fields that are left out keep their
 #### `/rest/end-alarms`
 - **Method:** POST
 - **Auth:** 🛡️ Admin
-- **Description:** End all active alarms and optionally block new alarms
+- **Description:** End all active alarms and optionally block the smoke detectors whose alarm was ended. Since v1.6.2 only these detectors are blocked; an alarm of any other detector is raised as usual. A blocked detector whose alarm still lasts when the blocking time is over raises it then. The remaining time is reported with the [`rem-alarm-block-time`](websocket-api.md#rem-alarm-block-time) WebSocket event
 - **Request:**
 ```json
 {
   "alarmBlockingTime": 300
 }
 ```
-- `alarmBlockingTime` - Seconds to block new alarms (0 = no blocking)
+- `alarmBlockingTime` - Required. Seconds to block the ended alarms, at most 3600 (0 = no blocking). Nothing is blocked if no alarm was active
 
-**Response:**
+**Response:** 200 OK, 400 if `alarmBlockingTime` is missing, not an unsigned integer or above 3600
 ```json
 {
   "success": true
@@ -349,7 +511,7 @@ A POST may carry any subset of these fields; fields that are left out keep their
 #### `/rest/end-alarmblocking`
 - **Method:** POST
 - **Auth:** 🛡️ Admin
-- **Description:** Immediately end alarm blocking period
+- **Description:** Immediately end alarm blocking period. A blocked detector whose alarm still lasts raises it now
 
 **Request:** Empty body or `{}`
 
@@ -362,25 +524,99 @@ A POST may carry any subset of these fields; fields that are left out keep their
 
 ---
 
+### Signal Probe
+
+The [Signal Probe](../features/device-management.md#signal-probe-discovery) surveys which radio modules the gateway reaches directly. A survey sends two sweeps and listens for about 30 seconds after each; it takes about a minute. Its progress and result are reported with the [`config-check-probe`](websocket-api.md#config-check-probe) WebSocket event.
+
+#### `/rest/config-check-probe`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Start a survey
+
+**Request:** No body
+
+**Response:** 202 Accepted with the id of the survey and its full duration in milliseconds; 409 if the radio is not ready, a survey is already running or the radio is busy transmitting
+```json
+{
+  "success": true,
+  "sweepId": 4,
+  "windowMs": 63100
+}
+```
+
+---
+
+#### `/rest/config-check-probe/stop`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Finish the running survey now, within about 250 ms. It ends like a full survey - the signal strength of the registered modules that answered is stored, the result is sent with `phase` `done` and `stopped: true` - except that registered modules that did not answer are not marked as out of range
+
+**Request:** No body
+
+**Response:** 200 OK with `{"success": true}`, also when no survey runs
+
+---
+
+#### `/rest/config-check-probe/cancel`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Abort the running survey: the answers heard so far are discarded, nothing is stored, no further sweep is sent. The event is sent with `phase` `cancelled` instead of `done`
+
+**Request:** No body
+
+**Response:** 200 OK with `{"success": true}`, also when no survey runs
+
+---
+
+#### `/rest/config-check-probe/discovered`
+- **Method:** GET
+- **Auth:** 🔒 User
+- **Description:** The radio modules that answered the last finished survey but are not registered. Kept in memory until the next survey finishes; empty after a restart
+
+**Response:**
+```json
+{
+  "sweepId": 4,
+  "active": false,
+  "discovered": [
+    {
+      "sn": 87654321,
+      "rssi": -71,
+      "lineId": 123456789,
+      "status": 0,
+      "groupLine": 3
+    }
+  ]
+}
+```
+
+- `sweepId` - Id of the latest survey; `active` - whether it is still running
+- `sn` - Serial number of the radio module
+- `rssi` - Best signal strength of its answers in dBm
+- `lineId` - Alarm line the module belongs to
+- `status` - Status byte of its answer, as received
+- `groupLine` - Line setting of the module as line code, `letter << 4 | number` (see `lineCode` in [`/rest/alarm-lines`](#restalarm-lines))
+
+Registered modules are not listed here: their signal strength is stored in the device list (`radioModule.rssi`, `radioModule.lastRangeTest`; `rssi` 0 = included in a survey but did not answer).
+
+---
+
 ### CC1101 Radio Controller
 
 #### `/rest/cc1101/state`
 - **Method:** GET
 - **Auth:** 🔒 User
-- **Description:** Get CC1101 radio transceiver status
+- **Description:** Read the state register of the CC1101 radio transceiver
 - **Response:**
 ```json
 {
-  "success": true,
-  "action": false,
-  "state": 1,
-  "rxMonitorEnabled": true
+  "state_success": true,
+  "state": 13
 }
 ```
 
-- `action` - True if currently receiving/transmitting (GDO0 high)
-- `state` - Radio state (0=IDLE, 1=RX, 2=TX, etc.)
-- `rxMonitorEnabled` - RX monitoring enabled flag
+- `state_success` - `false` if the state could not be read: the radio is not set up, GDO0 is high (a packet is being received or sent) or RX monitoring is off
+- `state` - Value of the CC1101 MARCSTATE register (e.g. 1 = IDLE, 13 = RX, 19 = TX); -1 while the radio is not set up, 255 if it could not be read
 
 ---
 
@@ -388,12 +624,131 @@ A POST may carry any subset of these fields; fields that are left out keep their
 - **Method:** POST
 - **Auth:** 🛡️ Admin
 - **Description:** Force CC1101 into RX (receive) state
+
+**Response:** 200 OK without body, 500 if the command failed (e.g. the radio is not set up)
+
+---
+
+#### `/rest/cc1101/status`
+- **Method:** GET
+- **Auth:** 🔒 User
+- **Description:** Set-up state of the radio. Changes are announced with the [`cc1101_status`](websocket-api.md#cc1101_status) WebSocket event
 - **Response:**
 ```json
 {
-  "success": true
+  "state": "ok",
+  "mode": "rx",
+  "configured": true
 }
 ```
+
+- `state` - `unconfigured` (no valid pin set), `initializing`, `ok` or `error` (the radio could not be set up with the configured pins)
+- `mode` - `tx` while the gateway transmits, otherwise `rx`
+- `configured` - Whether a valid pin set is configured
+
+---
+
+#### `/rest/cc1101/probe`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Test the wiring of a pin set without storing it: sets up SPI on the given pins, reads the chip id and checks that GDO0 follows. A running radio is stopped for the test and set up again with the stored pins afterwards
+- **Request:**
+```json
+{
+  "csn": 5,
+  "miso": 8,
+  "mosi": 9,
+  "sck": 7,
+  "gdo0": 6,
+  "spi_host": 1
+}
+```
+- `spi_host` - Optional, default 1 (SPI2)
+
+**Response:** 400 if the pin set is invalid (see [`/rest/cc1101-pins`](#restcc1101-pins)) or the test could not run, otherwise 200 OK with the result:
+```json
+{
+  "success": true,
+  "spi_ok": true,
+  "chip_detected": true,
+  "gdo0_ok": true,
+  "partnum": 0,
+  "version": 20
+}
+```
+
+- `spi_ok` - SPI could be set up on the pins
+- `chip_detected` - The chip answered with PARTNUM 0 and VERSION 20 (SCK, MOSI, MISO and CSn are wired correctly)
+- `gdo0_ok` - GDO0 followed the levels set on the chip (only tested when the chip was detected)
+- `partnum`, `version` - Register values as read
+
+---
+
+#### `/rest/cc1101-pins`
+- **Methods:** GET, POST
+- **Auth:** 🛡️ Admin
+- **Description:** Pin configuration of the CC1101. A changed configuration is stored and the radio is set up again with it right away, without a restart. Without a stored configuration, a board with pin presets starts with its first preset (see [`/rest/cc1101/pin-profile`](#restcc1101pin-profile)); any other build starts unconfigured
+
+**GET Response / POST Request:**
+```json
+{
+  "csn": 5,
+  "miso": 8,
+  "mosi": 9,
+  "sck": 7,
+  "gdo0": 6,
+  "spi_host": 1,
+  "configured": true
+}
+```
+
+- `csn`, `miso`, `mosi`, `sck`, `gdo0` - GPIO numbers; -1 = not set
+- `spi_host` - SPI host: 1 (SPI2) or 2 (SPI3)
+- `configured` - Read-only: `true` if the pin set is valid - all five pins set, distinct and valid GPIOs, CSn, MOSI and SCK output-capable, `spi_host` 1 or 2. A value sent by a client is ignored
+
+A POST may carry any subset of the pins; pins that are left out keep their value. An invalid set is stored too, but leaves the radio unconfigured.
+
+**POST Response:** 200 OK with updated settings
+
+---
+
+#### `/rest/cc1101/pin-profile`
+- **Method:** GET
+- **Auth:** 🔒 User
+- **Description:** Board name and the pin presets known for it (empty list for a board without presets)
+- **Response:**
+```json
+{
+  "label": "GG-1.0",
+  "presets": [
+    {
+      "name": "GG v1.0",
+      "pins": { "csn": 5, "miso": 8, "mosi": 9, "sck": 7, "gdo0": 6, "spi_host": 1 }
+    }
+  ]
+}
+```
+
+- `label` - Hardware version of the board, or the build target if the build has none
+
+---
+
+#### `/rest/cc1101/valid-pins`
+- **Method:** GET
+- **Auth:** 🛡️ Admin
+- **Description:** All GPIOs of the chip, for choosing a custom pin set
+- **Response:**
+```json
+{
+  "gpios": [
+    { "num": 0, "label": "GPIO 0", "input": true, "output": true, "reserved": false, "strapping": true }
+  ]
+}
+```
+
+- `output` - Usable as output (CSn, MOSI, SCK)
+- `reserved` - Used by the board itself (USB, flash and PSRAM); the web interface does not offer it
+- `strapping` - Strapping pin; the web interface allows it with a warning
 
 ---
 
@@ -401,8 +756,8 @@ A POST may carry any subset of these fields; fields that are left out keep their
 
 #### `/rest/wslogger`
 - **Methods:** GET, POST
-- **Auth:** 🛡️ Admin
-- **Description:** Configure WebSocket logger settings
+- **Auth:** GET 🔒 User, POST 🛡️ Admin
+- **Description:** Configure WebSocket logger settings. Every signed-in user can read the setting; since v1.6.2 changing it requires administrator privileges
 
 **GET Response / POST Request:**
 ```json
@@ -551,14 +906,14 @@ A POST may carry any subset of these fields; fields that are left out keep their
 | Endpoint | Method | Auth | Description |
 |----------|--------|------|-------------|
 | `/rest/wifiStatus` | GET | 🔒 | Get WiFi connection status |
-| `/rest/wifiSettings` | GET, POST | 🔒 | Get/update WiFi configuration |
-| `/rest/scanNetworks` | GET | 🔒 | Trigger WiFi network scan |
-| `/rest/listNetworks` | GET | 🔒 | Get network scan results |
+| `/rest/wifiSettings` | GET, POST | 🛡️ | Get/update WiFi configuration |
+| `/rest/scanNetworks` | GET | 🛡️ | Trigger WiFi network scan |
+| `/rest/listNetworks` | GET | 🛡️ | Get network scan results |
 | `/rest/apStatus` | GET | 🔒 | Get Access Point status |
 | `/rest/apSettings` | GET, POST | 🛡️ | Get/update AP configuration |
 | `/rest/ntpStatus` | GET | 🔒 | Get NTP sync status |
 | `/rest/ntpSettings` | GET, POST | 🛡️ | Get/update NTP settings |
-| `/rest/time` | GET, POST | 🛡️ | Get/set system time |
+| `/rest/time` | POST | 🛡️ | Set system time |
 | `/rest/mqttStatus` | GET | 🔒 | Get MQTT connection status |
 | `/rest/mqttSettings` | GET, POST | 🛡️ | Get/update MQTT settings |
 | `/rest/systemStatus` | GET | 🔒 | Get system information |
@@ -566,7 +921,7 @@ A POST may carry any subset of these fields; fields that are left out keep their
 | `/rest/sleep` | POST | 🔒 | Put device in deep sleep |
 | `/rest/factoryReset` | POST | 🛡️ | Reset to factory defaults |
 | `/rest/health` | GET | ✅ | Health check |
-| `/rest/features` | GET | 🔒 | Get enabled feature flags |
+| `/rest/features` | GET | ✅ | Get enabled feature flags |
 | `/rest/coreDump` | GET | 🛡️ | Get core dump info |
 | `/rest/signIn` | POST | ✅ | Authenticate user |
 | `/rest/verifyAuthorization` | GET | 🔒 | Verify JWT token |
@@ -605,7 +960,7 @@ A POST may carry any subset of these fields; fields that are left out keep their
 
 #### `/rest/wifiSettings`
 - **Methods:** GET, POST
-- **Auth:** 🔒 User
+- **Auth:** 🛡️ Admin
 - **Description:** Get or update WiFi configuration
 
 **GET Response / POST Request:**
@@ -634,10 +989,19 @@ A POST may carry any subset of these fields; fields that are left out keep their
 
 #### `/rest/scanNetworks`
 - **Method:** GET
-- **Auth:** 🔒 User
-- **Description:** Trigger WiFi network scan
+- **Auth:** 🛡️ Admin
+- **Description:** Start a WiFi network scan in the background (unless one is running)
 
-**Response:**
+**Response:** 202 Accepted without body. The result is read with `/rest/listNetworks`
+
+---
+
+#### `/rest/listNetworks`
+- **Method:** GET
+- **Auth:** 🛡️ Admin
+- **Description:** Get results from last network scan
+
+**Response:** 200 OK with the networks found; 202 Accepted without body while the scan is running. If there is no scan result, a scan is started and 202 is returned
 ```json
 {
   "networks": [
@@ -651,15 +1015,6 @@ A POST may carry any subset of these fields; fields that are left out keep their
   ]
 }
 ```
-
----
-
-#### `/rest/listNetworks`
-- **Method:** GET
-- **Auth:** 🔒 User
-- **Description:** Get results from last network scan
-
-**Response:** Same format as `/rest/scanNetworks`
 
 ---
 
@@ -714,11 +1069,16 @@ A POST may carry any subset of these fields; fields that are left out keep their
 - **Response:**
 ```json
 {
-  "status": 0-2,
-  "time": "2025-01-15T10:30:00Z",
+  "status": 1,
+  "utc_time": "2025-01-15T09:30:00Z",
+  "local_time": "2025-01-15T10:30:00",
+  "server": "time.google.com",
   "uptime": 3600
 }
 ```
+
+- `status` - 1 while NTP is running, 0 otherwise
+- `uptime` - Seconds since the start
 
 ---
 
@@ -742,18 +1102,18 @@ A POST may carry any subset of these fields; fields that are left out keep their
 ---
 
 #### `/rest/time`
-- **Methods:** GET, POST
+- **Method:** POST
 - **Auth:** 🛡️ Admin
-- **Description:** Get or manually set system time
-
-**GET Response / POST Request:**
+- **Description:** Set the system time by hand. Accepted only while NTP is not running (switched off or no WiFi connection). There is no GET - the current time is part of [`/rest/ntpStatus`](#restntpstatus)
+- **Request:**
 ```json
 {
-  "time": "2025-01-15T10:30:00Z"
+  "local_time": "2025-01-15T10:30:00"
 }
 ```
+- `local_time` - Local time in the configured time zone, `YYYY-MM-DDTHH:MM:SS`
 
-**POST Response:** 200 OK with updated time
+**Response:** 200 OK without body, 400 while NTP is running or if `local_time` is missing or malformed
 
 ---
 
@@ -881,26 +1241,42 @@ A POST may carry any subset of these fields; fields that are left out keep their
 
 #### `/rest/features`
 - **Method:** GET
-- **Auth:** 🔒 User
-- **Description:** Get enabled feature flags
+- **Auth:** ✅ Public
+- **Description:** Get the feature flags the firmware was built with. Answers without login: the web interface reads it before sign-in
 - **Response:**
 ```json
 {
-  "features": {
-    "allow_broadcast": true,
-    "cc1101_controller": true
-  }
+  "security": true,
+  "mqtt": true,
+  "ntp": true,
+  "upload_firmware": true,
+  "download_firmware": true,
+  "sleep": false,
+  "battery": false,
+  "analytics": true,
+  "coredump": true,
+  "event_use_json": false,
+  "allow_broadcast": false
 }
 ```
+
+- `event_use_json` - `false`: the [WebSocket events](websocket-api.md#message-format) are MessagePack-encoded binary frames
+- `allow_broadcast` - Whether the broadcast alarm line is available
 
 ---
 
 #### `/rest/coreDump`
 - **Method:** GET
 - **Auth:** 🛡️ Admin
-- **Description:** Retrieve core dump information from last crash
+- **Description:** Retrieve the core dump of the last crash. Since v1.6.2 for administrators only: a core dump holds memory contents of the device
 
-**Response:** Binary core dump data or JSON with error if no dump available
+**Response:** 200 OK with the core dump as binary data (`application/octet-stream`), or 500 if there is none:
+```json
+{
+  "status": "error",
+  "message": "core dump not available"
+}
+```
 
 ---
 
@@ -1006,17 +1382,11 @@ or 401 Unauthorized if invalid
 **Request:**
 ```json
 {
-  "url": "https://example.com/firmware.bin",
-  "md5": "abc123..."
+  "download_url": "https://example.com/firmware.bin"
 }
 ```
 
-**Response:**
-```json
-{
-  "success": true
-}
-```
+**Response:** 200 OK without body when the update has started, 500 if it could not be started. The progress is reported with the [`otastatus`](websocket-api.md#otastatus) WebSocket event
 
 ---
 

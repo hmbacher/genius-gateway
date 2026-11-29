@@ -36,13 +36,29 @@
 #include <PsychicHttp.h>
 #include <ThreadSafeService.h>
 
+#include <functional>
+#include <map>
+#include <vector>
+
 #define ALARMBLOCKER_EVENT_REMAINING_BLOCK_TIME "rem-alarm-block-time" ///< WebSocket event for remaining block time updates
 #define ALARMBLOCKER_LOOP_PERIOD_MS 1000                               ///< Loop processing period in milliseconds
 
-/// Service for managing temporary alarm blocking functionality
+/**
+ * @brief Blocking time after "End all alarms": the smoke detectors whose alarm was ended are not
+ *        alarming again for a while
+ *
+ * Only the smoke detectors that were alarming when the alarms were ended are blocked - the alarm of
+ * any other detector is processed as usual. A blocked detector that starts alarming again is
+ * remembered; if its alarm has not ended by the end of the blocking time, it is raised then. A smoke
+ * detector announces an alarm start only once, so without that an alarm that lasts would never show.
+ */
 class AlarmBlocker : public ThreadSafeService
 {
 public:
+    /// Called when the blocking time is over, with the smoke detectors (serial numbers) whose alarm
+    /// came in while they were blocked and did not end since. Runs outside the lock.
+    using BlockingEndedCallback = std::function<void(const std::vector<uint32_t> &stillAlarming)>;
+
     AlarmBlocker(ESP32SvelteKit *sveltekit);
 
     /// Initialize the AlarmBlocker service
@@ -51,35 +67,35 @@ public:
     /// Main service loop function
     void loop();
 
-    /// Start blocking alarms for specified duration (seconds)
-    void startBlocking(uint32_t seconds)
-    {
-        beginTransaction();
-        _isBlocked = true;
-        _remainingBlockingTimeMS = seconds * 1000; // Convert seconds to milliseconds
-        endTransaction();
-    }
+    /**
+     * @brief Block the alarms of these smoke detectors for the given time
+     *
+     * Without detectors nothing is blocked and no blocking time runs.
+     *
+     * @param seconds   blocking time
+     * @param detectors serial numbers of the smoke detectors whose alarm was just ended
+     * @return true if a blocking time runs
+     */
+    bool startBlocking(uint32_t seconds, const std::vector<uint32_t> &detectors);
 
-    /// Immediately end alarm blocking
-    esp_err_t endBlocking()
-    {
-        beginTransaction();
-        _isBlocked = false;
-        _remainingBlockingTimeMS = 0;
-        endTransaction();
+    /// End the blocking time now - alarms that came in meanwhile and did not end are raised
+    esp_err_t endBlocking();
 
-        return ESP_OK;
-    }
+    /// Whether a blocking time runs
+    bool isBlocked();
 
-    /// Check if alarms are currently blocked
-    bool isBlocked()
-    {
-        bool isBlocked;
-        beginTransaction();
-        isBlocked = _isBlocked;
-        endTransaction();
-        return isBlocked;
-    }
+    /**
+     * @brief An alarm start of a smoke detector came in
+     *
+     * @return true if the detector is blocked: the alarm is not raised now but remembered
+     */
+    bool blockAlarm(uint32_t detectorSN);
+
+    /// An alarm end of a smoke detector came in: a remembered alarm of it is dropped
+    void alarmEnded(uint32_t detectorSN);
+
+    /// Set what happens with the alarms remembered during the blocking time once it is over
+    void onBlockingEnded(BlockingEndedCallback callback) { _onBlockingEnded = callback; }
 
 private:
     static constexpr const char *TAG = "AlarmBlocker"; ///< Logging tag
@@ -92,7 +108,15 @@ private:
     volatile uint32_t _lastLooped;     ///< Last loop processing time (ms)
     bool _isBlocked;                   ///< Current blocking state
     uint32_t _remainingBlockingTimeMS; ///< Remaining blocking time (ms)
+    std::map<uint32_t, bool> _blocked; ///< Blocked smoke detectors (serial) -> an alarm came in meanwhile
+    BlockingEndedCallback _onBlockingEnded;
 
-    /// Emit remaining blocking time via WebSocket (thread-safe)
+    /// Stop the blocking time (under the lock): the detectors whose remembered alarm is to be raised
+    std::vector<uint32_t> _stopBlocking();
+
+    /// Tell the web clients the blocking state - outside the lock, sending may wait for a client
     void _emitRemainingBlockingTime();
+
+    /// After the blocking time ended (outside the lock): event, remembered alarms
+    void _blockingEnded(const std::vector<uint32_t> &stillAlarming);
 };

@@ -77,7 +77,7 @@
 			>
 				<div>
 					<label class="label" for="radioModuleModel">
-						<span class="label-text">How long shall new alarms be ignored?</span>
+						<span class="label-text">How long shall the smoke detectors alarming now be ignored?</span>
 					</label>
 					<select class="select w-full" id="radioModuleModel" bind:value={time}>
 						{#each AlarmBlockingTimesOptions as timeOption}
@@ -86,6 +86,13 @@
 							</option>
 						{/each}
 					</select>
+					{#if time > 0}
+						<!-- w-0 min-w-full: wraps within the dialog instead of widening it -->
+						<p class="mt-2 w-0 min-w-full text-sm opacity-80" data-testid="blocking-hint">
+							Any other smoke detector alarms as usual. A blocked smoke detector that is still
+							alarming when the time is up raises its alarm then.
+						</p>
+					{/if}
 				</div>
 
 				<div class="divider my-2"></div>

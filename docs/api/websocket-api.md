@@ -2,7 +2,7 @@
 
 ## Introduction
 
-This document describes the WebSocket endpoints for the Genius Gateway. The gateway provides real-time bidirectional communication through WebSocket connections for event streaming and packet logging.
+This document describes the WebSocket endpoints for the Genius Gateway. The gateway provides real-time communication through WebSocket connections for event streaming and packet logging.
 
 ### Common Connection Requirements
 
@@ -10,15 +10,16 @@ This document describes the WebSocket endpoints for the Genius Gateway. The gate
 - **Authentication:** Via JWT token (see Authorization Levels below)
 
 ### Authorization Levels
-- **🔒 User** - Requires valid JWT token (event subscriptions, read operations)
-- **🛡️ Admin** - Requires valid JWT token with admin privileges (system logs, configuration)
+- **🔒 User** - Requires valid JWT token of any user (event subscriptions)
 
 ### Authentication
 
-WebSocket connections can be authenticated by including the JWT token in:
+`/ws/events` takes the JWT token (from [`POST /rest/signIn`](http-api.md#restsignin)) in one of two ways:
 
-1. **Query parameter:** `?access_token=<token>`
-2. **WebSocket subprotocol:** Send token in `Sec-WebSocket-Protocol` header
+1. **Query parameter:** `?access_token=<token>` - the way for a browser, whose WebSocket API cannot set headers
+2. **Header:** `Authorization: Bearer <token>`
+
+`/ws/logger` needs no token.
 
 ---
 
@@ -38,45 +39,45 @@ WebSocket connections can be authenticated by including the JWT token in:
 ### Connection Details
 
 - **URL:** `/ws/events`
-- **Auth:** 🔒 User
-- **Description:** Subscribe to real-time system and application events. Clients can subscribe to specific event types and receive JSON-formatted event notifications.
+- **Auth:** 🔒 User - every signed-in user may subscribe to every event
+- **Description:** Subscribe to real-time system and application events. A client subscribes to the events it needs and gets a message for each of them.
 
 ### Connection Flow
 
-1. **Connect** - Establish WebSocket connection with authentication
-2. **Subscribe** - Send subscription message for desired events
-3. **Receive** - Get real-time event notifications as JSON
+1. **Connect** - Establish the WebSocket connection with the token
+2. **Subscribe** - Send a subscribe message for each event wanted
+3. **Receive** - Get the event messages
 4. **Unsubscribe** - Optionally unsubscribe from events
-5. **Disconnect** - Close connection when done
+5. **Disconnect** - Close the connection when done; its subscriptions end with it
 
 ### Message Format
 
-#### Subscribe to Event
+The firmware is built without `EVENT_USE_JSON` (see `event_use_json` in [`/rest/features`](http-api.md#restfeatures)): every message, in both directions, is a [MessagePack](https://msgpack.org/)-encoded map in a **binary** frame. Text frames sent by a client are ignored. For readability, the messages are shown as JSON in this document.
+
+#### Subscribe to Event (Client → Server)
 ```json
 {
   "event": "subscribe",
-  "data": {
-    "id": "event-name"
-  }
+  "data": "alarm"
 }
 ```
 
-#### Unsubscribe from Event
+`data` is the name of the event. Any signed-in user may subscribe to any event; without a valid token the connection gets no events. A subscription to an event the firmware does not have is ignored, without an answer. Some events send their current state to a new subscriber right away (noted with the event); all others are only sent when something happens.
+
+#### Unsubscribe from Event (Client → Server)
 ```json
 {
   "event": "unsubscribe",
-  "data": {
-    "id": "event-name"
-  }
+  "data": "alarm"
 }
 ```
 
-#### Event Notification (Server → Client)
+#### Event Message (Server → Client)
 ```json
 {
-  "event": "event-name",
+  "event": "alarm",
   "data": {
-    // Event-specific data
+    "isAlarming": false
   }
 }
 ```
@@ -86,78 +87,136 @@ WebSocket connections can be authenticated by including the JWT token in:
 ## Framework Events (ESP32 SvelteKit)
 
 ### `rssi`
-WiFi signal strength updates
+WiFi signal strength
 
-**Update Frequency:** Every 500ms when connected
+**Update Frequency:** Every second
 
 **Data Format:**
 ```json
 {
   "event": "rssi",
   "data": {
-    "rssi": -45
+    "rssi": -45,
+    "ssid": "MyNetwork"
   }
 }
 ```
 
 **Fields:**
 
-- `rssi` - Signal strength in dBm (negative integer)
+- `rssi` - Signal strength in dBm (0 without a connection)
+- `ssid` - Network the gateway is connected to, `disconnected` without a connection
 
 ---
 
 ### `reconnect`
-WiFi reconnection notifications
+WiFi reconnection notice
 
-**Trigger:** WiFi connection attempt
+**Trigger:** The WiFi settings were changed (`POST /rest/wifiSettings`). The gateway connects again with the new settings after `delay_ms`
 
 **Data Format:**
 ```json
 {
   "event": "reconnect",
-  "data": {}
+  "data": {
+    "delay_ms": 1000
+  }
 }
 ```
 
 ---
 
-### `system_health`
-System health metrics and resource usage
+### `analytics`
+Memory, file system and chip temperature
 
-**Update Frequency:** Every 5 seconds
+**Update Frequency:** About every 2 seconds
 
 **Data Format:**
 ```json
 {
-  "event": "system_health",
+  "event": "analytics",
   "data": {
-    "free_heap": 200000,
-    "max_alloc_heap": 150000,
-    "min_free_heap": 180000,
-    "psram_size": 8388608,
-    "free_psram": 6000000,
-    "cpu_temp": 45.2,
-    "uptime": 3600
+    "uptime": 3600,
+    "free_heap": 180000,
+    "used_heap": 140000,
+    "total_heap": 320000,
+    "min_free_heap": 150000,
+    "max_alloc_heap": 110000,
+    "fs_used": 81920,
+    "fs_total": 1441792,
+    "core_temp": 45.2,
+    "free_psram": 8000000,
+    "used_psram": 380000,
+    "psram_size": 8380000
   }
 }
 ```
 
 **Fields:**
 
-- `free_heap` - Current free heap memory (bytes)
-- `max_alloc_heap` - Largest allocatable block (bytes)
-- `min_free_heap` - Minimum free heap since boot (bytes)
-- `psram_size` - Total PSRAM size (bytes)
-- `free_psram` - Available PSRAM (bytes)
-- `cpu_temp` - CPU temperature (°C, if available)
-- `uptime` - System uptime (seconds)
+- `uptime` - Seconds since the start
+- `free_heap`, `used_heap`, `total_heap` - Internal heap in bytes
+- `min_free_heap` - Lowest free heap since the start (bytes)
+- `max_alloc_heap` - Largest block that can be allocated (bytes)
+- `fs_used`, `fs_total` - File system in bytes
+- `core_temp` - Chip temperature in °C
+- `free_psram`, `used_psram`, `psram_size` - PSRAM in bytes; only on boards with PSRAM
+
+---
+
+### `otastatus`
+Firmware update progress
+
+**Trigger:** During a firmware update - uploaded ([`/rest/uploadFirmware`](http-api.md#restuploadfirmware)), downloaded ([`/rest/downloadUpdate`](http-api.md#restdownloadupdate)) or started from Home Assistant
+
+**Data Format:**
+```json
+{
+  "event": "otastatus",
+  "data": {
+    "status": "progress",
+    "progress": 45,
+    "bytes_written": 921600,
+    "total_bytes": 2048000
+  }
+}
+```
+
+**Fields:**
+
+- `status` - `preparing`, `progress`, `finished` or `error`
+- `progress` - Progress in percent (0-100)
+- `bytes_written`, `total_bytes` - Bytes written so far and size of the image; with `progress`, not always with the other states
+- `error` - Error message, with `status` `error`
+
+---
+
+### `app_version`
+Version of the firmware and its web interface
+
+**Trigger:** Sent once to a new subscriber, never again. The web interface compares it with its own version to detect that it is outdated after a firmware update
+
+**Data Format:**
+```json
+{
+  "event": "app_version",
+  "data": {
+    "version": "1.6.2-20261129.120000"
+  }
+}
+```
+
+---
+
+### `features`
+Feature flags
+
+**Trigger:** When a client subscribes (sent to all subscribers) and when the firmware changes a flag at runtime. The `data` of this event is currently empty (`null`); read the flags with [`GET /rest/features`](http-api.md#restfeatures)
 
 ---
 
 ### `notification`
-System notifications and alerts
-
-**Trigger:** Various system events
+Notices for the web interface
 
 **Data Format:**
 ```json
@@ -165,109 +224,14 @@ System notifications and alerts
   "event": "notification",
   "data": {
     "type": "info",
-    "message": "Notification message",
-    "timestamp": "2025-01-15T10:30:00Z"
+    "message": "Notification message"
   }
 }
 ```
 
-**Fields:**
+- `type` - `error`, `warning`, `info` or `success`
 
-- `type` - Notification type: `info`, `warning`, `error`, `success`
-- `message` - Notification text
-- `timestamp` - ISO 8601 timestamp
-
----
-
-### `features`
-Feature flag updates
-
-**Trigger:** Feature configuration changes
-
-**Data Format:**
-```json
-{
-  "event": "features",
-  "data": {
-    "features": {
-      "allow_broadcast": true,
-      "cc1101_controller": true,
-      "battery_monitoring": false
-    }
-  }
-}
-```
-
-**Fields:**
-
-- `features` - Object containing feature name/enabled pairs
-
----
-
-### `otastatus`
-OTA firmware update progress
-
-**Trigger:** During firmware download and installation
-
-**Data Format:**
-```json
-{
-  "event": "otastatus",
-  "data": {
-    "status": "downloading",
-    "progress": 45,
-    "message": "Downloading firmware..."
-  }
-}
-```
-
-**Fields:**
-
-- `status` - Update status: `idle`, `downloading`, `installing`, `success`, `error`
-- `progress` - Progress percentage (0-100)
-- `message` - Human-readable status message
-
----
-
-### `battery`
-Battery status updates (if battery monitoring enabled)
-
-**Update Frequency:** Variable based on configuration
-
-**Data Format:**
-```json
-{
-  "event": "battery",
-  "data": {
-    "voltage": 3.7,
-    "percentage": 85,
-    "charging": false
-  }
-}
-```
-
-**Fields:**
-
-- `voltage` - Battery voltage (V)
-- `percentage` - Battery level (0-100)
-- `charging` - Charging status (boolean)
-
----
-
-### `analytics`
-System analytics data (if analytics enabled)
-
-**Update Frequency:** Periodic based on configuration
-
-**Data Format:**
-```json
-{
-  "event": "analytics",
-  "data": {
-    // Analytics-specific data
-  }
-}
-```
+The event is registered, but the firmware currently sends none.
 
 ---
 
@@ -276,34 +240,21 @@ System analytics data (if analytics enabled)
 ### `alarm`
 Global alarm state notifications
 
-**Trigger:** Any smoke detector enters or exits alarm state
+**Trigger:** The alarm of a smoke detector starts or ends (received over the air), alarms are ended with [`POST /rest/end-alarms`](http-api.md#restend-alarms), or a blocked alarm that still lasts is raised when the blocking time is over. Not sent on subscribe: the alarm state of each smoke detector is part of the device list (`isAlarming`, see [`/rest/gateway-devices`](http-api.md#device-management))
 
 **Data Format:**
 ```json
 {
   "event": "alarm",
   "data": {
-    "isAlarming": true,
-    "numAlarmingDevices": 2,
-    "alarmingDevices": [
-      {
-        "smokeDetectorSN": 12345678,
-        "location": "Living Room",
-        "startTime": "2025-01-15T10:30:00Z"
-      }
-    ]
+    "isAlarming": true
   }
 }
 ```
 
 **Fields:**
 
-- `isAlarming` - Global alarm state (boolean)
-- `numAlarmingDevices` - Number of devices currently alarming
-- `alarmingDevices` - Array of alarming device details
-  - `smokeDetectorSN` - Smoke detector serial number
-  - `location` - Device location string
-  - `startTime` - Alarm start timestamp (ISO 8601)
+- `isAlarming` - `true` while at least one registered smoke detector alarms
 
 ---
 
@@ -332,118 +283,75 @@ The per-device status is part of the device list (`status` object, see [`/rest/g
 
 ---
 
-### `alarm-state-change`
-Individual device alarm state changes
-
-**Trigger:** Specific smoke detector alarm state changes
-
-**Data Format:**
-```json
-{
-  "event": "alarm-state-change",
-  "data": {
-    "smokeDetectorSN": 12345678,
-    "isAlarming": true,
-    "location": "Living Room",
-    "startTime": "2025-01-15T10:30:00Z"
-  }
-}
-```
-
-**Fields:**
-
-- `smokeDetectorSN` - Smoke detector serial number
-- `isAlarming` - Current alarm state (boolean)
-- `location` - Device location
-- `startTime` - Alarm start time (ISO 8601, if alarming)
-- `endTime` - Alarm end time (ISO 8601, if ended)
-- `endingReason` - How alarm ended (0=detector, 1=manual)
-
----
-
-### `genius-device-added-from-packet`
-New smoke detector auto-discovered
-
-**Trigger:** New device detected from RF packet
-
-**Data Format:**
-```json
-{
-  "event": "genius-device-added-from-packet",
-  "data": {
-    "smokeDetectorSN": 12345678,
-    "radioModuleSN": 87654321,
-    "location": "Unknown location"
-  }
-}
-```
-
-**Fields:**
-
-- `smokeDetectorSN` - Smoke detector serial number
-- `radioModuleSN` - Radio module serial number
-- `location` - Initial location (typically "Unknown location")
-
----
-
 ### `new-alarm-line`
-New alarm line discovered
+New alarm line added automatically
 
-**Trigger:** New alarm line detected from RF communication
+**Trigger:** An alarm line was added from a received radio packet (see the `add_alarm_line_from_*` options of [`/rest/gateway-settings`](http-api.md#restgateway-settings)). The new line is then part of [`GET /rest/alarm-lines`](http-api.md#restalarm-lines)
 
 **Data Format:**
 ```json
 {
   "event": "new-alarm-line",
   "data": {
-    "id": 123456789,
-    "name": "Alarm Line 123456789",
-    "created": "2025-01-15T10:30:00Z",
-    "acquisition": 1
+    "newAlarmLineId": 123456789
   }
 }
 ```
 
 **Fields:**
 
-- `id` - Unique 32-bit alarm line ID
-- `name` - Auto-generated or user-defined name
-- `created` - Discovery timestamp (ISO 8601)
-- `acquisition` - How line was added (0=built-in, 1=packet, 2=manual, 3=acoustic, 4=signal probe)
+- `newAlarmLineId` - ID of the new alarm line
+
+---
+
+### `alarm-line-action-started`
+An alarm line action is being sent
+
+**Trigger:** Every alarm line action that is started - from [`POST /rest/alarm-lines/do`](http-api.md#restalarm-linesdo) as well as from Home Assistant
+
+**Data Format:**
+```json
+{
+  "event": "alarm-line-action-started",
+  "data": {
+    "lineId": 123456789,
+    "action": "line-test-start"
+  }
+}
+```
+
+**Fields:**
+
+- `lineId` - ID of the alarm line
+- `action` - `line-test-start`, `line-test-stop`, `fire-alarm-start`, `fire-alarm-stop` or `commissioning-start`
 
 ---
 
 ### `alarm-line-action-finished`
-Alarm line action completion
+A transmission of the gateway has ended
 
-**Trigger:** Line test or fire alarm transmission completed
+**Trigger:** The transmission of an alarm line action has ended. Also sent after each sweep of a [Signal Probe](#config-check-probe) survey, which has no `alarm-line-action-started`
 
 **Data Format:**
 ```json
 {
   "event": "alarm-line-action-finished",
   "data": {
-    "alarmLineId": 123456789,
-    "action": "linetest",
-    "success": true,
-    "transmissionTime": 10.5
+    "timedOut": false
   }
 }
 ```
 
 **Fields:**
 
-- `alarmLineId` - Alarm line ID
-- `action` - Action type: `linetest`, `firealarm`
-- `success` - Action completion status (boolean)
-- `transmissionTime` - Duration in seconds
+- `timedOut` - `true` if the transmission was cancelled because no packet could be sent for 10 seconds
 
 ---
 
 ### `rem-alarm-block-time`
-Remaining alarm blocking time updates
+Remaining alarm blocking time
 
-**Trigger:** Alarm blocking active, updates every second
+**Trigger:** Sent when a blocking time starts ([`POST /rest/end-alarms`](http-api.md#restend-alarms)), every second while it runs, and once with `isBlocked` `false` when it ends - by time or by [`POST /rest/end-alarmblocking`](http-api.md#restend-alarmblocking)
 
 **Data Format:**
 ```json
@@ -451,7 +359,8 @@ Remaining alarm blocking time updates
   "event": "rem-alarm-block-time",
   "data": {
     "isBlocked": true,
-    "remainingBlockingTimeS": 285
+    "remainingBlockingTimeS": 285,
+    "detectors": 2
   }
 }
 ```
@@ -459,7 +368,86 @@ Remaining alarm blocking time updates
 **Fields:**
 
 - `isBlocked` - Current blocking state (boolean)
-- `remainingBlockingTimeS` - Seconds remaining until blocking ends
+- `remainingBlockingTimeS` - Seconds remaining until blocking ends (0 when it has ended)
+- `detectors` - Number of blocked smoke detectors (0 when it has ended). Since v1.6.2 only the smoke detectors that were alarming when the alarms were ended are blocked; a blocked detector whose alarm still lasts when the blocking ends raises it then
+
+---
+
+### `config-check-probe`
+Progress and result of a [Signal Probe](http-api.md#signal-probe) survey
+
+**Trigger:** One message per step of a survey; `phase` tells which:
+
+- `started` - The survey was started (`POST /rest/config-check-probe`). Carries `sweepId` and `windowMs` (full duration in milliseconds)
+- `responder` - A radio module answered for the first time in this survey. Carries `sweepId`, `known` (whether the module is registered) and `responder`
+- `done` - The survey is over, after its full time or after `POST /rest/config-check-probe/stop`. Carries `sweepId`, `stopped` (`true` if it was stopped early), `responderCount`, `knownUpdated` (registered modules whose signal strength was stored), `responders` (every module that answered) and `discovered` (the modules that are not registered, as in [`GET /rest/config-check-probe/discovered`](http-api.md#restconfig-check-probediscovered))
+- `cancelled` - The survey was aborted (`POST /rest/config-check-probe/cancel`). Carries `sweepId`; no `done` follows
+
+**Data Format:**
+```json
+{
+  "event": "config-check-probe",
+  "data": {
+    "phase": "done",
+    "sweepId": 4,
+    "stopped": false,
+    "responderCount": 2,
+    "knownUpdated": 1,
+    "responders": [
+      { "sn": 87654321, "rssi": -71, "lineId": 123456789, "status": 0, "groupLine": 3 },
+      { "sn": 87654322, "rssi": -84, "lineId": 123456789, "status": 0, "groupLine": 3 }
+    ],
+    "discovered": [
+      { "sn": 87654322, "rssi": -84, "lineId": 123456789, "status": 0, "groupLine": 3 }
+    ]
+  }
+}
+```
+
+**Fields:** A responder has the fields of [`GET /rest/config-check-probe/discovered`](http-api.md#restconfig-check-probediscovered). With `phase` `responder`, `rssi` is the signal strength of the first answer; with `done` it is the best of all answers of the module. At most 64 modules are recorded per survey.
+
+---
+
+### `cc1101_status`
+Set-up state of the radio
+
+**Trigger:** Sent to a new subscriber right away, then on every change of the state (set-up, error, new pin configuration) and when the gateway starts or ends a transmission
+
+**Data Format:**
+```json
+{
+  "event": "cc1101_status",
+  "data": {
+    "state": "ok",
+    "mode": "rx",
+    "configured": true
+  }
+}
+```
+
+**Fields:** as in [`GET /rest/cc1101/status`](http-api.md#restcc1101status)
+
+---
+
+### `cc1101-pins`
+Pin configuration of the radio
+
+**Trigger:** Sent to a new subscriber right away and whenever the configuration changes
+
+**Data Format:** the object of [`GET /rest/cc1101-pins`](http-api.md#restcc1101-pins)
+
+Report only: a message with this event name sent by a client is ignored. The pins are changed with [`POST /rest/cc1101-pins`](http-api.md#restcc1101-pins) (administrators). Up to v1.6.1 any signed-in client could change them this way.
+
+---
+
+### `gateway-settings`
+Gateway settings
+
+**Trigger:** Sent to a new subscriber right away and whenever the settings change
+
+**Data Format:** the object of [`GET /rest/gateway-settings`](http-api.md#restgateway-settings)
+
+Report only: a message with this event name sent by a client is ignored. The settings are changed with [`POST /rest/gateway-settings`](http-api.md#restgateway-settings) (administrators). Up to v1.6.1 any signed-in client could change them this way.
 
 ---
 
@@ -503,7 +491,7 @@ Last seen / signal of supervised radio modules changed
   "data": {
     "devices": [
       {
-        "id": 1758215385,
+        "id": 1234567890,
         "lastSeen": "2026-11-23T17:14:12.000Z",
         "rssi": -87,
         "rssiTime": "2026-11-23T17:14:12.000Z"
@@ -553,25 +541,26 @@ Progress of a Home Assistant entity-ID rename
 ### Error Handling
 
 **Connection Errors:**
-- **401 Unauthorized** - Invalid or missing JWT token
-- **403 Forbidden** - Insufficient user privileges
+- Without a valid token the connection gets no events
+- A client that does not take an event within 1 second is disconnected and loses all its subscriptions
 
 **Event Subscription Errors:**
-- Invalid event names are silently ignored
-- Invalid subscription message format is silently ignored
-- Subscribe only to valid event names listed in the Framework Events and Genius Gateway Events sections
+- Unknown event names are silently ignored
+- Messages that are not MessagePack maps in binary frames are silently ignored
+- Subscribe only to the event names listed in the Framework Events and Genius Gateway Events sections
 
 ---
 
 ### Best Practices
 
 1. **Selective Subscription** - Subscribe only to events you need to minimize bandwidth usage
-2. **High-Frequency Events** - Be prepared to handle frequent updates from `rssi` (every 500ms) and `system_health` (every 5s)
-3. **Reconnection Strategy** - Implement automatic reconnection with exponential backoff (start at 1s, max 30s)
-4. **Resubscribe on Reconnect** - Store subscriptions and resubscribe after reconnection
-5. **Message Buffering** - Consider buffering rapid events like `rssi` for display updates
-6. **Resource Cleanup** - Unsubscribe from events before closing connection
-7. **Error Recovery** - Handle JSON parse errors gracefully in case of malformed messages
+2. **High-Frequency Events** - Be prepared to handle frequent updates from `rssi` (every second) and `analytics` (about every 2 s)
+3. **Initial State** - Most events are only sent when something changes: read the current state over HTTP after connecting (e.g. [`/rest/gateway-devices`](http-api.md#device-management) for the alarm state)
+4. **Reconnection Strategy** - Implement automatic reconnection with exponential backoff (start at 1s, max 30s)
+5. **Resubscribe on Reconnect** - Store subscriptions and resubscribe after reconnection
+6. **Message Buffering** - Consider buffering rapid events like `rssi` for display updates
+7. **Resource Cleanup** - Unsubscribe from events before closing connection
+8. **Error Recovery** - Handle MessagePack decode errors gracefully in case of malformed messages
 
 ---
 
@@ -579,162 +568,100 @@ Progress of a Home Assistant entity-ID rename
 
 #### JavaScript (Browser)
 ```javascript
-const eventsWs = new WebSocket('ws://gateway.local/ws/events?access_token=' + token);
+import { encode, decode } from '@msgpack/msgpack';
 
-eventsWs.onopen = () => {
-  console.log('Connected to events stream');
-  
-  // Subscribe to multiple events
-  ['alarm', 'alarm-state-change', 'device-status', 'system_health'].forEach(eventName => {
-    eventsWs.send(JSON.stringify({
-      event: 'subscribe',
-      data: { id: eventName }
-    }));
-  });
-};
+const EVENTS = ['alarm', 'device-status', 'analytics'];
 
-eventsWs.onmessage = (event) => {
-  const msg = JSON.parse(event.data);
-  console.log('Event:', msg.event, 'Data:', msg.data);
-  
-  // Handle specific events
-  switch(msg.event) {
-    case 'alarm':
-      handleAlarm(msg.data);
-      break;
-    case 'device-status':
-      handleDeviceStatus(msg.data); // e.g. warn when numBatteryLow increases
-      break;
-    case 'system_health':
-      updateHealthDisplay(msg.data);
-      break;
-  }
-};
+function connectEvents(token) {
+  const ws = new WebSocket('ws://gateway.local/ws/events?access_token=' + encodeURIComponent(token));
+  ws.binaryType = 'arraybuffer';
 
-eventsWs.onerror = (error) => {
-  console.error('WebSocket error:', error);
-};
+  ws.onopen = () => {
+    EVENTS.forEach((name) => ws.send(encode({ event: 'subscribe', data: name })));
+  };
 
-eventsWs.onclose = () => {
-  console.log('Disconnected, reconnecting...');
-  setTimeout(() => connectEvents(), 5000);
-};
+  ws.onmessage = (message) => {
+    const { event, data } = decode(message.data);
+    switch (event) {
+      case 'alarm':
+        console.log('Alarm:', data.isAlarming);
+        break;
+      case 'device-status':
+        console.log('Faulty:', data.numFaulty, 'battery low:', data.numBatteryLow);
+        break;
+      case 'analytics':
+        console.log('Free heap:', data.free_heap);
+        break;
+    }
+  };
+
+  ws.onclose = () => setTimeout(() => connectEvents(token), 5000);
+}
+
+connectEvents('your_jwt_token');
 ```
 
 #### Python
 ```python
-import websocket
-import json
-import time
+import msgpack
+import websocket  # websocket-client
 
-class EventsClient:
-    def __init__(self, token):
-        self.token = token
-        self.subscriptions = ['alarm', 'alarm-state-change', 'device-status', 'system_health']
-        self.ws = None
-        
-    def on_open(self, ws):
-        print('Connected to events stream')
-        # Subscribe to events
-        for event_name in self.subscriptions:
-            ws.send(json.dumps({
-                'event': 'subscribe',
-                'data': {'id': event_name}
-            }))
-    
-    def on_message(self, ws, message):
-        msg = json.loads(message)
-        print(f"Event: {msg['event']}, Data: {msg['data']}")
-        
-        # Handle specific events
-        if msg['event'] == 'alarm':
-            self.handle_alarm(msg['data'])
-        elif msg['event'] == 'device-status':
-            self.handle_device_status(msg['data'])
-        elif msg['event'] == 'system_health':
-            self.update_health(msg['data'])
-    
-    def on_error(self, ws, error):
-        print(f'Error: {error}')
-    
-    def on_close(self, ws, close_status_code, close_msg):
-        print('Disconnected, reconnecting...')
-        time.sleep(5)
-        self.connect()
-    
-    def connect(self):
-        self.ws = websocket.WebSocketApp(
-            f"ws://gateway.local/ws/events?access_token={self.token}",
-            on_open=self.on_open,
-            on_message=self.on_message,
-            on_error=self.on_error,
-            on_close=self.on_close
-        )
-        self.ws.run_forever()
-    
-    def handle_alarm(self, data):
-        if data.get('isAlarming'):
-            print(f"ALARM! {data['numAlarmingDevices']} device(s) alarming")
+TOKEN = 'your_jwt_token'
+EVENTS = ['alarm', 'device-status', 'analytics']
 
-    def handle_device_status(self, data):
-        if data['numBatteryLow'] > 0:
-            print(f"{data['numBatteryLow']} smoke detector(s) report a low battery")
-    
-    def update_health(self, data):
-        print(f"Free heap: {data['free_heap']} bytes")
 
-# Usage
-client = EventsClient(token='your_jwt_token')
-client.connect()
+def on_open(ws):
+    for name in EVENTS:
+        ws.send(msgpack.packb({'event': 'subscribe', 'data': name}), opcode=websocket.ABNF.OPCODE_BINARY)
+
+
+def on_message(ws, message):
+    msg = msgpack.unpackb(message)
+    event, data = msg['event'], msg['data']
+    if event == 'alarm':
+        print('Alarm:', data['isAlarming'])
+    elif event == 'device-status':
+        print(f"Faulty: {data['numFaulty']}, battery low: {data['numBatteryLow']}")
+    elif event == 'analytics':
+        print('Free heap:', data['free_heap'])
+
+
+ws = websocket.WebSocketApp(f'ws://gateway.local/ws/events?access_token={TOKEN}',
+                            on_open=on_open, on_message=on_message)
+ws.run_forever(reconnect=5)  # connects again after 5 s; on_open subscribes again
 ```
 
 #### Node.js
 ```javascript
 const WebSocket = require('ws');
+const { encode, decode } = require('@msgpack/msgpack');
 
-class EventsClient {
-  constructor(token) {
-    this.token = token;
-    this.subscriptions = ['alarm', 'alarm-state-change', 'device-status', 'system_health'];
-    this.reconnectDelay = 1000;
-    this.maxReconnectDelay = 30000;
-  }
-  
-  connect() {
-    this.ws = new WebSocket(`ws://gateway.local/ws/events?access_token=${this.token}`);
-    
-    this.ws.on('open', () => {
-      console.log('Connected to events stream');
-      this.reconnectDelay = 1000; // Reset backoff
-      
-      // Subscribe to events
-      this.subscriptions.forEach(eventName => {
-        this.ws.send(JSON.stringify({
-          event: 'subscribe',
-          data: { id: eventName }
-        }));
-      });
-    });
-    
-    this.ws.on('message', (data) => {
-      const msg = JSON.parse(data);
-      console.log('Event:', msg.event, 'Data:', msg.data);
-    });
-    
-    this.ws.on('close', () => {
-      console.log(`Disconnected, reconnecting in ${this.reconnectDelay}ms...`);
-      setTimeout(() => this.connect(), this.reconnectDelay);
-      this.reconnectDelay = Math.min(this.reconnectDelay * 2, this.maxReconnectDelay);
-    });
-    
-    this.ws.on('error', (error) => {
-      console.error('WebSocket error:', error);
-    });
-  }
+const EVENTS = ['alarm', 'device-status', 'analytics'];
+let reconnectDelay = 1000;
+
+function connect(token) {
+  const ws = new WebSocket(`ws://gateway.local/ws/events?access_token=${token}`);
+
+  ws.on('open', () => {
+    reconnectDelay = 1000; // reset backoff
+    EVENTS.forEach((name) => ws.send(encode({ event: 'subscribe', data: name })));
+  });
+
+  ws.on('message', (raw, isBinary) => {
+    if (!isBinary) return;
+    const { event, data } = decode(raw);
+    console.log('Event:', event, 'Data:', data);
+  });
+
+  ws.on('close', () => {
+    setTimeout(() => connect(token), reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+  });
+
+  ws.on('error', (error) => console.error('WebSocket error:', error.message));
 }
 
-const client = new EventsClient('your_jwt_token');
-client.connect();
+connect('your_jwt_token');
 ```
 
 ---
@@ -808,9 +735,8 @@ For further details, also see [WebSocket Logging Interface](../features/websocke
 ### Error Handling
 
 **Connection Errors:**
-- **401 Unauthorized** - Invalid or missing JWT token
-- **403 Forbidden** - Insufficient admin privileges
-- **503 Service Unavailable** - WebSocket logger disabled via `/rest/wslogger` settings
+- No login is checked, so there is no authentication error
+- While the logger is disabled (via `/rest/wslogger` settings), a connection is not accepted: it gets neither a client ID nor packets
 
 **Stream Errors:**
 - Connection drops if logger is disabled during active session
@@ -847,7 +773,7 @@ loggerWs.onmessage = (event) => {
   if (typeof event.data === 'string') {
     // Client ID message
     const msg = JSON.parse(event.data);
-    console.log('Client ID:', msg.clientId);
+    console.log('Client ID:', msg.id);
   } else {
     // Binary packet data (cc1101_packet_t structure)
     const view = new DataView(event.data);

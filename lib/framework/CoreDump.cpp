@@ -29,10 +29,11 @@ CoreDump::CoreDump(PsychicHttpServer *server,
 
 void CoreDump::begin()
 {
+    // Administrators only: a core dump holds memory contents of the device
     _server->on(CORE_DUMP_SERVICE_PATH,
                 HTTP_GET,
                 _securityManager->wrapRequest(std::bind(&CoreDump::coreDump, this, std::placeholders::_1),
-                                              AuthenticationPredicates::IS_AUTHENTICATED));
+                                              AuthenticationPredicates::IS_ADMIN));
 
     ESP_LOGV("CoreDump", "Registered GET endpoint: %s", CORE_DUMP_SERVICE_PATH);
 }

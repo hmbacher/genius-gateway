@@ -68,7 +68,7 @@ def restore(gg, data):
 
     now = {d["id"]: d for d in gg.devices()}
     for device in data["devices"]:
-        if testdata.is_test_device(device["id"]):
+        if testdata.is_made_up(device):
             continue
         if device["id"] not in now or _identity(now[device["id"]]) != _identity(device):
             gg.put_device(device)

@@ -69,7 +69,7 @@ class SerialLog:
                         line, buffer = buffer.split(b"\n", 1)
                         text = _ANSI.sub("", line.decode("utf-8", "replace")).rstrip("\r")
                         if text.strip():
-                            self._write(text[:500])
+                            self._write(text[:8000])
                             self._recent.append((time.time(), text))
                             self.lines += 1
             except serial.SerialException as e:

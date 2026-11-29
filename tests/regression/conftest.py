@@ -16,6 +16,7 @@ from bench.guard import BenchError, check_device_under_test, radio_tests_allowed
 from bench.homeassistant import HomeAssistant
 from bench.run import BACKUP_DIR, REPORTS_DIR, RUN_INFO
 from bench.seriallog import NoSerialLog, SerialLog
+from bench.simulator import Simulator
 from bench.snapshot import backup, gateway_configuration, restore
 
 
@@ -232,6 +233,24 @@ def test_detectors(dev_gg, ha_or_none):
 
 
 # -- radio tests need Prod-GG off --------------------------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def simulator(bench_env, _radio_gate, pytestconfig):
+    """The radio simulator, its blocks noted before the first frame and given back after the last.
+    The radio gate is checked here, not only per test: a module fixture that sends frames is set up before
+    the check of its first test, and its teardown runs even if that test was skipped."""
+    allowed, reason = _radio_gate
+    if not allowed:
+        if pytestconfig.getoption("--release"):
+            pytest.fail("Radio tests cannot run: " + reason, pytrace=False)
+        pytest.skip("Radio tests cannot run: " + reason)
+    if not bench_env.get("SIM_URL"):
+        pytest.skip("no simulator on the bench (SIM_URL)")
+    sim = Simulator(bench_env.url("SIM_URL"))
+    sim.remember()
+    yield sim
+    sim.restore()
 
 
 @pytest.fixture(scope="session")

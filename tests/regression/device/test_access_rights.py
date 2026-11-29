@@ -14,6 +14,7 @@ PUBLIC = ["/rest/features", "/rest/health"]
 # Any signed-in user
 SIGNED_IN = [
     "/rest/alarm-lines", "/rest/alarm-publishing", "/rest/apStatus", "/rest/cc1101/pin-profile",
+    "/rest/cc1101/state", "/rest/cc1101/status", "/rest/config-check-probe/discovered",
     "/rest/gateway-devices", "/rest/gateway-devices/runtime", "/rest/github-release", "/rest/migrations",
     "/rest/mqttStatus", "/rest/ntpStatus", "/rest/report-settings", "/rest/systemStatus",
     "/rest/verifyAuthorization", "/rest/wifiStatus", "/rest/wslogger",
@@ -22,12 +23,13 @@ SIGNED_IN = [
 # Administrators only
 ADMIN = [
     "/rest/cc1101-pins", "/rest/cc1101/valid-pins", "/rest/gateway-settings", "/rest/haSettings",
-    "/rest/ntpSettings", "/rest/packet-visualizer", "/rest/wslogger/clients",
+    "/rest/listNetworks", "/rest/ntpSettings", "/rest/packet-visualizer", "/rest/wslogger/clients",
 ]
 
-# Administrators only, and never read by the suite: they hold passwords
-ADMIN_SECRET = ["/rest/apSettings", "/rest/generateToken", "/rest/mqttSettings", "/rest/securitySettings",
-                "/rest/wifiSettings"]
+# Administrators only, and never read by the suite: they hold passwords or memory contents (core dump) - or,
+# for the network scan, reading starts a WiFi scan
+ADMIN_SECRET = ["/rest/apSettings", "/rest/coreDump", "/rest/generateToken", "/rest/mqttSettings",
+                "/rest/scanNetworks", "/rest/securitySettings", "/rest/wifiSettings"]
 
 REFUSED = (401, 403)
 
@@ -55,7 +57,8 @@ def test_non_admin_user_is_refused(guest_gg, path):
 
 @pytest.mark.parametrize("path", ADMIN)
 def test_administrator_may_read(dev_gg, path):
-    assert dev_gg.request("GET", path).status_code == 200
+    # the network list answers 202 while there is no scan result
+    assert dev_gg.request("GET", path).status_code in ((200, 202) if path == "/rest/listNetworks" else (200,))
 
 
 def test_non_admin_user_cannot_change_smoke_detectors(guest_gg):

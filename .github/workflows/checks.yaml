@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   suite-safety:
-    name: Regression suite - safety rules and backup (no hardware)
+    name: Regression suite - safety rules, backup, API reference (no hardware)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r tests/regression/requirements.txt
-      - run: python -m pytest test_guard.py test_snapshot.py
+      - run: python -m pytest test_guard.py test_snapshot.py test_api_reference.py
         working-directory: tests/regression
 
   native:

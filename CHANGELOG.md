@@ -1,3 +1,29 @@
+# v1.6.2
+
+## Bugfixes
+- **Crash on the alarm of an unknown smoke detector** (since v1.3.0): with "Process alerts from unknown smoke detectors" on - the default - the alarm of a smoke detector the gateway did not know yet crashed the gateway. It restarted, and the alarm was lost. The task that receives the radio packets published the new detector's Home Assistant configuration itself and ran out of stack
+    - The new detector - and an alarm line added from a packet - is now published by the task that publishes to Home Assistant anyway; the receiving task only asks for it
+    - The receiving task no longer waits for the Home Assistant registry when it adds an alarm line or learns its line setting from a packet, and got more stack (5 KB instead of 4 KB)
+- **The alarm blocking time blocked nothing**: "End all alarms" with a blocking time showed a countdown, but every alarm during that time was processed as usual. The blocking time now applies to the smoke detectors that were alarming when the alarms were ended
+    - A new alarm of one of these detectors is held back. Every other smoke detector alarms as usual
+    - An alarm that still lasts when the blocking time is over - by time or ended by hand - is raised then: a smoke detector announces an alarm only once, so a held-back alarm must not get lost
+    - Ending the alarms while no detector is alarming blocks nothing and starts no countdown
+    - Ending the blocking time by hand now stops the countdown on all open pages, not only on the one it was ended on. The `rem-alarm-block-time` event carries the number of blocked detectors (`detectors`)
+    - The *End alarms* dialog says which detectors are ignored; the countdown names their number and can be ended by an administrator only
+
+## Security
+- **Settings a non-admin user could change**: the alarm publishing settings (simple alarm and fault topics, MQTT value tree), the report settings and the WebSocket logger settings accepted changes from every signed-in user - also from the non-admin user, who could, for example, switch alarm publishing off or point the alarm topic elsewhere. Only administrators can change them now; every signed-in user can still read them. The web interface offered these settings to administrators only, so only direct API calls are affected
+- **Gateway settings and radio pins changed over the event stream**: a signed-in client - also the non-admin user - could change the gateway settings (e.g. "Process alerts from unknown smoke detectors") and the CC1101 pin configuration by sending the `gateway-settings` or `cc1101-pins` event over `/ws/events`, although their HTTP endpoints are for administrators only. Wrong pins switch the radio off. The two events now only report the state; changes go through the HTTP endpoints. The web interface never used this way
+- **Core dump for administrators only**: `GET /rest/coreDump` answered every signed-in user. A core dump holds memory contents of the device. The endpoint and the *Core Dump* page are for administrators only now
+
+## Documentation
+- **HTTP API reference**: every endpoint is listed - single smoke detectors (add or change, delete, reorder), the chunked import, report settings, Signal Probe, CC1101 pins and status - with the login level the firmware applies; `GET /rest/time` was listed but never existed
+- **WebSocket API reference**: events are MessagePack in binary frames, and a subscription names the event directly (`{"event": "subscribe", "data": "alarm"}`); the payloads of `alarm`, `new-alarm-line`, `alarm-line-action-finished` and `rem-alarm-block-time` are corrected, `alarm-line-action-started` is added, and `alarm-state-change` and `genius-device-added-from-packet` are removed - the firmware never sent them. The client examples are updated
+- **Overview**: how the alarm blocking time works
+
+## Development
+- **Regression suite** (`tests/regression`, pytest): runs against a test gateway before every release - REST, WebSocket, MQTT, Home Assistant, the web interface, radio frames from a simulator and real upgrades from older releases. The checks that need no hardware run on every push, among them a comparison of the HTTP reference with the endpoints in the source
+
 # v1.6.1
 
 First regular release of the v1.6.0 changes - v1.6.0 was available as a pre-release for a few hours only. Coming from v1.5.0 or earlier, read the v1.6.0 section below as well: its features and upgrade notes are part of this release.

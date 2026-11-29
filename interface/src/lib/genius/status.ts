@@ -1,5 +1,5 @@
 /**
- * Genius device status flags - the "ErrorValue" bit field of Hekatron's FM.GW interface.
+ * Genius device status flags.
  *
  * A radio module announces every change of these flags with a status-change packet (36 bytes,
  * message type 0x00): a mask of newly set flags, a mask of newly cleared flags and the serial

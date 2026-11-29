@@ -45,7 +45,9 @@
 #include <GeniusPacket.h>
 #include <vector>
 
-#define RX_TASK_STACK_SIZE 4096  ///< Stack size for RX task in bytes
+// Measured on v1.6.2: at most about 3.1 KB used (a smoke detector or alarm line added from a packet and
+// written to flash). Nothing may publish to MQTT in this task - see _requestHaPublishOfAdded().
+#define RX_TASK_STACK_SIZE 5120  ///< Stack size for RX task in bytes
 #define RX_TASK_PRIORITY 20      ///< Priority level for RX task
 #define RX_TASK_CORE_AFFINITY 1  ///< CPU core affinity for RX task (0 or 1)
 #define RX_TASK_NAME "genius-rx" ///< Name identifier for RX task
@@ -72,8 +74,8 @@
 #define GATEWAY_SERVICE_PATH_PROBE_STOP "/rest/config-check-probe/stop"             ///< POST: finalize the running survey now (keep + persist responders)
 #define GATEWAY_SERVICE_PATH_PROBE_CANCEL "/rest/config-check-probe/cancel"         ///< POST: abort the running ConfigCheckProbe survey (discard)
 #define GATEWAY_SERVICE_PATH_PROBE_DISCOVERED "/rest/config-check-probe/discovered" ///< GET: last survey's unknown (discovered) responders
-#define CONFIG_CHECK_PROBE_SWEEPS 2            ///< Broadcast sweeps per survey (mirrors the Genius-Port two-sweep "Bahlinger" pattern)
-#define CONFIG_CHECK_PROBE_COLLECT_MS 30000    ///< Active-listening window after each sweep (ms) - matches Genius-Port silent_ping_timeout
+#define CONFIG_CHECK_PROBE_SWEEPS 2            ///< Broadcast sweeps per survey
+#define CONFIG_CHECK_PROBE_COLLECT_MS 30000    ///< Active-listening window after each sweep (ms)
 #define CONFIG_CHECK_PROBE_MAX_RESPONDERS 64   ///< Cap on distinct responders collected per survey
 
 /// One radio module that answered a ConfigCheckProbe survey (heard directly, hops = 0).
@@ -183,8 +185,20 @@ private:
   /// Static wrapper for packet reception task
   static void _rx_packetsImpl(void *_this) { static_cast<GeniusGateway *>(_this)->_rx_packets(); }
 
-  /// HA commissioningprobe publish loop (persistent task, woken by onConnect notification)
+  /// HA publish loop (persistent task, woken by MQTT_PUBLISH_NOTIFY_* bits)
   void _mqttPublishTask();
+
+  /**
+   * @brief Have the smoke detectors and alarm lines added from radio packets published to Home Assistant
+   *
+   * For the packet reception task: publishing their discovery configs there overflowed its stack
+   * (a crash on the alarm of an unknown smoke detector, v1.3.0 to v1.6.1) and would hold up
+   * reception. The HA publish task creates and publishes their sub-devices instead.
+   */
+  void _requestHaPublishOfAdded();
+
+  /// Add an alarm line learned from a packet (packet reception task) and have it published elsewhere
+  void _addAlarmLineFromPacket(uint32_t lineId, int lineCode);
 
   /// Static wrapper for HA publish task
   static void _mqttPublishTaskImpl(void *_this) { static_cast<GeniusGateway *>(_this)->_mqttPublishTask(); }
@@ -220,6 +234,9 @@ private:
   static constexpr uint32_t EVENT_TASK_ALARM_STATE = 0x01;   ///< Notification bit: send the alarm state
   static constexpr uint32_t EVENT_TASK_DEVICE_STATUS = 0x02; ///< Notification bit: send the device status summary
   static constexpr uint32_t EVENT_TASK_DEVICE_RUNTIME = 0x04; ///< Notification bit: send the changed last seen / signal values
+
+  static constexpr uint32_t MQTT_PUBLISH_NOTIFY_CONNECT = 0x01; ///< HA publish task: MQTT (re)connected, full publish
+  static constexpr uint32_t MQTT_PUBLISH_NOTIFY_ADDED = 0x02;   ///< HA publish task: detectors / lines were added from packets
 
   /// Static wrapper for the alarm event task
   static void _alarmEventTaskImpl(void *_this) { static_cast<GeniusGateway *>(_this)->_alarmEventTask(); }

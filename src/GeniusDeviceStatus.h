@@ -1,6 +1,6 @@
 /**
  * @file GeniusDeviceStatus.h
- * @brief Genius device status flags (ErrorValue bit field) and their metadata
+ * @brief Genius device status flags and their metadata
  *
  * @copyright Copyright (c) 2024-2025 Genius Gateway Project
  * @license AGPL-3.0 with Commons Clause
@@ -36,23 +36,22 @@
 #include <vector>
 
 /*
- * Status flags of a Genius device - the "ErrorValue" bit field of Hekatron's FM.GW interface.
+ * Status flags of a Genius device.
  *
  * A radio module announces every change of these flags with a status-change frame (36 bytes,
  * message family 0x00, type 0x00) carrying a mask of newly SET and a mask of newly CLEARED flags
  * plus the serial of the affected smoke detector. Changes are edge-triggered: a flag is announced
- * once when it changes, never repeated periodically. The FM.GW serial protocol forwards the same
- * triple 1:1 (IndNwkStateChange), which is where the bit names below come from.
+ * once when it changes, never repeated periodically.
  *
  * Bit 0 (alarm) is the special case driving the alarm logic (setAlarm/resetAlarm). Every other
  * bit - including bits not known yet - is kept as the device's status.
  */
 #define GENIUS_STATUS_ALARM 0x0001UL    ///< Smoke alarm - handled by the alarm logic, never stored as status
-#define GENIUS_STATUS_ERROR 0x0002UL    ///< Device fault ("Fehler")
-#define GENIUS_STATUS_BATT_LOW 0x0004UL ///< Battery low ("BattLow")
-#define GENIUS_STATUS_RADIO 0x0008UL    ///< Radio link fault ("Funkstreckenfehler")
+#define GENIUS_STATUS_ERROR 0x0002UL    ///< Device fault
+#define GENIUS_STATUS_BATT_LOW 0x0004UL ///< Battery low
+#define GENIUS_STATUS_RADIO 0x0008UL    ///< Radio link fault
 #define GENIUS_STATUS_MUTE 0x0010UL     ///< A radio link or dismount fault was muted on the detector (informational)
-#define GENIUS_STATUS_DISMOUNT 0x0020UL ///< Detector dismounted from its base ("Demontagefehler")
+#define GENIUS_STATUS_DISMOUNT 0x0020UL ///< Detector dismounted from its base
 
 /// Gateway-defined flag, not an on-air bit: the detector's radio module was named as missing by
 /// the radio link supervision of another detector (see GDE_MODULE_MISSING).

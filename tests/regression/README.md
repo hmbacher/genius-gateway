@@ -15,7 +15,9 @@ Home Assistant and the web interface.
 | `ui` | The web interface in a browser | Dev-GG |
 | `upgrade` | A real upgrade from an old release: configuration migration, MQTT topics, entity IDs in Home Assistant | Dev-GG on a serial port, Home Assistant, `--firmware-bin` |
 
-`test_guard.py` needs no hardware at all.
+`test_guard.py`, `test_snapshot.py` and `test_api_reference.py` need no hardware at all; they also run in
+CI. `test_api_reference.py` holds the HTTP reference against the endpoints in the source - every endpoint
+documented, with the login check the code applies - and makes sure the access tests try every endpoint.
 
 ## The Bench
 
@@ -55,7 +57,8 @@ They are enforced in code (`bench/guard.py`), not left to the person who starts 
 - Before the first test the suite reads the MAC address of the gateway behind `DEV_GG_URL`. It stops if
   that is Prod-GG, or if it is not the gateway named by `DEV_GG_MAC`.
 - Radio tests only run while Prod-GG is proven to be off - its status topic on the broker says
-  `offline`. Otherwise they are skipped; in a release run (`--release`) that counts as a failure.
+  `offline`. Otherwise they are skipped; in a release run (`--release`) that counts as a failure. The
+  check also guards the simulator itself, so no fixture can send a frame while Prod-GG is on.
 - A test restores every setting it changes.
 - Tests only use made-up smoke detectors and alarm lines, never the IDs of a real installation. They add,
   change and delete single smoke detectors; they never replace the whole list.
@@ -65,13 +68,26 @@ They are enforced in code (`bench/guard.py`), not left to the person who starts 
   what Dev-GG left of it on the broker are removed, whatever of the saved configuration is missing is
   put back, and such a run counts as failed.
 - Browser pages are closed before test data is deleted, and test data is deleted one item at a time.
+- The suite publishes on the broker only below `gg-test/` (and discovery of gateways with made-up MAC
+  addresses). Commands to Dev-GG's switches and buttons are sent by Home Assistant, as a user sends them.
+- The settings that hold passwords are never read by the suite. A made-up user is added on the Users
+  page of the web interface, with a random password, and deleted again.
+- Requests that must be refused are built to change nothing should they be accepted: settings get a JSON
+  array instead of an object. The factory reset and the start of a Signal Probe are never sent.
 - On Windows the PC does not go to sleep while the suite runs.
+- The last tests check that nothing was left behind or lost: on Dev-GG, on the broker, in Home Assistant.
 
 With `DEV_GG_SERIAL_PORT` set, the serial log of Dev-GG is recorded for the whole run
 (`reports/serial-*.log`, with a line per test). When Dev-GG stops answering during a run, that log is
 the evidence of what it was doing. The port is opened without a reset; the upgrade stage pauses the
 recording while it needs the port itself.
-- The last tests check that nothing was left behind or lost: on Dev-GG, on the broker, in Home Assistant.
+
+## Known Faults
+
+A fault of the firmware that is known but not fixed yet is pinned by a test marked
+`xfail(strict=True)`, with the fault as its reason. The run stays green while the fault is there; once a
+fix makes the test pass, the run fails until the mark is removed - so the list of known faults in the
+summary is always true.
 
 ## The Radio Stage
 
@@ -129,7 +145,7 @@ python -m venv .venv
 .venv/Scripts/python -m pip install -r tests/regression/requirements.txt   # Linux/macOS: .venv/bin/python
 
 cd tests/regression
-python -m pytest test_guard.py             # no hardware
+python -m pytest test_guard.py test_snapshot.py test_api_reference.py   # no hardware
 python -m pytest -m "bench or device"      # against Dev-GG, no radio transmission
 python -m pytest --release \
     --expect-version=1.6.1 --firmware-bin=<path to the .bin> \
