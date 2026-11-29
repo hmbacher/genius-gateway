@@ -63,6 +63,9 @@
 #define ALARMLINES_NAME_MAX_LENGTH 100                        ///< Maximum length for alarm line names
 #define ALARMLINES_AUTO_NAME_FORMAT "%lu (automatically added)" ///< Name of an alarm line learned from a received packet (%lu: line ID, decimal)
 #define ALARMLINES_ORIGIN_ID "alarm-lines"                    ///< Origin ID for update handler tracking
+/// Origin ID of a change made by the packet reception task (line added or line setting learned from a
+/// packet): it must not publish to Home Assistant there - see syncHaSubDevices()
+#define ALARMLINES_ORIGIN_ID_PACKET "alarm-lines-packet"
 #define ALARMLINES_TX_TASK_STACK_SIZE 4096                    ///< Stack size for transmission task in bytes
 #define ALARMLINES_TX_TASK_PRIORITY 20                        ///< Priority level for transmission task
 #define ALARMLINES_TX_TASK_NAME "alarmlines-tx"               ///< Name identifier for transmission task
@@ -317,9 +320,21 @@ public:
      * @param id       Alarm line ID taken from the packet
      * @param lineCode Line code of the radio module that originated the packet: the new line takes it
      *                 as its line setting. -1 for a packet originated by a gateway (no line setting).
+     * The line gets no Home Assistant sub-device here: this is called by the packet reception
+     * task, whose stack is too small to publish discovery configs. The caller has
+     * syncHaSubDevices() run by another task.
+     *
      * @return ESP_OK if the line was added, otherwise the error of addAlarmLine()
      */
     esp_err_t addAlarmLineFromPacket(uint32_t id, int lineCode = -1);
+
+    /**
+     * @brief Create and publish the Home Assistant sub-devices of lines that have none yet
+     *
+     * For the lines added from a packet (addAlarmLineFromPacket()). Publishes to MQTT - not for the
+     * packet reception task.
+     */
+    void syncHaSubDevices() { _syncAlarmLineSubDevices(); }
 
     /// Tells the line code of an alarm line from its smoke detectors (false: they do not tell it)
     using LineCodeResolver = std::function<bool(uint32_t lineId, uint8_t &code)>;
