@@ -28,7 +28,8 @@
 		MSG_TYPE_POS
 	} from '$lib/types/models';
 	import { jsonDateReviver } from '$lib/utils/misc';
-	import { deserializePacket, downloadPacketAsJson } from '$lib/utils/serialization';
+	import { deserializePacket, downloadPacketAsJson, packetSerializer } from '$lib/utils/serialization';
+	import { copyText } from '$lib/utils/clipboard';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import GeniusPacket from '$lib/components/genius/GeniusPacket.svelte';
@@ -388,8 +389,12 @@
 	}
 
 	async function handleCopyLog() {
-		await navigator.clipboard.writeText(JSON.stringify(packets, null, 2));
-		notifications.success('Packets log copied to clipboard.', 3000);
+		// The format of a saved file, so a copied log can be loaded again
+		if (await copyText(JSON.stringify(packets, packetSerializer, 2))) {
+			notifications.success('Packets log copied to clipboard.', 3000);
+		} else {
+			notifications.error('Copying failed - save the packets log to a file instead.', 5000);
+		}
 	}
 
 	function getDetectorLocationByRadioModuleSN(sn: number): string {
@@ -472,7 +477,7 @@
 		<IconSettings class="h-6 w-6" />
 	{/snippet}
 	{#snippet title()}
-		<span>Vizualizer Settings</span>
+		<span>Visualizer Settings</span>
 	{/snippet}
 	{#await getVizualizerSettings()}
 		<Spinner text="Loading settings..." />
