@@ -74,8 +74,8 @@
 #define GATEWAY_SERVICE_PATH_PROBE_STOP "/rest/config-check-probe/stop"             ///< POST: finalize the running survey now (keep + persist responders)
 #define GATEWAY_SERVICE_PATH_PROBE_CANCEL "/rest/config-check-probe/cancel"         ///< POST: abort the running ConfigCheckProbe survey (discard)
 #define GATEWAY_SERVICE_PATH_PROBE_DISCOVERED "/rest/config-check-probe/discovered" ///< GET: last survey's unknown (discovered) responders
-#define CONFIG_CHECK_PROBE_SWEEPS 2            ///< Broadcast sweeps per survey (mirrors the Genius-Port two-sweep "Bahlinger" pattern)
-#define CONFIG_CHECK_PROBE_COLLECT_MS 30000    ///< Active-listening window after each sweep (ms) - matches Genius-Port silent_ping_timeout
+#define CONFIG_CHECK_PROBE_SWEEPS 2            ///< Broadcast sweeps per survey
+#define CONFIG_CHECK_PROBE_COLLECT_MS 30000    ///< Active-listening window after each sweep (ms)
 #define CONFIG_CHECK_PROBE_MAX_RESPONDERS 64   ///< Cap on distinct responders collected per survey
 
 /// One radio module that answered a ConfigCheckProbe survey (heard directly, hops = 0).
