@@ -26,6 +26,12 @@
 	let githubError: boolean = $state(false);
 	let loading: boolean = $state(true);
 
+	// The release check runs for administrators only (and only with the download feature). For other
+	// users nothing is shown - a spinner would wait for a check that never comes.
+	let canCheck = $derived(
+		page.data.features.download_firmware && (!page.data.features.security || $user.admin)
+	);
+
 	async function getGithubAPI(manual = false) {
 		// Use backend endpoint instead of direct GitHub API call
 		const githubUrl = `/rest/github-release`;
@@ -99,7 +105,7 @@
 	}
 
 	onMount(() => {
-		if (page.data.features.download_firmware && (!page.data.features.security || $user.admin)) {
+		if (canCheck) {
 			getGithubAPI();
 			const interval = setInterval(
 				async () => {
@@ -129,7 +135,9 @@
 	}
 </script>
 
-{#if loading}
+{#if !canCheck}
+	<!-- no release check for this user -->
+{:else if loading}
 	<div class="tooltip tooltip-left" data-tip="Checking for updates...">
 		<Loader class="h-7 w-7 animate-spin opacity-50" />
 	</div>
