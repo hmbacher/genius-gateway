@@ -45,8 +45,16 @@ def test_list_offers_what_makes_sense(admin, action, enabled):
     assert button.is_enabled() is enabled
 
 
-def test_non_admin_user_sees_the_note(guest):
-    assert guest.locator(".alert", has_text="No Genius devices set up yet").count() == 1
+def test_non_admin_user_sees_the_note_without_the_link(guest):
+    """The list is for administrators: up to v1.6.2 the guest got a link that led straight back."""
+    note = guest.locator(".alert", has_text="No Genius devices set up yet")
+    assert note.count() == 1
+    assert note.locator("a").count() == 0
+
+
+def test_non_admin_heart_leads_to_the_overview(guest):
+    heart = guest.locator("a[aria-label='Go to overview']")
+    assert heart.count() == 1 and heart.get_attribute("href") == "/"
 
 
 def test_no_page_errors(webui):

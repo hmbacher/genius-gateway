@@ -7,6 +7,8 @@ import time
 
 import pytest
 
+from bench import github
+
 pytestmark = pytest.mark.device
 
 
@@ -24,9 +26,8 @@ def retained(broker, dev_gg):
 @pytest.fixture(scope="module")
 def release(dev_gg):
     """The latest release as the gateway reads it from GitHub, with its name from the list of all releases."""
-    latest = dev_gg.get("/rest/github-release", timeout=30)
-    assert latest["success"] is True
-    listed = dev_gg.get("/rest/github-release?all=true", timeout=30)["releases"]
+    latest = github.release(dev_gg)
+    listed = github.release(dev_gg, all_releases=True)["releases"]
     latest["name"] = next((r.get("name") for r in listed if r["tag_name"].lstrip("v") == latest["version"]), None)
     return latest
 

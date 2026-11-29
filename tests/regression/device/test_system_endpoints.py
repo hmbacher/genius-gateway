@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 
 import pytest
 
+from bench import github
 from bench.env import REPO_ROOT
 from bench.events import EventStream
 
@@ -64,7 +65,7 @@ def test_features_match_the_build(anonymous_gg):
 
 def test_latest_release_is_checked(dev_gg):
     status = dev_gg.system_status()
-    r = dev_gg.get("/rest/github-release", timeout=30)
+    r = github.release(dev_gg)
     assert r["success"] is True
     assert r["tag_name"] == r["version"], "the tag without its leading v"
     assert r["current_version"] == status["firmware_version"]
@@ -75,7 +76,7 @@ def test_latest_release_is_checked(dev_gg):
 
 
 def test_all_releases_carry_only_firmware_files(dev_gg):
-    r = dev_gg.get("/rest/github-release?all=true", timeout=30)
+    r = github.release(dev_gg, all_releases=True)
     assert r["build_target"] == dev_gg.system_status()["build_target"]
     releases = r["releases"]
     assert releases, "at least one release with firmware"
@@ -83,7 +84,7 @@ def test_all_releases_carry_only_firmware_files(dev_gg):
         assert re.match(r"^v?\d+\.\d+\.\d+$", release["tag_name"]) and release["assets"], "tags up to 1.0.1 have no v"
         assert all(a["name"].endswith(".bin") and a["browser_download_url"].startswith("https://")
                    for a in release["assets"])
-    latest = "v" + dev_gg.get("/rest/github-release", timeout=30)["version"]
+    latest = "v" + github.release(dev_gg)["version"]
     assert any(rel["tag_name"] == latest and any(r["build_target"] in a["name"] for a in rel["assets"])
                for rel in releases), "the latest release has a file for this board"
 
