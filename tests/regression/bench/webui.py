@@ -32,7 +32,8 @@ class WebUi:
         page.locator("input#user").fill(username)
         page.locator("input#pwd").fill(password)
         page.get_by_role("button", name="Login").click()
-        page.wait_for_selector("[data-condition]", timeout=60000)  # the overview is there
+        # the overview is there: a card per smoke detector, or the note that there are none yet
+        page.wait_for_selector("[data-condition], .alert:has-text('No Genius devices set up yet')", timeout=60000)
         page.wait_for_timeout(2500)
         return page
 
