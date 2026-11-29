@@ -69,7 +69,12 @@ public:
             if (root[key].is<String>())
             {
                 String newVal = root[key].as<String>();
-                newVal = newVal.substring(0, maxLen);
+                // At most maxLen bytes, cut at a character boundary: the cut must not fall on a UTF-8
+                // continuation byte (10xxxxxx), or a multi-byte character would be cut in half
+                size_t cut = newVal.length() > maxLen ? maxLen : newVal.length();
+                while (cut > 0 && cut < newVal.length() && ((uint8_t)newVal[cut] & 0xC0) == 0x80)
+                    cut--;
+                newVal = newVal.substring(0, cut);
                 if (field != newVal)
                 {
                     field = newVal;
