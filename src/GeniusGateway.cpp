@@ -102,6 +102,16 @@ void GeniusGateway::begin()
      * "unregistered event" warnings for rem-alarm-block-time / alarm / cc1101_status. */
     _cc1101Controller.begin();
     _alarmBlocker.begin();
+    /* A blocked alarm that still lasts when the blocking time is over is raised then (the detector
+     * announced its alarm start only once). Runs in the loop task or the HTTP task, not in the RX task. */
+    _alarmBlocker.onBlockingEnded([this](const std::vector<uint32_t> &stillAlarming)
+                                  {
+                                      for (uint32_t detectorSN : stillAlarming)
+                                      {
+                                          if (_geniusDevices.setAlarm(detectorSN))
+                                              _geniusDevices.mqttPublishDeviceState(detectorSN);
+                                      }
+                                      _requestAlarmStateEmit(); });
     _eventSocket->registerEvent(GATEWAY_EVENT_ALARM);
     _eventSocket->registerEvent(GATEWAY_EVENT_DEVICE_STATUS);
     _eventSocket->registerEvent(GATEWAY_EVENT_CONFIG_CHECK_PROBE);
@@ -265,7 +275,8 @@ esp_err_t GeniusGateway::_handleEndAlarming(PsychicRequest *request, JsonVariant
         return request->reply(400, "application/json", "{\"success\": false, \"reason\": \"Maximimum alarm blocking time exceeded.\"}");
     }
 
-    if (_geniusDevices.resetAllAlarms())
+    std::vector<uint32_t> ended;
+    if (_geniusDevices.resetAllAlarms(&ended))
     {
         _geniusDevices.mqttPublishAllDevicesState(); // Re-Publish all silenced devices' state
         _emitAlarmState();
@@ -273,29 +284,22 @@ esp_err_t GeniusGateway::_handleEndAlarming(PsychicRequest *request, JsonVariant
 
     ESP_LOGI(TAG, "All active alarms have been ended.");
 
-    if (blockingTimeS > 0)
-    {
-        _alarmBlocker.startBlocking(blockingTimeS);
-        ESP_LOGI(TAG, "New alarms will be blocked for %lu seconds.", blockingTimeS);
-    }
-    else
-    {
-        ESP_LOGI(TAG, "New alarms will not be blocked.");
-    }
+    // Only the smoke detectors whose alarm was just ended are blocked; any other detector still alarms
+    if (!_alarmBlocker.startBlocking(blockingTimeS, ended))
+        ESP_LOGI(TAG, "No alarms blocked (blocking time %lu s, %u alarm(s) ended).", blockingTimeS, (unsigned)ended.size());
 
     return request->reply(200, "application/json", "{\"success\": true}");
 }
 
 esp_err_t GeniusGateway::_handleEndBlocking(PsychicRequest *request)
 {
-    esp_err_t ret = _alarmBlocker.endBlocking();
+    esp_err_t ret = _alarmBlocker.endBlocking(); // raises the blocked alarms that still last
     if (ret != ESP_OK)
     {
         ESP_LOGE(TAG, "Failed to end alarm blocking: %s", esp_err_to_name(ret));
         return request->reply(500, "application/json", "{\"success\": false, \"reason\": \"Failed to end alarm blocking.\"}");
     }
 
-    ESP_LOGI(TAG, "Alarm blocking ended by request.");
     return request->reply(200, "application/json", "{\"success\": true}");
 }
 
@@ -719,8 +723,15 @@ void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
         return;
 
     /* ---- Alarm bit: alarm start / stop ---- */
-    const bool alarmSet = details.status_set & GENIUS_STATUS_ALARM;
+    bool alarmSet = details.status_set & GENIUS_STATUS_ALARM;
     const bool alarmCleared = details.status_cleared & GENIUS_STATUS_ALARM;
+
+    // Blocking time after "End all alarms": the alarm of a detector whose alarm was ended is held
+    // back - and raised when the blocking time is over, should it still last
+    if (alarmSet && _alarmBlocker.blockAlarm(detectorSN))
+        alarmSet = false;
+    if (alarmCleared)
+        _alarmBlocker.alarmEnded(detectorSN);
 
     if (alarmSet)
     {

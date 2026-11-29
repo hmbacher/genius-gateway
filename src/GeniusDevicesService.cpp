@@ -513,7 +513,7 @@ const GeniusDevice *GeniusDevicesService::resetAlarm(uint32_t detectorSN, genius
     return updatedDevice;
 }
 
-bool GeniusDevicesService::resetAllAlarms()
+bool GeniusDevicesService::resetAllAlarms(std::vector<uint32_t> *ended)
 {
     bool updated = false;
 
@@ -533,6 +533,8 @@ bool GeniusDevicesService::resetAllAlarms()
             device.published = false; // Mark as not published for MQTT publishing
 
             updated = true;
+            if (ended != nullptr)
+                ended->push_back(device.smokeDetector.sn);
 
             ESP_LOGI(GeniusDevices::TAG, "Alarm ended for smoke detector with SN '%lu'.", device.smokeDetector.sn);
         }
