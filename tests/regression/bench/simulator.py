@@ -52,11 +52,12 @@ def _next_sequence():
     return next(_sequence) & 0xFF
 
 
-def status_change(device_id, set_mask=0, cleared_mask=0, line=testdata.TEST_LINE, code=0):
-    """Status change of a made-up smoke detector, sent by its own radio module (36 bytes)."""
+def status_change(device_id, set_mask=0, cleared_mask=0, line=testdata.TEST_LINE, code=0, sender=None):
+    """Status change of a made-up smoke detector, sent by its own radio module (36 bytes) - or forwarded
+    by the module `sender`. `code` is the line code (rotary position) of the modules."""
     module = module_of(device_id)
     frame = (bytes([0x02, 0xCC, 0x18, code]) + b"\xff\xff\xff\xff" + bytes([code]) + struct.pack(">I", module)
-             + bytes([code]) + struct.pack(">I", module) + struct.pack(">I", line)
+             + bytes([code]) + struct.pack(">I", sender or module) + struct.pack(">I", line)
              + bytes([0x0F, _next_sequence(), 0x48, 0x00, FAMILY_STATUS, 0x00])
              + struct.pack("<HH", set_mask, cleared_mask) + struct.pack("<I", detector_of(device_id)))
     assert len(frame) == 36
