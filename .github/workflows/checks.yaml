@@ -1,0 +1,56 @@
+name: checks
+# The checks that need no hardware - on every push and pull request. The tests against a real gateway
+# (tests/regression) run on the bench before a release.
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  suite-safety:
+    name: Regression suite - safety rules and backup (no hardware)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r tests/regression/requirements.txt
+      - run: python -m pytest test_guard.py test_snapshot.py
+        working-directory: tests/regression
+
+  native:
+    name: Host tests (C++)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -Wall -Wextra -I src tests/native/test_tree.cpp -o "$RUNNER_TEMP/test_tree"
+      - run: '"$RUNNER_TEMP/test_tree"'
+
+  frontend:
+    name: Frontend - svelte-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: interface/package-lock.json
+      - run: npm ci
+        working-directory: interface
+      - run: npm run check
+        working-directory: interface
+
+  docs:
+    name: Documentation - strict build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the revision dates of the pages come from the git history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: pip install -r mkdocs-requirements.txt
+      - run: mkdocs build --strict
