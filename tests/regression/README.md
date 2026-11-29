@@ -57,7 +57,8 @@ They are enforced in code (`bench/guard.py`), not left to the person who starts 
 - Before the first test the suite reads the MAC address of the gateway behind `DEV_GG_URL`. It stops if
   that is Prod-GG, or if it is not the gateway named by `DEV_GG_MAC`.
 - Radio tests only run while Prod-GG is proven to be off - its status topic on the broker says
-  `offline`. Otherwise they are skipped; in a release run (`--release`) that counts as a failure.
+  `offline`. Otherwise they are skipped; in a release run (`--release`) that counts as a failure. The
+  check also guards the simulator itself, so no fixture can send a frame while Prod-GG is on.
 - A test restores every setting it changes.
 - Tests only use made-up smoke detectors and alarm lines, never the IDs of a real installation. They add,
   change and delete single smoke detectors; they never replace the whole list.

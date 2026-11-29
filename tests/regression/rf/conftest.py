@@ -1,27 +1,16 @@
-"""Radio tests: frames of made-up radio modules, sent by the simulator. They only run while Prod-GG is off."""
+"""Radio tests: frames of made-up radio modules, sent by the simulator (fixture `simulator` in the conftest.py
+above). They only run while Prod-GG is off."""
 import time
 
 import pytest
 
 from bench.cleanup import remove_test_data
-from bench.simulator import Simulator
 
 
 def pytest_collection_modifyitems(items):
     for item in items:
         if "/rf/" in item.nodeid.replace("\\", "/") or item.nodeid.startswith("rf/"):
             item.add_marker(pytest.mark.rf)
-
-
-@pytest.fixture(scope="session")
-def simulator(bench_env):
-    """The simulator, its blocks noted before the first frame and given back after the last."""
-    if not bench_env.get("SIM_URL"):
-        pytest.skip("no simulator on the bench (SIM_URL)")
-    sim = Simulator(bench_env.url("SIM_URL"))
-    sim.remember()
-    yield sim
-    sim.restore()
 
 
 @pytest.fixture(scope="module")
