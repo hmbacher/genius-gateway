@@ -160,6 +160,20 @@ def test_radio_is_up_and_configured(dev_gg):
     assert dev_gg.get("/rest/cc1101/state")["state_success"] is True
 
 
+def test_radio_status_event_goes_to_the_new_subscriber_only(dev_gg):
+    """The current state for a client that subscribes, as the REST snapshot has it - not again for the
+    clients that are subscribed already."""
+    snapshot = dev_gg.get("/rest/cc1101/status")
+    with EventStream(dev_gg, "cc1101_status") as first:
+        event = first.wait("cc1101_status", timeout=5)
+        assert event is not None and event.data == snapshot
+        t = time.time()
+        with EventStream(dev_gg, "cc1101_status") as second:
+            assert second.wait("cc1101_status", timeout=5) is not None
+            time.sleep(2)
+        assert first.since(t, "cc1101_status") == [], "the first subscriber got the new one's event too"
+
+
 def test_radio_pins_are_valid(dev_gg):
     pins = dev_gg.get("/rest/cc1101-pins")
     valid = {g["num"] for g in dev_gg.get("/rest/cc1101/valid-pins")["gpios"] if not g["reserved"]}
