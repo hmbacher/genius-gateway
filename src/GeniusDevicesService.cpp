@@ -825,11 +825,12 @@ static bool moduleLineCode(const GeniusRadioModuleInfo &rm, uint8_t &code)
     return true;
 }
 
-/// A packet may tell the line code of a module - not of an FM Basis X (fixed to A.0), not of the old
-/// FM Basis / FM Pro (their rotary position is entered by hand) and never over an entry by hand.
+/// A packet may tell the line code of every module but an FM Basis X (fixed to A.0). The originator
+/// writes the position of its rotary switches into every packet - the old FM Basis / FM Pro as well -,
+/// so a packet also replaces an entry by hand that does not match.
 static bool lineCodeLearnable(const GeniusRadioModuleInfo &rm)
 {
-    return rm.model != GRM_FM_BASIS_X && !isOldFmModule(rm.model) && !rm.lineManual;
+    return rm.model != GRM_FM_BASIS_X;
 }
 
 bool GeniusDevicesService::lineCodeOfLine(uint32_t lineId, uint8_t &code, bool &mixed)
@@ -880,7 +881,8 @@ void GeniusDevicesService::_syncRuntimeTable()
         {
             uint8_t code = GENIUS_LINE_CODE_ANY;
             moduleLineCode(device.radioModule, code);
-            lines.push_back({device.radioModule.sn, device.radioModule.lineId, code, lineCodeLearnable(device.radioModule)});
+            lines.push_back({device.radioModule.sn, device.radioModule.lineId, code, lineCodeLearnable(device.radioModule),
+                             device.radioModule.lineManual});
         }
         if (device.radioModule.model != GRM_FM_PRO_X || device.radioModule.sn == 0)
             continue;
@@ -1129,7 +1131,9 @@ bool GeniusDevicesService::learnAlarmLine(uint32_t originModuleSN, uint32_t send
         // An alarm line that is known gives way only to a packet the module sent itself. The line
         // code of the originator is not changed by forwarding, so every copy tells it.
         const bool lineChange = lineUsable && entry.lineId != lineId && (entry.lineId == 0 || senderModuleSN == originModuleSN);
-        const bool codeChange = codeUsable && entry.codeLearnable && entry.lineCode != originLineCode;
+        // An entry by hand is replaced by a packet that tells another position, and marked as
+        // confirmed by one that tells the same.
+        const bool codeChange = codeUsable && entry.codeLearnable && (entry.lineCode != originLineCode || entry.codeManual);
         candidate = lineChange || codeChange;
         break;
     }
@@ -1141,6 +1145,9 @@ bool GeniusDevicesService::learnAlarmLine(uint32_t originModuleSN, uint32_t send
     uint32_t previous = 0;
     bool lineChanged = false;
     bool codeChanged = false;
+    bool replacedManual = false;  // an entry by hand did not match the packet
+    bool confirmedManual = false; // an entry by hand matched it
+    uint8_t manualCode = GENIUS_LINE_CODE_ANY;
     String location;
     beginTransaction();
     for (GeniusDevice &device : _state.devices)
@@ -1156,10 +1163,14 @@ bool GeniusDevicesService::learnAlarmLine(uint32_t originModuleSN, uint32_t send
         }
         uint8_t known = GENIUS_LINE_CODE_ANY;
         moduleLineCode(device.radioModule, known);
-        if (codeUsable && lineCodeLearnable(device.radioModule) && known != originLineCode)
+        if (codeUsable && lineCodeLearnable(device.radioModule) && (known != originLineCode || device.radioModule.lineManual))
         {
+            replacedManual = device.radioModule.lineManual && known != GENIUS_LINE_CODE_ANY && known != originLineCode;
+            confirmedManual = device.radioModule.lineManual && known == originLineCode;
+            manualCode = known;
             device.radioModule.lineCharacter = genius_line_code_letter(originLineCode);
             device.radioModule.lineNumber = genius_line_code_number(originLineCode);
+            device.radioModule.lineManual = false; // the module itself told it
             codeChanged = true;
         }
         if (lineChanged || codeChanged)
@@ -1174,7 +1185,15 @@ bool GeniusDevicesService::learnAlarmLine(uint32_t originModuleSN, uint32_t send
     if (deviceId == 0)
         return false;
 
-    if (codeChanged)
+    if (replacedManual)
+        ESP_LOGW(GeniusDevices::TAG, "Line setting of smoke detector '%s' was entered by hand as %c.%u, its radio module %lu sends %c.%u - taken over.",
+                 location.c_str(), genius_line_code_letter(manualCode), genius_line_code_number(manualCode),
+                 (unsigned long)originModuleSN, genius_line_code_letter(originLineCode), genius_line_code_number(originLineCode));
+    else if (confirmedManual)
+        ESP_LOGI(GeniusDevices::TAG, "Line setting %c.%u of smoke detector '%s' (entered by hand) confirmed by a packet of its radio module %lu.",
+                 genius_line_code_letter(originLineCode), genius_line_code_number(originLineCode), location.c_str(),
+                 (unsigned long)originModuleSN);
+    else if (codeChanged)
         ESP_LOGI(GeniusDevices::TAG, "Line setting of smoke detector '%s' learned from a packet of its radio module %lu: %c.%u.",
                  location.c_str(), (unsigned long)originModuleSN, genius_line_code_letter(originLineCode),
                  genius_line_code_number(originLineCode));

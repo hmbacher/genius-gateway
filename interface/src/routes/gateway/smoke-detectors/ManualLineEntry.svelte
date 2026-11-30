@@ -91,8 +91,9 @@
 				<div class="alert alert-warning mb-2 gap-2 p-3">
 					<IconWarning class="mt-0.5 h-5 w-5 shrink-0 self-start" />
 					<span class="text-sm">
-						This radio module does not report its alarm line. Set it to match the rotary switch
-						(letter + digit) on the module.
+						An acoustic readout of this radio module does not report its rotary position. Set it to
+						match the rotary switches (letter + digit) on the module. The gateway also takes it from
+						the next radio packet of the module and corrects an entry that does not match.
 					</span>
 				</div>
 

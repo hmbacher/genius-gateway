@@ -85,6 +85,10 @@
 	const savedLocation = geniusDevices.devices.find((d) => d.id === _geniusDevice.id)?.location;
 	// Serial of the radio module when the dialog opened: its alarm line ID is kept while it stays the same.
 	const savedRadioModuleSN = _geniusDevice.radioModule.sn;
+	// Rotary position when the dialog opened - from a radio packet of the module or entered by hand
+	const savedLineCharacter = _geniusDevice.radioModule.lineCharacter;
+	const savedLineNumber = _geniusDevice.radioModule.lineNumber;
+	const savedLineManual = !!_geniusDevice.radioModule.lineManual;
 
 	// Generate unique device ID with collision detection
 	function generateUniqueDeviceId(): number {
@@ -141,9 +145,13 @@
 	);
 	const hasRadioModule = $derived(geniusDevice.radioModule.model !== GeniusRadioModule.None);
 
-	// Old FM modules (FM.Basis / FM.Pro) do not report their line in an acoustic readout; the
-	// rotary switch position must be entered by hand here, so it can also be edited later.
+	// Old FM modules (FM.Basis / FM.Pro) do not report their line in an acoustic readout. The
+	// gateway takes the rotary position from their radio packets; until then it is entered here.
 	const isOldModule = $derived(hasRadioModule && isOldFmModule(geniusDevice.radioModule.model));
+	// The rotary position shown came from a radio packet of this very module
+	const lineFromPacket = $derived(
+		!!savedLineCharacter && !savedLineManual && geniusDevice.radioModule.sn === savedRadioModuleSN
+	);
 
 	let lineMajor = $state(geniusDevice.radioModule.lineCharacter || DEFAULT_LINE_MAJOR);
 	let lineMinor = $state(geniusDevice.radioModule.lineNumber ?? DEFAULT_LINE_MINOR);
@@ -203,12 +211,17 @@
 				geniusDevice.radioModule.sn = 0;
 			}
 			if (isOldModule) {
+				const sameModule = geniusDevice.radioModule.sn === savedRadioModuleSN;
+				// A rotary position the module told in a radio packet stays one as long as it is not
+				// changed here; anything else shown in the dialog counts as entered by hand.
+				const unchangedFromPacket =
+					lineFromPacket && lineMajor === savedLineCharacter && lineMinor === savedLineNumber;
 				geniusDevice.radioModule.lineCharacter = lineMajor;
 				geniusDevice.radioModule.lineNumber = lineMinor;
-				geniusDevice.radioModule.lineManual = true;
+				geniusDevice.radioModule.lineManual = !unchangedFromPacket;
 				// The alarm line ID was learned from the radio packets of this module and stays. If
 				// another module was entered, the gateway learns it again from that module's packets.
-				if (geniusDevice.radioModule.sn !== savedRadioModuleSN) {
+				if (!sameModule) {
 					geniusDevice.radioModule.lineId = 0;
 				}
 			}
@@ -368,13 +381,24 @@
 
 				{#if isOldModule}
 					<div transition:slide|local={{ duration: 300, easing: cubicOut }}>
-						<div class="alert alert-warning mt-2 gap-2 p-2">
-							<IconWarning class="h-5 w-5 shrink-0 mt-0.5" />
-							<span class="text-sm"
-								>This radio module does not report its alarm line. Set it to match the rotary
-								switch (letter + digit) on the module.</span
-							>
-						</div>
+						{#if lineFromPacket}
+							<div class="alert alert-info alert-soft mt-2 gap-2 p-2">
+								<InfoCircle class="h-5 w-5 shrink-0 mt-0.5" />
+								<span class="text-sm"
+									>The rotary position was taken from a radio packet of this module.</span
+								>
+							</div>
+						{:else}
+							<div class="alert alert-warning mt-2 gap-2 p-2">
+								<IconWarning class="h-5 w-5 shrink-0 mt-0.5" />
+								<span class="text-sm"
+									>An acoustic readout of this radio module does not report its rotary position.
+									Set it to match the rotary switches (letter + digit) on the module. The gateway
+									also takes it from the next radio packet of the module and corrects an entry
+									that does not match.</span
+								>
+							</div>
+						{/if}
 						<div class="flex flex-col lg:flex-row lg:gap-4 mt-2">
 							<div class="flex-1">
 								<label class="label" for="lineMajor">Rotary Switch (major)</label>

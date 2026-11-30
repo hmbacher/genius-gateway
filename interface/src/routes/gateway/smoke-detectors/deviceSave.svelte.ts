@@ -72,7 +72,7 @@ async function checkAndOfferAlarmLine(device: GeniusDevice) {
 	});
 }
 
-/** Old FM module that still has no manually-entered alarm line - needs attention. */
+/** Old FM module whose rotary position is not known yet (no radio packet, no entry by hand) - needs attention. */
 function needsManualLineEntry(device: GeniusDevice): boolean {
 	return isOldFmModule(device.radioModule.model) && !device.radioModule.lineCharacter;
 }
