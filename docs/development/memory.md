@@ -4,7 +4,7 @@ icon: tabler/cpu-2
 
 # Memory Considerations
 
-Genius Gateway targets ESP32-S3 boards with **8 MB PSRAM** (e.g. Seeed XIAO ESP32-S3). At the design limit of **50 smoke detectors**, the Home Assistant MQTT discovery integration alone creates **750 sub-entities** (15 per detector). The cumulative permanent heap footprint of these objects exhausts the ESP32-S3's internal RAM long before reaching 50 devices.
+Genius Gateway targets ESP32-S3 boards with **8 MB PSRAM** (e.g. Seeed XIAO ESP32-S3). At the design limit of **50 smoke detectors**, the Home Assistant MQTT discovery integration alone creates **850 sub-entities** (17 per detector). The cumulative permanent heap footprint of these objects exhausts the ESP32-S3's internal RAM long before reaching 50 devices.
 
 This page documents the layered memory strategy that keeps the device list, HA framework, and TLS handshake all working under that load, and explains what changes when running on a board without PSRAM.
 
@@ -13,7 +13,7 @@ This page documents the layered memory strategy that keeps the device list, HA f
 
 ## :tabler-target: The problem at scale
 
-The objects that survive between requests - `GeniusDevice` entries in the live list, `HADevice` sub-devices, and the 15 `HAEntityBase` instances per device - are heap-allocated and **never freed** during normal operation. Each `HAEntityBase` carries a handful of `String` members (object id, component type, name, icon, device class, etc.), so the **per-entity cost** is small individually but accumulates fast.
+The objects that survive between requests - `GeniusDevice` entries in the live list, `HADevice` sub-devices, and the entities of every device - are heap-allocated and **never freed** during normal operation. Each `HAEntityBase` carries a handful of `String` members (object id, component type, name, icon, device class, etc.), so the **per-entity cost** is small individually but accumulates fast.
 
 Without intervention the symptoms appear in this order as device count grows:
 
@@ -24,7 +24,7 @@ PSRAM is the obvious answer - there's 8 MB of it sitting almost unused - but rou
 
 ## :tabler-layers-subtract: The layered strategy
 
-Three independent mechanisms work together. Each one alone is insufficient; all three combined produce a robust system.
+Four independent mechanisms work together. Each one alone is insufficient; combined they produce a robust system.
 
 ### Layer 1 - SDK-level threshold routing
 
@@ -37,7 +37,7 @@ CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=8192
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 ```
 
-With `ALWAYSINTERNAL=32`, every allocation **larger than 32 bytes** prefers PSRAM. Only the very small, hot allocations (function-shells, short captures, immediate-mode buffers) stay in fast internal SRAM. This catches almost everything dynamic - `String` content longer than 32 bytes, vector backing stores, struct allocations, JSON document buffers - without any code change.
+With `ALWAYSINTERNAL=32`, every allocation **larger than 32 bytes** prefers PSRAM. Only the very small, hot allocations (function-shells, short captures, immediate-mode buffers) stay in fast internal SRAM. This catches almost everything dynamic - `String` content longer than 32 bytes, vector backing stores, struct allocations, JSON document buffers - without any code change. What it does not catch is the subject of [Layer 4](#layer-4-no-copies-of-constant-texts-per-device): many small blocks add up as well.
 
 `TRY_ALLOCATE_WIFI_LWIP=y` additionally pushes WiFi RX/TX and LWIP buffers (~50 KB) into PSRAM, and `RESERVE_INTERNAL=8192` reduces the legacy reservation for in-ISR allocations that this codebase doesn't make.
 
@@ -83,6 +83,39 @@ It is used on the collections whose growth is **driven by device count or runtim
 | `HADevice::_entities` | ESP32-SvelteKit framework | The HA entities per smoke detector |
 
 The allocator controls where the vector's **backing storage** lives. The contained objects (`HADevice`, `HAEntityBase` subclasses) are still allocated via `std::make_unique` / `new` - those allocations go through the standard heap and are routed by Layer 1's threshold (every such object is well above 32 bytes).
+
+### Layer 4 - No copies of constant texts per device
+
+Layer 1 sorts by size, and that has a blind spot: a block of up to 32 bytes stays in internal RAM, however many of them there are. For an Arduino `String` that means:
+
+| Length of the text | Where it lives |
+| --- | --- |
+| up to 14 characters | Inside the `String` object itself - no heap block |
+| 15 to 31 characters | A heap block of its own, up to 32 bytes: **internal RAM** |
+| 32 characters and more | A heap block of its own: PSRAM |
+
+Names, object IDs and icons of Home Assistant entities are exactly of the middle kind: `Smoke Detector State`, `radio_module_serial`, `mdi:clock-check-outline`. Up to v1.6.2 every smoke detector got its own copies of the texts of its 16 sensor definitions - the same texts, once per detector. Measured with 50 detectors:
+
+| | Up to v1.6.2 | Since |
+| --- | --- | --- |
+| Internal RAM the 50 detectors take | 88.7 KB | 32.3 KB |
+| Heap blocks in internal RAM for them | 2,204 (44 per detector) | not counted |
+| PSRAM the 50 detectors take (full activity logs) | 268 KB | 224 KB |
+
+Counted at the place where the Home Assistant structures of a detector are created, 2,100 of the 2,204 blocks came from there - 42 per detector, 24 bytes of content on average. The content was only 50 KB; the rest of the 88.7 KB was the bookkeeping of that many blocks. 23 of the 42 were the texts of the sensor definitions. It made no difference whether the Home Assistant integration was switched on, whether a detector had ever been read out, or how long its activity log was (the log lives in PSRAM): the structures are created with the detector.
+
+`HAGroupedSensorPublisher::addSensor()` therefore no longer copies its four texts. It takes string literals and keeps the pointers:
+
+```cpp
+diag->addSensor("sensor", "radio_module_serial", "Radio Module Serial", "mdi:barcode",
+                HACategory::Diagnostic, [](JsonObject &c) { /* ... */ });
+```
+
+The rule that follows for everything that exists once **per device**:
+
+- Constant texts are passed as literals or kept in one shared table - never copied into a `String` member per device.
+- A text that has to be a `String` costs nothing extra up to 14 characters.
+- Texts that come from the user count as well: a location of 20 characters took three small blocks per detector more than one of 10 characters (it is also the device name and the suggested area in Home Assistant).
 
 ## :tabler-cpu: Hot-path exception: CC1101 RX task stack
 
@@ -136,16 +169,19 @@ The one scaling concern is the **linear scan in `isSmokeDetectorKnown` / `setAla
 
 ## :tabler-chart-line: Observed footprint at the design limit
 
-Boot heap with 50 configured smoke detectors (measured before v1.6.0 added the Dismount entity - one more diagnostic entity per detector, a negligible difference), MQTT connected, HA discovery published, WebSocket clients connected, and a successful TLS handshake against the GitHub release endpoint:
+Measured on the Genius Gateway hardware with 50 configured smoke detectors, each with a full activity log (50 entries), MQTT connected, the Home Assistant discovery of all 850 entities published, the MQTT value tree and the alarm and fault topics switched on. Read from the System Status after a restart, after the device list was read and a detector was saved over REST, a release check against GitHub (TLS handshake), and with two browser pages and an event stream open:
 
-| Metric | Value |
-| --- | --- |
-| Internal RAM free | ~60 KB |
-| Internal RAM max alloc block | ~35 KB |
-| PSRAM used | ~190 KB (2.3 % of 8 MB) |
-| PSRAM free | ~8.2 MB |
+| Metric | Value | Up to v1.6.2 |
+| --- | --- | --- |
+| Internal RAM free | ~110 KB of 344 KB | ~45-55 KB |
+| Internal RAM, lowest free since the start | ~61 KB (reached during the TLS handshake) | ~17 KB |
+| Internal RAM max alloc block | ~31 KB | - |
+| PSRAM used | ~280 KB (3.4 % of 8 MB) | ~315-345 KB |
+| PSRAM used, highest mark | ~750 KB (import of the whole list, a detector saved) | ~750 KB |
 
-The largest internal allocation block stays comfortably above the ~10 KB working set mbedTLS needs for a handshake, and PSRAM has more than 40× the headroom that's actually consumed. The design has substantial margin at the configured limit.
+The largest internal allocation block stays above the ~10 KB working set mbedTLS needs for a handshake, and PSRAM has more than ten times the headroom that is consumed even at the highest mark. The device list itself is 185 KB as JSON. The difference to v1.6.2 is [Layer 4](#layer-4-no-copies-of-constant-texts-per-device); the highest mark of the PSRAM was measured before that change.
+
+With an empty device list the same firmware has ~146 KB of internal RAM free and uses ~67 KB of PSRAM.
 
 ## :tabler-circle-off: Running without PSRAM
 
