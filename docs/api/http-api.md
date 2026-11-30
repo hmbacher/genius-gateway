@@ -387,6 +387,8 @@ Authorization: Bearer <token>
 - `add_alarm_line_from_alarm_packet` - Auto-add lines from alarm packets
 - `add_alarm_line_from_line_test_packet` - Auto-add lines from line tests
 
+A POST may carry any subset of these fields; fields that are left out keep their value (up to v1.6.2 they were set to their default, `true`).
+
 **POST Response:** 200 OK with updated settings
 
 ---
