@@ -1,3 +1,20 @@
+# Unreleased
+
+## Old FM Basis / FM Pro Modules: Rotary Position from Radio Packets
+- **The rotary position of an old module is taken from its radio packets**: every packet carries the position of the module's rotary switches at the offsets 3, 8 and 13 - for old FM Basis and FM Pro modules now confirmed by a capture ([#33](https://github.com/hmbacher/genius-gateway/issues/33)). Like the alarm line, the gateway takes it over from the first alarm, status change or line test of the detector, and *Line required* goes away by itself. Until then the position can still be entered by hand
+- **A packet replaces a position entered by hand that does not match**: the module itself knows how it is set, and the gateway sends line test, fire alarm and commissioning for the rotary position of the line's detectors. A matching entry is marked as confirmed. Device Details and the edit dialog say where the position comes from; saving the edit dialog unchanged keeps a position taken from a packet as such
+- **A new acoustic readout of the same module keeps a learned rotary position** - before, only one entered by hand was kept
+
+## Documentation
+- **Line addressing of old modules confirmed**: old FM Basis / FM Pro modules carry their line code like the X generation, also in the packets they forward; old FM Basis, old FM Pro and FM Pro X modules work together on a line set to A.1 - the "A.0 only" rule for mixed operation comes from the FM Basis X. The remark that a module without a line ID starts a commissioning of its own is gone: the commissioning had been started on the new detector
+- **Network test**: a network test started by hand on a detector with an old FM Pro sends the test mode `0x06` - the value the gateway names *Start Network Test* - with the collective bit set (flags `0x58`). After the start every module of the line runs the CommissioningProbe exchange, so the modules learn which ones they hear directly. The old FM Pro sends an unknown telegram `0x33/0x04` before and after the test
+- **Offset 23 is a sequence number**: it counts the packets a module originates and says nothing about their content
+- **Status not available**: why the radio module of a detector with an old module shows no status
+- **Captures by contributors**: the network test capture from #33
+
+## Development
+- **Regression suite**: `rf/test_line_learning.py` checks that an old module takes its rotary position from a packet, that a packet replaces a position entered by hand that does not match and confirms one that matches
+
 # v1.6.2
 
 ## Bugfixes

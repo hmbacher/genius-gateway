@@ -212,10 +212,12 @@ Fields that were read from the acoustic signal (model, serial number, production
 
 ### Detectors with an Old Radio Module {#detectors-with-an-old-radio-module}
 
-Old-generation radio modules (**FM Basis** / **FM Pro**, the ones with rotary switches) report only their type and serial number in an acoustic readout - no alarm line, no radio status, no DIP switches. The gateway fills the gap in two ways:
+Old-generation radio modules (**FM Basis** / **FM Pro**, the ones with rotary switches) report only their type and serial number in an acoustic readout - no alarm line, no radio status, no DIP switches. The gateway fills the gap from the **radio packets** of the module: the first alarm, status change or line test it receives from the detector names both values.
 
-- **Alarm line** - the gateway takes it over from the **radio packets** of the module: the first alarm, status change, line test or radio link supervision telegram it receives from the detector names the alarm line. Until then the detector has no alarm line; afterwards it appears in its [group](#grouping-by-alarm-line) and on the [Alarm Lines](alarm-lines-management.md) page like every other detector.
-- **Rotary switches** - the position (for example `A.1`) is the line the module is set to. Together with the alarm line ID it decides which modules work together (see [Line Addressing](../reverse-engineering/protocol-analysis.md#line-addressing-fm-basis-x-vs-old-fm-basis)), and an acoustic readout does not report it. A detector without it is marked **Line required**; enter the position as it is set on the module.
+- **Alarm line** - until the first packet the detector has no alarm line; afterwards it appears in its [group](#grouping-by-alarm-line) and on the [Alarm Lines](alarm-lines-management.md) page like every other detector.
+- **Rotary switches** - the position (for example `A.1`) is the line the module is set to. Together with the alarm line ID it decides which modules work together (see [Line Addressing](../reverse-engineering/protocol-analysis.md#line-addressing-fm-basis-x-vs-old-fm-basis)). Every packet of the module carries it. As long as no packet came, the detector is marked **Line required**: enter the position as it is set on the module. A packet of the module replaces an entry that does not match - the module itself knows how it is set - and confirms one that matches.
+
+An old module reports no radio status, so the radio module column of such a detector shows *Status not available* - unless a radio fault is announced over the air.
 
 For every other radio module the packets do the same job in the background: after a new commissioning the detector follows to its new alarm line by itself. A known alarm line is only replaced by a packet the module transmitted itself, not by a copy another module forwarded. The packets of an *FM Pro X* also tell its rotary position; the detector takes it over when it was not read out acoustically or has changed.
 
