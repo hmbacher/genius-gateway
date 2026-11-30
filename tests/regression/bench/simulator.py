@@ -228,6 +228,28 @@ class Simulator:
             time.sleep(settle)
         return started
 
+    def send_two(self, first, second, title, repeat=30, pause_ms=100):
+        """Send `first` `repeat` times and - `pause_ms` later - `second` `repeat` times: two events in quick
+        succession, as two radio modules report them. Both frames are checked first. Returns the time the
+        simulation started."""
+        for frame in (first, second):
+            check_frame(frame)
+        config = copy.deepcopy(self.found or self.remember())
+        if len(config["blocks"]) < 2:
+            raise RuntimeError("the simulator has only one block - two frames need two")
+        for block, frame in zip(config["blocks"][:2], (first, second)):
+            block.update(packet_data=list(frame), active=True, repeat=repeat, pause_after=pause_ms, title=title[:60],
+                         description="Regression suite, made-up radio modules and alarm line")
+        for other in config["blocks"][2:]:
+            other["active"] = False
+        self._wait_until_idle()
+        self._store(config)
+        if [b["packet_data"] for b in self.config()["blocks"][:2]] != [list(first), list(second)]:
+            raise RuntimeError("the simulator did not take the frames")
+        started = self._start()
+        self._busy_until = started + 2 * repeat * (pause_ms + self.FRAME_MS) / 1000.0 + self.MARGIN_S
+        return started
+
     def restore(self):
         self._wait_until_idle()
         if self.found is not None:

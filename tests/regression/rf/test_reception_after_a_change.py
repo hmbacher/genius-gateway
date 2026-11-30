@@ -1,13 +1,13 @@
-"""What a change costs the reception. The gateway writes its device list to flash in the task that receives the
-radio packets, on purpose: a packet is handled completely before the next one, and the frames that arrive
-meanwhile are lost - a controlled loss, since a module sends every frame hundreds of times (10 ms apart) and
-other modules forward it.
+"""What a change costs the reception: next to nothing, since the task that receives the radio packets no
+longer writes to flash itself. Up to v1.6.2 it wrote the device list after the first copy of a frame that
+changed something and was deaf meanwhile - 0.2 s with two detectors, 0.8 s with eleven, 3.7 s with fifty
+full activity logs; every copy sent in that time was lost, and a second event that fell into it as well.
+Now the writer task writes: five seconds after the change, when its copies are through, or - for an alarm -
+at once, while they still come in.
 
 Measured with the copies of one frame that reach a WebSocket logger client (the gateway hands it every
-packet it receives): a frame that changes nothing costs nothing; after a change the gateway hears the
-following copies again as soon as the write is done. How long that takes grows with the device list - about
-0.2 s with two detectors, 0.8 s with eleven, 3.7 s with fifty full activity logs (2026-11-30) - so the bound
-checked here only holds for the short list of the test.
+packet it receives). While the writer task writes, the flash driver stops every task for about 35 ms per
+4 KB block; the bound for the alarm holds for the short list of the test.
 """
 import threading
 import time
@@ -21,7 +21,8 @@ from bench import testdata
 LINE = testdata.TEST_LINE + 3
 DEVICE = 900269
 COPIES = 100          # 10 ms apart: one second
-GAP_MS = 700          # the longest a change may keep the gateway from listening, with this short list
+LOSS = 4              # copies a change may cost: the one that brings it is handled before the next ones
+ALARM_LOSS = 30       # copies an alarm may cost with this short list: it is written while they come in
 
 
 @pytest.fixture(scope="module")
@@ -61,20 +62,31 @@ def registered(made_up):
 
 
 def test_first_packet_of_a_detector(copies, simulator, registered):
-    """Its line setting is learned and the flag it reports becomes OK: the list is written."""
+    """Its line setting is learned and the flag it reports becomes OK: left to the writer task."""
     got = copies(simulator, sim.status_change(DEVICE, cleared_mask=sim.BATTERY_LOW, line=LINE, code=0x05),
                  "Reception: first packet")
-    assert got >= COPIES - GAP_MS / 10, "the gateway listens again after the write"
+    assert got >= COPIES - LOSS, "nothing is written while the copies come in"
 
 
 def test_frame_that_changes_nothing_costs_nothing(copies, simulator, registered):
     got = copies(simulator, sim.status_change(DEVICE, cleared_mask=sim.BATTERY_LOW, line=LINE, code=0x05),
                  "Reception: nothing changes")
-    assert got >= COPIES * 0.9
+    assert got >= COPIES - LOSS
 
 
 def test_battery_warning(copies, simulator, registered):
     got = copies(simulator, sim.status_change(DEVICE, set_mask=sim.BATTERY_LOW, line=LINE, code=0x05),
                  "Reception: battery low")
-    assert got >= COPIES - GAP_MS / 10, "the gateway listens again after the write"
-    assert got < COPIES, "the copy that brought the change is handled before the next ones"
+    assert got >= COPIES - LOSS, "nothing is written while the copies come in"
+
+
+def test_alarm_is_written_while_its_copies_come_in(copies, simulator, registered, dev_gg):
+    """The alarm is written at once - by the writer task, between whose flash operations the reception
+    goes on."""
+    got = copies(simulator, sim.status_change(DEVICE, set_mask=sim.ALARM, line=LINE, code=0x05), "Reception: alarm")
+    assert dev_gg.device(DEVICE)["isAlarming"]
+    assert got >= COPIES - ALARM_LOSS, "most copies get through although the list is being written"
+    ended = copies(simulator, sim.status_change(DEVICE, cleared_mask=sim.ALARM, line=LINE, code=0x05),
+                   "Reception: alarm end")
+    assert not dev_gg.device(DEVICE)["isAlarming"]
+    assert ended >= COPIES - ALARM_LOSS
