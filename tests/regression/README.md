@@ -103,7 +103,9 @@ frames of a real installation. Every frame is checked before it is sent (`bench/
 The simulator gets back the blocks it had.
 
 One test has Dev-GG itself transmit (`rf/test_gateway_transmits.py`): it sends line test start and
-stop for made-up alarm lines and reads from the serial log of Dev-GG which line setting it sent them for.
+stop for made-up alarm lines and reads from the serial log of Dev-GG which line setting it sent them for -
+once also before and after the simulator sent status changes of a made-up old module that tell another
+rotary position than the one entered by hand.
 Only made-up lines, only line test start and stop, and every start is followed by a stop - fire alarm
 and commissioning are never sent. Without `DEV_GG_SERIAL_PORT` the test is skipped.
 

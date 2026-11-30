@@ -113,6 +113,23 @@ def test_saving_unchanged_keeps_a_rotary_position_from_a_packet(webui, admin, de
     time.sleep(1)
 
 
+def test_changing_a_rotary_position_from_a_packet_counts_as_entered_by_hand(webui, admin, dev_gg, detector):
+    dev_gg.put_device(old_module_detector(line_id=testdata.TEST_LINE, rotary=("A", 1)))
+    time.sleep(1)
+    webui.goto(admin, "/gateway/smoke-detectors", "button[aria-label='Edit smoke detector']", settle=1500)
+    assert admin.evaluate(CLICK_EDIT, NAME) < 99, "edit button of the detector found"
+    admin.wait_for_selector(DIALOG + " select#lineMinor", timeout=15000)
+    admin.locator(DIALOG + " select#lineMinor").select_option("2")
+    admin.locator(DIALOG + " button[type=submit]").click()
+    time.sleep(3)
+
+    radio = dev_gg.device(DEVICE_ID)["radioModule"]
+    assert (radio["lineCharacter"], radio["lineNumber"]) == ("A", 2)
+    assert radio["lineManual"], "a position changed in the dialog is one entered by hand"
+    dev_gg.put_device(old_module_detector(line_id=testdata.TEST_LINE))
+    time.sleep(1)
+
+
 def test_entering_the_rotary_position_keeps_the_learned_line(webui, admin, dev_gg, detector):
     webui.goto(admin, "/gateway/smoke-detectors", "button[aria-label='Edit smoke detector']", settle=1500)
     assert admin.evaluate(CLICK_EDIT, NAME) < 99, "edit button of the detector found"

@@ -20,6 +20,8 @@ UNREGISTERED = 900203             # a detector the gateway does not know
 PRO_X = 900204                    # FM Pro X, rotary position not known
 OLD_BY_HAND = 900205              # old FM Pro, rotary position entered by hand - wrongly
 OLD_CONFIRMED = 900206            # old FM Basis, rotary position entered by hand - as it is set
+BASIS_X = 900207                  # FM Basis X: no rotary switches, always A.0
+OLD_VIA_COPY = 900208             # old FM Pro, nothing known yet - only a forwarded copy reaches the gateway
 A1 = line_code("A", 1)            # the rotary position of the old modules, as in #33
 LINE_NO_DETECTORS, LINE_OF_PRO_X = testdata.TEST_LINE + 0x1B, testdata.TEST_LINE + 0x1C
 
@@ -119,6 +121,36 @@ def test_a_matching_packet_confirms_an_entry_by_hand(dev_gg, simulator, entered_
     assert module, "the entry by hand is marked as confirmed by the module"
     assert (module["lineCharacter"], module["lineNumber"]) == ("A", 1)
     assert module["lineId"] == LINE_A
+
+
+# -- what a packet does not change, and what a copy tells ----------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def more_modules(made_up):
+    made_up(testdata.detector(BASIS_X, "Regression Basis X Stays A.0", radio_model=testdata.RM_FM_BASIS_X,
+                              line_id=LINE_A))
+    made_up(testdata.detector(OLD_VIA_COPY, "Regression Old Via Copy", radio_model=testdata.RM_FM_PRO, line_id=0))
+
+
+def test_fm_basis_x_keeps_a0(dev_gg, simulator, more_modules):
+    """An FM Basis X has no rotary switches: a line code in its packets does not give it a line setting."""
+    battery(simulator, BASIS_X, LINE_A, code=A1, what="FM Basis X, packet with A.1")
+    time.sleep(2)
+    module = radio(dev_gg, BASIS_X)
+    assert not module.get("lineCharacter") and not module.get("lineManual"), "stays at its fixed A.0"
+    assert module["lineId"] == LINE_A
+
+
+def test_old_module_learns_from_a_forwarded_copy(dev_gg, simulator, more_modules):
+    """The originator's line code is not changed by forwarding, so a copy tells the rotary position; a detector
+    without an alarm line takes the line from it as well."""
+    battery(simulator, OLD_VIA_COPY, LINE_A, code=line_code("A", 2), sender=FORWARDER,
+            what="old FM Pro on A.2, forwarded copy")
+    module = wait_for(lambda: (lambda m: m if m.get("lineCharacter") else None)(radio(dev_gg, OLD_VIA_COPY)),
+                      timeout=10)
+    assert module and (module["lineCharacter"], module["lineNumber"]) == ("A", 2)
+    assert module["lineId"] == LINE_A and not module.get("lineManual")
 
 
 # -- the line setting -----------------------------------------------------------------------------------------

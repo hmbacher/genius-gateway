@@ -26,6 +26,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: g++ -std=c++17 -Wall -Wextra -I src tests/native/test_tree.cpp -o "$RUNNER_TEMP/test_tree"
       - run: '"$RUNNER_TEMP/test_tree"'
+      - run: g++ -std=c++17 -Wall -Wextra -I src tests/native/test_packets.cpp src/GeniusPacket.cpp -o "$RUNNER_TEMP/test_packets"
+      - run: '"$RUNNER_TEMP/test_packets"'
 
   frontend:
     name: Frontend - svelte-check

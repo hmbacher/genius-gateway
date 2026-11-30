@@ -13,7 +13,8 @@
 - **Captures by contributors**: the network test capture from #33
 
 ## Development
-- **Regression suite**: `rf/test_line_learning.py` checks that an old module takes its rotary position from a packet, that a packet replaces a position entered by hand that does not match and confirms one that matches
+- **Regression suite**: `rf/test_line_learning.py` checks that an old module takes its rotary position from a packet - also from a forwarded copy -, that a packet replaces a position entered by hand that does not match and confirms one that matches, and that an FM Basis X stays at A.0. `rf/test_gateway_transmits.py` checks end to end that the gateway sends its line test for the position the packets of an old module tell, and `ui/test_old_radio_module.py` the dialogs
+- **Host test of the packet classification** (`tests/native/test_packets.cpp`, also in CI): the frames of the network test from #33 - network test start with the collective bit, forwarded copy, stop, the unknown `0x33/0x04`, the CommissioningProbe with the broadcast line ID
 
 # v1.6.2
 
