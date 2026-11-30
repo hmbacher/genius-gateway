@@ -62,8 +62,19 @@ void HASettingsService::_applyToHAService()
                                          _state.deviceName == _applied.deviceName &&
                                          _state.manufacturer == _applied.manufacturer &&
                                          _state.model == _applied.model;
+    const bool prefixChanged = _hasApplied && _state.discoveryPrefix != _applied.discoveryPrefix;
     _applied = _state;
     _hasApplied = true;
+
+    if (wasReady && prefixChanged)
+    {
+        // Clear what was published under the old prefix while it still applies: the configs and the
+        // states below it. Left there, Home Assistant would keep the device, its entities reading a
+        // tree that is no longer written, and the topics would stay on the broker for good. The new
+        // prefix gets everything from the publish further down.
+        HAService::Lock guard(_haService);
+        _haService->unpublishAll();
+    }
 
     // Empty device_name falls back to APP_NAME (compile-time firmware name)
     String name = _state.deviceName.isEmpty() ? String(APP_NAME) : _state.deviceName;
