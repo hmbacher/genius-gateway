@@ -445,6 +445,25 @@ esp_err_t cc1101_check_rx_fifo(bool reset_on_any_data);
 cc1101_mode_t cc1101_get_mode(void);
 
 /**
+ * @brief Switch the radio off (muted) or on again.
+ *
+ * Muted, the CC1101 is held in IDLE: nothing is received and nothing can be sent.
+ * cc1101_set_rx_state() does nothing then (and reports ESP_OK), cc1101_set_tx_state() and
+ * cc1101_send_data() refuse with ESP_ERR_INVALID_STATE. The setting is kept when the driver is
+ * set up again (new pins, pin test) and is lost with a restart only.
+ *
+ * @param muted true: IDLE, RX FIFO emptied; false: back to RX
+ * @return ESP_OK if successful (also when the radio is not set up: the setting is taken then),
+ *         otherwise an esp_err_t error code
+ */
+esp_err_t cc1101_set_muted(bool muted);
+
+/**
+ * @brief Whether the radio is switched off with cc1101_set_muted().
+ */
+bool cc1101_is_muted(void);
+
+/**
  * @brief Get the current control state machine state (MARCSTATE).
  * @param[out] state Pointer to store the current state
  * 

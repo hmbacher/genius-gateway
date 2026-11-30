@@ -126,8 +126,22 @@ void GeniusGateway::begin()
     _reportSettingsService.begin();
     /* Initialize Gateway Settings Service - must be before Gateway Device MQTT Service */
     _gatewaySettings.begin();
-    /* Initialize Gateway Device MQTT Service */
+    /* Initialize Gateway Device MQTT Service. Its "Radio" sensor follows the radio controller. */
+    _gatewayDeviceMqttService.setRadioStateSource([this]() -> const char *
+                                                  {
+                                                      if (_cc1101Controller.isRadioOff())
+                                                          return GatewayDeviceMqttService::RADIO_OFF;
+                                                      return _cc1101Controller.getRadioState() == CC1101_RADIO_OK
+                                                                 ? GatewayDeviceMqttService::RADIO_LISTENING
+                                                                 : GatewayDeviceMqttService::RADIO_NOT_READY;
+                                                  });
     _gatewayDeviceMqttService.begin();
+    _cc1101Controller.onRadioChange([this]()
+                                    { _gatewayDeviceMqttService.publishRadioState(); });
+    /* The radio is not switched off while a smoke detector is alarming: the end of the alarm
+     * would not be heard, and it would stay in the gateway and in Home Assistant. */
+    _cc1101Controller.setRadioOffGuard([this]() -> const char *
+                                       { return _geniusDevices.isAlarming() ? "A smoke detector is alarming." : nullptr; });
     /* Initialize Gateway Devices Service */
     _geniusDevices.begin();
     /* Tell the front end whenever a smoke detector's status changes - received over the air or
@@ -381,6 +395,8 @@ esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
     // Radio must be up to transmit the request and collect the responses.
     if (_cc1101Controller.getRadioState() != CC1101_RADIO_OK)
         return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio not ready.\"}");
+    if (_cc1101Controller.isRadioOff())
+        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio is switched off.\"}");
 
     uint32_t sweepId = 0;
     bool started = false;
