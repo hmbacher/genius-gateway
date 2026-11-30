@@ -65,6 +65,27 @@ def test_invalid_discovery_prefix_is_refused(dev_gg, prefix):
             dev_gg.post(HA, found)
 
 
+# -- gateway settings --------------------------------------------------------------------------------------
+
+
+GATEWAY_SETTINGS = "/rest/gateway-settings"
+
+
+@pytest.mark.parametrize("key", ["alert_on_unknown_detectors", "add_alarm_line_from_commissioning_packet",
+                                 "add_alarm_line_from_alarm_packet", "add_alarm_line_from_line_test_packet"])
+def test_gateway_setting_alone_changes_only_itself(dev_gg, key):
+    """Up to v1.6.2 a field left out fell back to its default: a POST of one setting switched the others on."""
+    found = dev_gg.get(GATEWAY_SETTINGS)
+    try:
+        others_off = {k: False for k in found}
+        dev_gg.post(GATEWAY_SETTINGS, others_off)
+        dev_gg.post(GATEWAY_SETTINGS, {key: True})
+        assert dev_gg.get(GATEWAY_SETTINGS) == dict(others_off, **{key: True})
+    finally:
+        dev_gg.post(GATEWAY_SETTINGS, found)
+    assert dev_gg.get(GATEWAY_SETTINGS) == found
+
+
 # -- report settings ---------------------------------------------------------------------------------------
 
 
