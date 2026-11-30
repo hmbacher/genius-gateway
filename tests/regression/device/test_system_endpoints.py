@@ -187,6 +187,27 @@ def test_radio_pins_are_valid(dev_gg):
         "the pins of a preset of this board"
 
 
+def test_wiring_test_of_the_own_pins_finds_the_chip_and_the_radio_runs_again(dev_gg):
+    pins = dev_gg.get("/rest/cc1101-pins")
+    wiring = {k: pins[k] for k in ("csn", "miso", "mosi", "sck", "gdo0", "spi_host")}
+    r = dev_gg.post("/rest/cc1101/probe", wiring, timeout=30)
+    assert (r["success"], r["spi_ok"], r["chip_detected"], r["gdo0_ok"]) == (True, True, True, True)
+    assert (r["partnum"], r["version"]) == (0, 20)
+    end = time.time() + 15
+    while dev_gg.get("/rest/cc1101/status") != {"state": "ok", "mode": "rx", "configured": True} and time.time() < end:
+        time.sleep(1)
+    assert dev_gg.get("/rest/cc1101/status") == {"state": "ok", "mode": "rx", "configured": True}, "set up again"
+    assert dev_gg.get("/rest/cc1101-pins") == pins, "nothing stored"
+
+
+def test_wiring_test_of_an_invalid_pin_set_is_refused(dev_gg):
+    pins = dev_gg.get("/rest/cc1101-pins")
+    twice = {k: pins[k] for k in ("csn", "miso", "mosi", "sck", "gdo0", "spi_host")}
+    twice["mosi"] = twice["miso"]
+    assert dev_gg.request("POST", "/rest/cc1101/probe", json=twice, timeout=30).status_code == 400
+    assert dev_gg.get("/rest/cc1101/status")["state"] == "ok"
+
+
 # -- app version -------------------------------------------------------------------------------------------
 
 
