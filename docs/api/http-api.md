@@ -237,7 +237,7 @@ Authorization: Bearer <token>
 }
 ```
 
-**Response:** 200 OK with `{"success": true}`; 400 if `sessionId` or `devices` is missing or an entry has no valid `id` (missing or 0), 409 if the session would exceed the device limit (50 devices, 10 on the build for boards without PSRAM), 410 if the session is unknown or expired. The entries of a rejected chunk that come before the bad entry stay in the session.
+**Response:** 200 OK with `{"success": true}`; 400 if `sessionId` or `devices` is missing or an entry has no valid `id` (missing or 0) or an `id` that is in the session already, 409 if the session would exceed the device limit (50 devices, 10 on the build for boards without PSRAM), 410 if the session is unknown or expired. The entries of a rejected chunk that come before the bad entry stay in the session.
 
 ---
 

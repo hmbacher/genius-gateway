@@ -3155,6 +3155,16 @@ GeniusDevicesService::importChunk(const String &token, JsonArray devices)
             xSemaphoreGiveRecursive(_importMutex);
             return ImportResult::BAD_PAYLOAD;
         }
+        // An id twice would give two devices one id: the second could neither be edited nor deleted
+        const uint32_t id = newDevice.id;
+        if (std::any_of(_importSession.staging.begin(), _importSession.staging.end(),
+                        [id](const GeniusDevice &d) { return d.id == id; }))
+        {
+            ESP_LOGE(GeniusDevices::TAG, "Import chunk rejected: device id %lu is in the import twice.",
+                     (unsigned long)id);
+            xSemaphoreGiveRecursive(_importMutex);
+            return ImportResult::BAD_PAYLOAD;
+        }
         _importSession.staging.push_back(std::move(newDevice));
     }
     _importSession.lastActivity = time(nullptr);
