@@ -37,6 +37,9 @@ DEV_GG_USER=<administrator>
 DEV_GG_PASSWORD=<password>
 DEV_GG_MAC=<MAC address of Dev-GG, 12 hex digits>
 PROD_GG_MAC=<MAC address of Prod-GG, 12 hex digits>
+PROD_GG_URL=http://<address of Prod-GG>          # optional, with the two below: see the safety rules
+PROD_GG_USER=<administrator of Prod-GG>
+PROD_GG_PASSWORD=<password>
 MQTT_HOST=<broker>
 MQTT_PORT=1883
 MQTT_USER=<user>
@@ -56,9 +59,15 @@ They are enforced in code (`bench/guard.py`), not left to the person who starts 
 
 - Before the first test the suite reads the MAC address of the gateway behind `DEV_GG_URL`. It stops if
   that is Prod-GG, or if it is not the gateway named by `DEV_GG_MAC`.
-- Radio tests only run while Prod-GG is proven to be off - its status topic on the broker says
-  `offline`. Otherwise they are skipped; in a release run (`--release`) that counts as a failure. The
-  check also guards the simulator itself, so no fixture can send a frame while Prod-GG is on.
+- Radio tests only run while Prod-GG is proven not to listen. Either it is off - its status topic on the
+  broker says `offline` - or, with `PROD_GG_URL`, `PROD_GG_USER` and `PROD_GG_PASSWORD` in the bench
+  file, the suite switches its radio off for the radio tests (`POST /rest/cc1101/radio`, an hour at a
+  time, renewed while the tests run) and on again after the last one. It checks before every radio test
+  that the radio still is off; Prod-GG switches it on again by itself when the time is up, so a run that
+  dies does not leave it deaf. The radio status, that request and the MAC address - to make sure the
+  address is Prod-GG - are all the suite ever asks of Prod-GG. Otherwise the radio tests are skipped; in
+  a release run (`--release`) that counts as a failure. The check also guards the simulator itself, so
+  no fixture can send a frame while Prod-GG listens.
 - A test restores every setting it changes.
 - Tests only use made-up smoke detectors and alarm lines, never the IDs of a real installation. They add,
   change and delete single smoke detectors; they never replace the whole list.
