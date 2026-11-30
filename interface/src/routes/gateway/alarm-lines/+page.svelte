@@ -10,6 +10,7 @@
 	import type { AlarmLines, AlarmLine } from '$lib/types/models';
 	import { AlarmLineAcquisition } from '$lib/types/enums';
 	import { geniusDevices } from '$lib/stores/geniusDevices.svelte';
+	import { cc1101Status } from '$lib/stores/cc1101.svelte';
 	import { jsonDateReviver, downloadObjectAsJson } from '$lib/utils/misc';
 	import { onMount, onDestroy } from 'svelte';
 	import { socket } from '$lib/stores/socket';
@@ -92,6 +93,10 @@
 			activeActions.fireAlarmStop.some((active) => active) ||
 			activeActions.commissioningStart.some((active) => active)
 	);
+
+	// Line test, fire alarm and commissioning are sent over the radio: not offered while one of them
+	// is under way, and not while the radio is switched off (the banner below the top bar says why).
+	let sendDisabled = $derived(isActionActive || cc1101Status.off);
 
 	function resetActiveActions() {
 		activeActions.lineTestStart.fill(false);
@@ -638,7 +643,7 @@
 														(document.activeElement as HTMLElement)?.blur();
 														handleCommissioningStart(index);
 													}}
-													disabled={isActionActive || line.id === BROADCAST_ID}
+													disabled={sendDisabled || line.id === BROADCAST_ID}
 												>
 													<Commission class="h-6 w-6" />
 												</button>
@@ -658,7 +663,7 @@
 															(document.activeElement as HTMLElement)?.blur();
 															handleLineTestStart(index);
 														}}
-														disabled={isActionActive}
+														disabled={sendDisabled}
 													>
 														<LineTestStart class="h-6 w-6" />
 													</button>
@@ -672,7 +677,7 @@
 														class="btn btn-ghost btn-sm"
 														aria-label="Stop line test"
 														onclick={() => handleLineTestStop(index)}
-														disabled={isActionActive}
+														disabled={sendDisabled}
 													>
 														<LineTestStop class="h-6 w-6" />
 													</button>
@@ -693,7 +698,7 @@
 															(document.activeElement as HTMLElement)?.blur();
 															handleFireAlarmStart(index);
 														}}
-														disabled={isActionActive}
+														disabled={sendDisabled}
 													>
 														<Flame class="h-5 w-5 {!isActionActive ? 'text-error' : ''}" />
 													</button>
@@ -707,7 +712,7 @@
 														class="btn btn-ghost btn-sm"
 														aria-label="Stop fire alarm"
 														onclick={() => handleFireAlarmStop(index)}
-														disabled={isActionActive}
+														disabled={sendDisabled}
 													>
 														<FlameOff class="h-6 w-6" />
 													</button>
@@ -871,7 +876,7 @@
 															class="btn btn-ghost btn-circle btn-sm"
 															aria-label="Start commissioning"
 															onclick={() => handleCommissioningStart(index)}
-															disabled={isActionActive || line.id === BROADCAST_ID}
+															disabled={sendDisabled || line.id === BROADCAST_ID}
 														>
 															<Commission class="h-6 w-6" />
 														</button>
@@ -890,7 +895,7 @@
 																class="btn btn-ghost btn-circle btn-sm"
 																aria-label="Start line test"
 																onclick={() => handleLineTestStart(index)}
-																disabled={isActionActive}
+																disabled={sendDisabled}
 															>
 																<LineTestStart class="h-6 w-6" />
 															</button>
@@ -906,7 +911,7 @@
 																class="btn btn-ghost btn-circle btn-sm"
 																aria-label="Stop line test"
 																onclick={() => handleLineTestStop(index)}
-																disabled={isActionActive}
+																disabled={sendDisabled}
 															>
 																<LineTestStop class="h-6 w-6" />
 															</button>
@@ -929,7 +934,7 @@
 																class="btn btn-ghost btn-circle btn-sm"
 																aria-label="Trigger fire alarm"
 																onclick={() => handleFireAlarmStart(index)}
-																disabled={isActionActive}
+																disabled={sendDisabled}
 															>
 																<Flame class="h-6 w-6 {!isActionActive ? 'text-error' : ''}" />
 															</button>
@@ -945,7 +950,7 @@
 																class="btn btn-ghost btn-circle btn-sm"
 																aria-label="Stop fire alarm"
 																onclick={() => handleFireAlarmStop(index)}
-																disabled={isActionActive}
+																disabled={sendDisabled}
 															>
 																<FlameOff class="h-6 w-6" />
 															</button>

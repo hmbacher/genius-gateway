@@ -39,6 +39,7 @@
 	import { EVENT_ALARM } from '$lib/genius/status';
 	import { deviceAlarms } from '$lib/genius/activity';
 	import { geniusDevices } from '$lib/stores/geniusDevices.svelte';
+	import { cc1101Status } from '$lib/stores/cc1101.svelte';
 	import { socket } from '$lib/stores/socket';
 	import { watchHaEntityRename } from '$lib/stores/haEntityRename.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
@@ -1237,7 +1238,7 @@
 					<button
 						class="btn btn-primary btn-md"
 						aria-label="Probe signal strength of reachable modules"
-						disabled={!geniusDevices.isLoaded || probing}
+						disabled={!geniusDevices.isLoaded || probing || cc1101Status.off}
 						onclick={handleProbeSignal}
 					>
 						{#if probing}
