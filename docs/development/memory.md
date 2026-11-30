@@ -153,11 +153,49 @@ The status-change path is rarer (only on `HPT_STATUS_CHANGE` - alarm start/stop,
 - `setAlarm()` / `resetAlarm()` / `applyStatusChange()` - same scan plus a write to the matched entry
 - `mqttPublishDeviceState()` - touches `HADevice::_entities` and allocates a JSON document
 
-At 50 devices the scan reads ~10 KB from PSRAM. At ~80 MB/s QPI bandwidth that's ~125 µs vs. ~25 µs from internal SRAM - about **100 µs of overhead** per alarm event. Total alarm-handler cost is a few hundred µs, well under 5 % of the 10 ms inter-packet budget.
+At 50 devices the scan reads ~10 KB from PSRAM. At ~80 MB/s QPI bandwidth that's ~125 µs vs. ~25 µs from internal SRAM - about **100 µs of overhead** per alarm event.
+
+Measured on the hardware, from the wake-up of the task to its return to the radio (11 detectors):
+
+| Packet | Time in the RX task |
+| --- | --- |
+| A repeat of a frame (caught by the duplicate filter) | 0.2 ms |
+| First copy of a status change | 1.9 ms |
+| First copy of a status change, Home Assistant integration on (the state is published) | 3.5 ms |
+| First copy of an alarm start or end | 1.9 - 2.9 ms |
+
+All of it fits between two copies of a frame, which follow each other 10 ms apart.
 
 ### Why this is safe at 100 Hz
 
-Genius packets repeat with high redundancy - a single physical event typically retransmits **300+ times** as the mesh propagates the announcement. Only the first arrival drives the status-change branch (alarm start/stop, battery low, faults); every subsequent repeat is caught by the `_lastPacketHash` duplicate filter at the top of the RX loop and short-circuits to the cheap log+housekeeping path. Mesh-forwarded copies differ in `Fwd-SN` and `Hops` and do pass the filter, but `setAlarm()` / `resetAlarm()` / `applyStatusChange()` are idempotent - only the first copy changes state, persists and publishes. Sustained reception therefore runs the heavy path at most once per real event, while the 100 Hz packet stream itself stays on the internal-RAM-only fast path.
+Genius packets repeat with high redundancy - a single physical event typically retransmits **300+ times** as the mesh propagates the announcement. Only the first arrival drives the status-change branch (alarm start/stop, battery low, faults); every subsequent repeat is caught by the `_lastPacketHash` duplicate filter at the top of the RX loop and short-circuits to the cheap log+housekeeping path. Mesh-forwarded copies differ in `Fwd-SN` and `Hops` and do pass the filter, but `setAlarm()` / `resetAlarm()` / `applyStatusChange()` are idempotent - only the first copy changes state and publishes. Sustained reception therefore runs the heavy path at most once per real event, while the 100 Hz packet stream itself stays on the internal-RAM-only fast path.
+
+### What the RX task must not do
+
+Two things that look harmless cost far more than the whole handler, and both were in the RX task up to v1.6.2.
+
+**Writing to flash.** The device list is one file; with full activity logs it is about 3.7 KB per detector. Writing it took 0.2 s with two detectors, 0.8 s with eleven and 3.7 s with fifty - and the task that receives the packets wrote it itself, after the first copy of every frame that changed something. Every copy sent meanwhile was lost; with fifty detectors that is longer than a radio module repeats a frame, so a second event that fell into the write of the first could be lost for good.
+
+Since then the RX task only marks the file as changed; a **writer task** of low priority writes it ([`lib/framework/DeferredWriter.h`](https://github.com/hmbacher/genius-gateway/blob/main/lib/framework/DeferredWriter.h)):
+
+- At the latest **5 seconds** after the first change that is not saved yet. Further changes do not push the write back - they are written with it, one write for all of them.
+- The **start and the end of an alarm** (and a detector registered from its alarm) are written at once: a restart right after must not make the gateway forget an alarm that still lasts.
+- A **restart** writes what is pending first. A crash or a power cut can lose the changes of the last five seconds - a status flag, an activity log entry; what was published over MQTT is not affected.
+- Changes made **in the web interface or over REST** are written by their own request as before, and the request answers when they are on flash.
+- The state is only **copied** under its lock and serialized from the copy: 6.5 ms for fifty detectors instead of 233 ms for building the JSON under the lock, during which the RX task would wait for the list.
+- Every write carries a number counted under the lock of the state. A writer that comes with an older state than the one on flash leaves the file alone - two writers of one file can no longer leave the flash with what the RAM does not have any more.
+
+The flash driver still stops every task while it erases or programs a 4 KB block - about 35 ms each time, on both cores. With the writer task that is one short gap per block instead of one long gap for the whole file:
+
+| Smoke detectors (file) | Copies of 600 received while the list is written | Up to v1.6.2 |
+| --- | --- | --- |
+| 2 (7.5 KB) | 588 | 579 |
+| 11 (41 KB) | 543 | 513 |
+| 50 (188 KB) | 368 | 220 |
+
+What matters more than the count: a frame that is repeated for 100 ms gets through whatever the size of the list, and a second event right after the first arrives - with eleven detectors and more it used to be lost when it was sent for less than the write took.
+
+**Printing a log line.** One line of 200 characters takes 17 ms on the serial port. The status change printed one - while it held the lock of the device list - and the two copies after it were lost every time; handling the first copy took 18.7 ms instead of 1.9 ms. Whatever the RX task executes logs with `DEFER_LOGx` ([`src/DeferredLog.h`](https://github.com/hmbacher/genius-gateway/blob/main/src/DeferredLog.h)): the line goes into a ring of entries and is printed by another task, with the time and the place it was logged at. The regression suite checks the sources of the functions the RX task runs for direct log output.
 
 ### Measuring it
 
