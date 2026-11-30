@@ -157,7 +157,9 @@ def check_frame(frame):
 
 class Simulator:
     # The simulator refuses a start while it still sends ("Simulation already running.") and has no way to
-    # ask whether it does. A run takes about `repeat` x (pause after a frame + the frame itself).
+    # ask whether it does. The copies of a block follow each other 10 ms apart (measured 2026-11-30, as real
+    # modules send them) and `pause_after` comes once after the block: 30 copies take 0.3 s. The time
+    # assumed below - `repeat` x (pause + frame) - is far on the safe side.
     FRAME_MS = 15
     MARGIN_S = 0.5
     BUSY_TIMEOUT_S = 30
