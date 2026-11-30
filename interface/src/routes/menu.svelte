@@ -21,6 +21,7 @@
 	import Avatar from '~icons/tabler/user-circle';
 	import Logout from '~icons/tabler/logout';
 	import Copyright from '~icons/tabler/copyright';
+	import VersionLabel from '$lib/components/VersionLabel.svelte';
 	import MQTT from '~icons/tabler/topology-star-3';
 	import NTP from '~icons/tabler/clock-check';
 	import Metrics from '~icons/tabler/report-analytics';
@@ -288,6 +289,7 @@
 				><Discord class="h-5 w-5" /></a
 			>
 		{/if}
+		<VersionLabel class="px-2 text-sm opacity-70" />
 		<div class="inline-flex grow items-center justify-end text-sm">
 			<Copyright class="h-4 w-4" /><span class="px-2">{page.data.copyright}</span>
 		</div>

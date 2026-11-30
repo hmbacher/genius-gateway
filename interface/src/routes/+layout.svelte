@@ -16,6 +16,7 @@
 	import '../app.css';
 	import Menu from './menu.svelte';
 	import Statusbar from './statusbar.svelte';
+	import VersionLabel from '$lib/components/VersionLabel.svelte';
 	import Login from './login.svelte';
 	import type { Analytics } from '$lib/types/models';
 	import type { RSSI } from '$lib/types/models';
@@ -279,12 +280,21 @@
 	<VersionMismatchBanner />
 	<div class="drawer lg:drawer-open">
 		<input id="main-menu" type="checkbox" class="drawer-toggle" bind:checked={menuOpen} />
-		<div class="drawer-content flex flex-col">
+		<!-- Where the navigation is hidden the content fills the screen, so that the version (below)
+		     sits at the very bottom of a short page too -->
+		<div class="drawer-content flex min-h-dvh flex-col lg:min-h-0">
 			<!-- Status bar content here -->
 			<Statusbar />
 
 			<!-- Main page content here -->
 				{@render children?.()}
+
+			<!-- With the navigation hidden its footer - and the version in it - is out of sight: the
+			     version is shown at the bottom of every page instead -->
+			<div class="mt-auto pt-2 pb-3 text-center text-xs opacity-60 lg:hidden" data-version-footer>
+				{page.data.appName}
+				<VersionLabel />
+			</div>
 		</div>
 		<!-- Side Navigation -->
 		<div class="drawer-side z-30 shadow-lg">
