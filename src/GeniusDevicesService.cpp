@@ -27,6 +27,7 @@
  * See https://github.com/hmbacher/genius-gateway/blob/main/LICENSE for details.
  */
 
+#include <DeferredLog.h>
 #include <GeniusDevicesService.h>
 #include <HomeAssistant/HAUtils.h>
 #include <WiFi.h>
@@ -462,7 +463,7 @@ const GeniusDevice *GeniusDevicesService::setAlarm(uint32_t detectorSN)
 
                 updatedDevice = &device;
 
-                ESP_LOGI(GeniusDevices::TAG, "Alarm started for smoke detector with SN '%lu'.", detectorSN);
+                DEFER_LOGI(GeniusDevices::TAG, "Alarm started for smoke detector with SN '%lu'.", detectorSN);
             }
             break;
         }
@@ -492,14 +493,14 @@ const GeniusDevice *GeniusDevicesService::resetAlarm(uint32_t detectorSN, genius
 
                 if (!device.status.endAlarm(time(nullptr), static_cast<uint32_t>(endingReason)))
                 {
-                    ESP_LOGW(GeniusDevices::TAG, "No active alarm found for smoke detector with SN '%lu' when trying to reset alarm.", detectorSN);
+                    DEFER_LOGW(GeniusDevices::TAG, "No active alarm found for smoke detector with SN '%lu' when trying to reset alarm.", detectorSN);
                 }
 
                 device.published = false; // Mark as not published for MQTT publishing
 
                 updatedDevice = &device;
 
-                ESP_LOGI(GeniusDevices::TAG, "Alarm ended for smoke detector with SN '%lu'.", detectorSN);
+                DEFER_LOGI(GeniusDevices::TAG, "Alarm ended for smoke detector with SN '%lu'.", detectorSN);
             }
             break;
         }
@@ -573,7 +574,7 @@ const GeniusDevice *GeniusDevicesService::applyStatusChange(uint32_t detectorSN,
             updatedDevice = &device;
             deviceId = device.id;
 
-            ESP_LOGI(GeniusDevices::TAG, "Status of smoke detector with SN '%lu' changed (set 0x%04lX, cleared 0x%04lX) - active now 0x%04lX.",
+            DEFER_LOGI(GeniusDevices::TAG, "Status of smoke detector with SN '%lu' changed (set 0x%04lX, cleared 0x%04lX) - active now 0x%04lX.",
                      detectorSN, (unsigned long)delta.set, (unsigned long)(delta.cleared | delta.removed),
                      (unsigned long)device.status.activeMask());
         }
@@ -652,7 +653,7 @@ void GeniusDevicesService::applyModuleMissing(uint32_t reporterModuleSN, uint32_
 
     endTransaction();
 
-    ESP_LOGI(GeniusDevices::TAG, "Radio module %lu reports radio module %lu as missing%s.",
+    DEFER_LOGI(GeniusDevices::TAG, "Radio module %lu reports radio module %lu as missing%s.",
              (unsigned long)reporterModuleSN, (unsigned long)missingModuleSN,
              missingDeviceId ? "" : (changed ? " (not a registered detector or already known)" : " (nothing new)"));
 
@@ -700,7 +701,7 @@ void GeniusDevicesService::applyModulePresent(uint32_t confirmingModuleSN, uint3
     if (!presentDeviceId)
         return;
 
-    ESP_LOGI(GeniusDevices::TAG, "Radio module %lu, reported missing before, is confirmed present by radio module %lu.",
+    DEFER_LOGI(GeniusDevices::TAG, "Radio module %lu, reported missing before, is confirmed present by radio module %lu.",
              (unsigned long)presentModuleSN, (unsigned long)confirmingModuleSN);
 
     callUpdateHandlers(DEVICE_STATUS_CHANGE); // persist, update summary, notify front end
@@ -1175,14 +1176,14 @@ bool GeniusDevicesService::learnAlarmLine(uint32_t originModuleSN, uint32_t send
         return false;
 
     if (codeChanged)
-        ESP_LOGI(GeniusDevices::TAG, "Line setting of smoke detector '%s' learned from a packet of its radio module %lu: %c.%u.",
+        DEFER_LOGI(GeniusDevices::TAG, "Line setting of smoke detector '%s' learned from a packet of its radio module %lu: %c.%u.",
                  location.c_str(), (unsigned long)originModuleSN, genius_line_code_letter(originLineCode),
                  genius_line_code_number(originLineCode));
     if (lineChanged && previous == 0)
-        ESP_LOGI(GeniusDevices::TAG, "Alarm line of smoke detector '%s' learned from a packet of its radio module %lu: %lu.",
+        DEFER_LOGI(GeniusDevices::TAG, "Alarm line of smoke detector '%s' learned from a packet of its radio module %lu: %lu.",
                  location.c_str(), (unsigned long)originModuleSN, (unsigned long)lineId);
     else if (lineChanged)
-        ESP_LOGI(GeniusDevices::TAG, "Alarm line of smoke detector '%s' changed from %lu to %lu (packet of its radio module %lu).",
+        DEFER_LOGI(GeniusDevices::TAG, "Alarm line of smoke detector '%s' changed from %lu to %lu (packet of its radio module %lu).",
                  location.c_str(), (unsigned long)previous, (unsigned long)lineId, (unsigned long)originModuleSN);
 
     callUpdateHandlers(DEVICE_STATUS_CHANGE); // persist, rebuild the RAM table, notify front end

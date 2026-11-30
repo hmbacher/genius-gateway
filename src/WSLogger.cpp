@@ -25,6 +25,7 @@
 /// 
 /// See https://github.com/hmbacher/genius-gateway/blob/main/LICENSE for details.
 
+#include <DeferredLog.h>
 #include <WSLogger.h>
 #include <lwip/sockets.h>
 
@@ -170,7 +171,7 @@ void WSLogger::logPacket(cc1101_packet_t *packet)
         auto *wsClient = static_cast<PsychicWebSocketClient *>(client->_friend);
         if (wsClient->sendMessage(HTTPD_WS_TYPE_BINARY, packet, sizeof(cc1101_packet_t)) != ESP_OK)
         {
-            ESP_LOGW(WSLogger::TAG, "ws[%d] did not take a packet - disconnecting the client", socket);
+            DEFER_LOGW(WSLogger::TAG, "ws[%d] did not take a packet - disconnecting the client", socket);
             stillDropped.push_back(socket);
             client->close();
         }

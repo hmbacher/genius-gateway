@@ -27,6 +27,7 @@
  * See https://github.com/hmbacher/genius-gateway/blob/main/LICENSE for details.
  */
 
+#include <DeferredLog.h>
 #include <AlarmLinesService.h>
 #include <cc1101.h>
 #include <GeniusGateway.h>
@@ -490,19 +491,19 @@ esp_err_t AlarmLinesService::addAlarmLine(uint32_t id, String name, alarm_line_a
 {
     if (id == ALARMLINES_ID_NONE)
     {
-        ESP_LOGE(TAG, "Cannot add a line with ID %lu. This ID is reserved.", id);
+        DEFER_LOGE(TAG, "Cannot add a line with ID %lu. This ID is reserved.", id);
         return ESP_ERR_INVALID_ARG;
     }
 
     if (name.length() > ALARMLINES_NAME_MAX_LENGTH)
     {
-        ESP_LOGE(TAG, "Alarm line name is too long. Maximum length is %d.", ALARMLINES_NAME_MAX_LENGTH);
+        DEFER_LOGE(TAG, "Alarm line name is too long. Maximum length is %d.", ALARMLINES_NAME_MAX_LENGTH);
         return ESP_ERR_INVALID_ARG;
     }
 
     if (acquisition <= ALA_MIN || acquisition >= ALA_MAX)
     {
-        ESP_LOGE(TAG, "Invalid acquisition type provided: %d.", acquisition);
+        DEFER_LOGE(TAG, "Invalid acquisition type provided: %d.", acquisition);
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -533,7 +534,7 @@ esp_err_t AlarmLinesService::addAlarmLine(uint32_t id, String name, alarm_line_a
         _state.lines.push_back(newLine);
     endTransaction();
 
-    ESP_LOGI(TAG, "Added alarm line '%s' with id %lu", newLine.name.c_str(), newLine.id);
+    DEFER_LOGI(TAG, "Added alarm line '%s' with id %lu", newLine.name.c_str(), newLine.id);
 
     // A line from a packet is added by the packet reception task (see addAlarmLineFromPacket())
     callUpdateHandlers(acquisition == ALA_GENIUS_PACKET ? ALARMLINES_ORIGIN_ID_PACKET : ALARMLINES_ORIGIN_ID);
@@ -627,7 +628,7 @@ bool AlarmLinesService::learnLineCode(uint32_t lineId, uint8_t lineCode)
     if (!changed)
         return false;
 
-    ESP_LOGI(TAG, "Line setting of alarm line %lu taken from a radio packet: %c.%u.", (unsigned long)lineId,
+    DEFER_LOGI(TAG, "Line setting of alarm line %lu taken from a radio packet: %c.%u.", (unsigned long)lineId,
              genius_line_code_letter(lineCode), genius_line_code_number(lineCode));
     // Persist, refresh the list. Called by the packet reception task; the line setting is
     // not part of the Home Assistant entities, so nothing is to be published.
