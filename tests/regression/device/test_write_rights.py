@@ -64,6 +64,36 @@ def test_unknown_user_is_refused(dev_gg):
     assert r.status_code == 401
 
 
+def test_administrator_generates_a_token_for_a_user(dev_gg, guest_credentials):
+    """/rest/generateToken: a token for the non-admin user, without that user's password. It is what a
+    sign-in of that user returns - it works, and it is no administrator's token."""
+    r = dev_gg.request("GET", "/rest/generateToken", params={"username": guest_credentials[0]})
+    assert r.status_code == 200
+    token = Secret(r.json()["token"])  # a Secret: a failing assertion below must not print it
+    assert _payload(token) == {"username": guest_credentials[0], "admin": False}
+    as_guest = _with_token(dev_gg, token)
+    assert as_guest.request("GET", "/rest/verifyAuthorization").status_code == 200
+    assert as_guest.request("GET", "/rest/alarm-lines").status_code == 200, "a signed-in user's read"
+    assert as_guest.request("GET", "/rest/gateway-settings").status_code in REFUSED, "no administrator's read"
+    assert as_guest.request("GET", "/rest/generateToken",
+                            params={"username": guest_credentials[0]}).status_code in REFUSED
+
+
+def test_no_token_for_an_unknown_user(dev_gg):
+    r = dev_gg.request("GET", "/rest/generateToken", params={"username": "gg-test-nobody"})
+    assert r.status_code == 401
+    assert "token" not in r.text
+
+
+def test_token_request_without_a_user_is_refused(dev_gg):
+    """Up to v1.6.2 this request crashed the gateway (the missing parameter was dereferenced)."""
+    uptime = dev_gg.system_status()["uptime"]
+    r = dev_gg.request("GET", "/rest/generateToken")
+    assert r.status_code == 400
+    assert "token" not in r.text
+    assert dev_gg.system_status()["uptime"] >= uptime, "the gateway did not restart"
+
+
 def _with_token(gateway, token):
     other = gateway.anonymous()
     other.session.headers["Authorization"] = "Bearer " + token

@@ -26,8 +26,9 @@ ADMIN = [
     "/rest/listNetworks", "/rest/ntpSettings", "/rest/packet-visualizer", "/rest/wslogger/clients",
 ]
 
-# Administrators only, and never read by the suite: they hold passwords or memory contents (core dump) - or,
-# for the network scan, reading starts a WiFi scan
+# Administrators only, and never read by the suite as administrator: they hold passwords or memory contents
+# (core dump) - or, for the network scan, reading starts a WiFi scan. A token is generated in
+# test_write_rights.py, for the non-admin user only.
 ADMIN_SECRET = ["/rest/apSettings", "/rest/coreDump", "/rest/generateToken", "/rest/mqttSettings",
                 "/rest/scanNetworks", "/rest/securitySettings", "/rest/wifiSettings"]
 
