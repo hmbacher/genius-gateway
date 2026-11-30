@@ -25,7 +25,8 @@ ADMIN_WRITES = [
     ("POST", "/rest/gateway-devices/import/commit"), ("POST", "/rest/gateway-devices/import/abort"),
     ("POST", "/rest/alarm-lines"), ("POST", "/rest/alarm-lines/do"), ("POST", "/rest/end-alarms"),
     ("POST", "/rest/gateway-settings"), ("POST", "/rest/packet-visualizer"), ("POST", "/rest/cc1101-pins"),
-    ("POST", "/rest/cc1101/probe"), ("POST", "/rest/haSettings"), ("POST", "/rest/apSettings"),
+    ("POST", "/rest/cc1101/probe"), ("POST", "/rest/cc1101/radio"), ("POST", "/rest/haSettings"),
+    ("POST", "/rest/apSettings"),
     ("POST", "/rest/mqttSettings"), ("POST", "/rest/ntpSettings"), ("POST", "/rest/securitySettings"),
     ("POST", "/rest/wifiSettings"), ("POST", "/rest/time"), ("POST", "/rest/downloadUpdate"),
     # every signed-in user may read these, up to v1.6.1 also change them

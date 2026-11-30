@@ -157,7 +157,7 @@ def test_migrations_are_listed_and_retry_answers(dev_gg):
 
 
 def test_radio_is_up_and_configured(dev_gg):
-    assert dev_gg.get("/rest/cc1101/status") == {"state": "ok", "mode": "rx", "configured": True}
+    assert dev_gg.get("/rest/cc1101/status") == {"state": "ok", "mode": "rx", "configured": True, "offRemaining": 0}
     assert dev_gg.get("/rest/cc1101/state")["state_success"] is True
 
 
@@ -194,9 +194,9 @@ def test_wiring_test_of_the_own_pins_finds_the_chip_and_the_radio_runs_again(dev
     assert (r["success"], r["spi_ok"], r["chip_detected"], r["gdo0_ok"]) == (True, True, True, True)
     assert (r["partnum"], r["version"]) == (0, 20)
     end = time.time() + 15
-    while dev_gg.get("/rest/cc1101/status") != {"state": "ok", "mode": "rx", "configured": True} and time.time() < end:
+    while dev_gg.get("/rest/cc1101/status") != {"state": "ok", "mode": "rx", "configured": True, "offRemaining": 0} and time.time() < end:
         time.sleep(1)
-    assert dev_gg.get("/rest/cc1101/status") == {"state": "ok", "mode": "rx", "configured": True}, "set up again"
+    assert dev_gg.get("/rest/cc1101/status") == {"state": "ok", "mode": "rx", "configured": True, "offRemaining": 0}, "set up again"
     assert dev_gg.get("/rest/cc1101-pins") == pins, "nothing stored"
 
 
