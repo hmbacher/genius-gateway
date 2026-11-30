@@ -13,7 +13,7 @@ Home Assistant and the web interface.
 | `ha` | Entities and states in Home Assistant | Home Assistant on the same broker |
 | `rf` | Radio behaviour end to end, with packets sent by a simulator | Simulator, Prod-GG switched off |
 | `ui` | The web interface in a browser | Dev-GG |
-| `upgrade` | A real upgrade from an old release: configuration migration, MQTT topics, entity IDs in Home Assistant | Dev-GG on a serial port, Home Assistant, `--firmware-bin` |
+| `upgrade` | A real upgrade from an old release: configuration migration, MQTT topics, entity IDs in Home Assistant. A factory reset: configuration wiped, defaults written, then the saved flash written back | Dev-GG on a serial port, Home Assistant, `--firmware-bin` |
 
 `test_guard.py`, `test_snapshot.py` and `test_api_reference.py` need no hardware at all; they also run in
 CI. `test_api_reference.py` holds the HTTP reference against the endpoints in the source - every endpoint
