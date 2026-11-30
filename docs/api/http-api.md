@@ -928,7 +928,7 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 | `/rest/signIn` | POST | ✅ | Authenticate user |
 | `/rest/verifyAuthorization` | GET | 🔒 | Verify JWT token |
 | `/rest/securitySettings` | GET, POST | 🛡️ | Get/update security settings |
-| `/rest/generateToken` | GET | 🛡️ | Generate JWT secret |
+| `/rest/generateToken` | GET | 🛡️ | Generate an access token for a user |
 | `/rest/uploadFirmware` | POST | 🛡️ | Upload firmware binary |
 | `/rest/downloadUpdate` | POST | 🛡️ | Download firmware update |
 | `/rest/github-release` | GET | 🔒 | Get GitHub firmware releases |
@@ -1347,9 +1347,10 @@ or 401 Unauthorized if invalid
 #### `/rest/generateToken`
 - **Method:** GET
 - **Auth:** 🛡️ Admin
-- **Description:** Generate a new JWT secret token
+- **Description:** Generate an access token for a user, without that user's password. The token is what a sign-in of the user returns: it carries the user's rights and - like every access token - does not expire
+- **Query Parameter:** `username` - Name of the user the token is for
 
-**Response:**
+**Response:** 200 OK with the token; 400 without `username`; 401 if there is no such user
 ```json
 {
   "token": "newly_generated_token_string"
