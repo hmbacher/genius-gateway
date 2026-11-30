@@ -32,6 +32,8 @@
 #include <GatewaySettingsService.h>
 #include <HomeAssistant/HAService.h>
 #include <HomeAssistant/HAGroupedSwitchPublisher.h>
+#include <HomeAssistant/HAGroupedSensorPublisher.h>
+#include <functional>
 
 /**
  * @brief Publishes Genius Gateway app-specific switch entities to Home Assistant.
@@ -41,9 +43,13 @@
  * All discovery, state publishing, and command subscriptions are handled by
  * the publisher - this class is a thin wiring layer.
  *
+ * A diagnostic sensor "Radio" tells whether the gateway listens: "listening", "off" (switched
+ * off for a limited time) or "not ready" (not set up, or the set-up failed).
+ *
  * Topic layout (relative to gateway base topic):
  *   State:   ~/gateway/state           (shared JSON for all four switches)
  *   Commands:~/gateway/<objectId>/set  (per-switch command topic)
+ *   Radio:   ~/radio/state             ({"radio": "listening" | "off" | "not ready"})
  */
 class GatewayDeviceMqttService
 {
@@ -62,6 +68,19 @@ public:
      */
     void begin();
 
+    /// Where the "Radio" sensor reads its state: "listening", "off" or "not ready". Set before begin().
+    void setRadioStateSource(std::function<const char *()> source) { _radioStateSource = source; }
+
+    /// Publish the "Radio" sensor again - when the radio was switched off or on or its set-up changed.
+    void publishRadioState() { _radioSensor.publishState(); }
+
+    /// States of the "Radio" sensor
+    static constexpr const char *RADIO_LISTENING = "listening";
+    static constexpr const char *RADIO_OFF = "off";
+    static constexpr const char *RADIO_NOT_READY = "not ready";
+
 private:
     HAGroupedSwitchPublisher<GatewaySettings> _switchPublisher;
+    HAGroupedSensorPublisher _radioSensor;
+    std::function<const char *()> _radioStateSource;
 };

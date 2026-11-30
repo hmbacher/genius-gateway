@@ -74,7 +74,7 @@ def test_heart_follows_the_detectors(webui, admin, dev_gg, detectors):
 
 def test_radio_indicator_shows_the_radio_status(webui, admin, dev_gg):
     status = dev_gg.get("/rest/cc1101/status")
-    assert status == {"state": "ok", "mode": "rx", "configured": True}
+    assert status == {"state": "ok", "mode": "rx", "configured": True, "offRemaining": 0}
     assert tip(admin, RADIO) == "Radio listening (RX)"
     assert admin.locator(RADIO).get_attribute("href") == "/system/cc1101"
 

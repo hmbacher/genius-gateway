@@ -12,7 +12,7 @@ from bench.broker import Broker
 from bench.cleanup import leftovers_of_made_up_devices, remove_test_data
 from bench.env import REPO_ROOT, BenchEnv, find_env_file
 from bench.gateway import Gateway
-from bench.guard import BenchError, check_device_under_test, radio_tests_allowed
+from bench.guard import BenchError, ProdRadio, check_device_under_test, radio_tests_allowed
 from bench.homeassistant import HomeAssistant
 from bench.run import BACKUP_DIR, REPORTS_DIR, RUN_INFO
 from bench.seriallog import NoSerialLog, SerialLog
@@ -232,7 +232,7 @@ def test_detectors(dev_gg, ha_or_none):
     remove_test_data(dev_gg, ha_or_none, [d["location"] for d in added])
 
 
-# -- radio tests need Prod-GG off --------------------------------------------------------------------
+# -- radio tests need a Prod-GG that does not listen ------------------------------------------------
 
 
 @pytest.fixture(scope="session")
@@ -254,8 +254,23 @@ def simulator(bench_env, _radio_gate, pytestconfig):
 
 
 @pytest.fixture(scope="session")
-def _radio_gate(bench_env, broker):
-    allowed, reason = radio_tests_allowed(broker, bench_env.get("PROD_GG_MAC"))
+def _prod_radio(bench_env):
+    """Prod-GG's radio switch, if the bench file names Prod-GG's address and an administrator. It is only
+    used when a radio test runs while Prod-GG is on, and switched on again after the last test."""
+    if not (bench_env.get("PROD_GG_URL") and bench_env.get("PROD_GG_USER")):
+        yield None
+        return
+    radio = ProdRadio(lambda: Gateway(bench_env.url("PROD_GG_URL"), bench_env.first("PROD_GG_USER"),
+                                      bench_env.first("PROD_GG_PASSWORD")), bench_env.get("PROD_GG_MAC"))
+    yield radio
+    problem = radio.switch_on()
+    if problem:
+        RUN_INFO["PROD-GG RADIO"] = problem
+
+
+@pytest.fixture(scope="session")
+def _radio_gate(bench_env, broker, _prod_radio):
+    allowed, reason = radio_tests_allowed(broker, bench_env.get("PROD_GG_MAC"), _prod_radio)
     RUN_INFO["radio tests"] = "allowed - " + reason if allowed else "NOT RUN - " + reason
     return allowed, reason
 
@@ -265,6 +280,10 @@ def _enforce_radio_gate(request):
     if request.node.get_closest_marker("rf") is None:
         return
     allowed, reason = request.getfixturevalue("_radio_gate")
+    if allowed:
+        radio = request.getfixturevalue("_prod_radio")
+        if radio is not None:
+            allowed, reason = radio.still_off()
     if allowed:
         return
     if request.config.getoption("--release"):

@@ -59,6 +59,7 @@ Authorization: Bearer <token>
 | `/rest/cc1101/state` | GET | 🔒 | Get radio transceiver status |
 | `/rest/cc1101/rx` | POST | 🛡️ | Force radio into RX state |
 | `/rest/cc1101/status` | GET | 🔒 | Set-up state of the radio |
+| `/rest/cc1101/radio` | POST | 🛡️ | Switch the radio off for a limited time, or on again |
 | `/rest/cc1101/probe` | POST | 🛡️ | Test the wiring of a pin set |
 | `/rest/cc1101-pins` | GET, POST | 🛡️ | Pin configuration of the radio |
 | `/rest/cc1101/pin-profile` | GET | 🔒 | Pin presets of the board |
@@ -352,7 +353,7 @@ Authorization: Bearer <token>
 - `fire-alarm-start`, `fire-alarm-stop` - Start / stop a fire alarm
 - `commissioning-start` - Start the radio commissioning of the line
 
-**Responses:** 200 when the transmission started, 500 when the line is not registered or the action is unknown, 503 while another action is still being sent
+**Responses:** 200 when the transmission started, 409 while the [radio is switched off](#restcc1101radio), 500 when the line is not registered or the action is unknown, 503 while another action is still being sent
 
 **Response:**
 ```json
@@ -537,7 +538,7 @@ The [Signal Probe](../features/device-management.md#signal-probe-discovery) surv
 
 **Request:** No body
 
-**Response:** 202 Accepted with the id of the survey and its full duration in milliseconds; 409 if the radio is not ready, a survey is already running or the radio is busy transmitting
+**Response:** 202 Accepted with the id of the survey and its full duration in milliseconds; 409 if the radio is not ready or [switched off](#restcc1101radio), a survey is already running or the radio is busy transmitting
 ```json
 {
   "success": true,
@@ -627,7 +628,7 @@ Registered modules are not listed here: their signal strength is stored in the d
 - **Auth:** 🛡️ Admin
 - **Description:** Force CC1101 into RX (receive) state
 
-**Response:** 200 OK without body, 500 if the command failed (e.g. the radio is not set up)
+**Response:** 200 OK without body, 409 while the [radio is switched off](#restcc1101radio), 500 if the command failed (e.g. the radio is not set up)
 
 ---
 
@@ -640,13 +641,34 @@ Registered modules are not listed here: their signal strength is stored in the d
 {
   "state": "ok",
   "mode": "rx",
-  "configured": true
+  "configured": true,
+  "offRemaining": 0
 }
 ```
 
 - `state` - `unconfigured` (no valid pin set), `initializing`, `ok` or `error` (the radio could not be set up with the configured pins)
-- `mode` - `tx` while the gateway transmits, otherwise `rx`
+- `mode` - `off` while the radio is [switched off](#restcc1101radio), `tx` while the gateway transmits, otherwise `rx`
 - `configured` - Whether a valid pin set is configured
+- `offRemaining` - Seconds until a radio that is switched off comes back by itself; 0 while it is not switched off
+
+---
+
+#### `/rest/cc1101/radio`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Switch the radio off for a limited time, or on again. Off, the gateway neither receives nor transmits: no alarms and no status of the smoke detectors come in, and alarm line actions and the Signal Probe are refused. It is meant for tests in which this gateway must not react to radio traffic - see [Radio Off](../setup/system.md#radio-off). The radio comes back by itself when the time is up and with every restart; the setting is not stored
+- **Request:**
+```json
+{
+  "on": false,
+  "seconds": 1800
+}
+```
+
+- `on` - `false` switches the radio off, `true` on again (nothing happens if it is on)
+- `seconds` - Time the radio stays off, 10 to 14400 (4 hours); 1800 if left out. Sent again while the radio is off, the time starts anew. Ignored with `on` `true`
+
+**Response:** 200 OK with the status as in [`/rest/cc1101/status`](#restcc1101status); 400 if `on` is missing or `seconds` is not a whole number in the range; 409 with a `reason` if the radio cannot be switched off: it is not set up, it is transmitting, or a smoke detector is alarming (the end of the alarm would not be heard)
 
 ---
 

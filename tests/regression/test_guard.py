@@ -2,7 +2,7 @@
 import pytest
 
 from bench.env import BenchEnv, normalize_mac
-from bench.guard import BenchError, check_device_under_test, radio_tests_allowed
+from bench.guard import BenchError, ProdRadio, check_device_under_test, radio_tests_allowed
 
 DEV = "AA:BB:CC:00:00:01"
 PROD = "AA:BB:CC:00:00:02"
@@ -48,6 +48,159 @@ def test_radio_tests_need_prod_gg_proven_off(status, allowed):
 
 def test_radio_tests_need_prod_gg_named():
     assert radio_tests_allowed(FakeBroker("offline"), "")[0] is False
+
+
+# -- Prod-GG on, its radio switched off by the run --------------------------------------------------------
+
+
+class FakeAnswer:
+    def __init__(self, status_code, body=None):
+        self.status_code, self._body = status_code, body
+
+    def json(self):
+        if self._body is None:
+            raise ValueError("no JSON")
+        return self._body
+
+
+class FakeProdGG:
+    """A gateway that can switch its radio off, as far as the gate uses it."""
+
+    def __init__(self, mac=PROD, off=False, remaining=0, refuse=None, has_feature=True):
+        self._mac, self.off, self.remaining = mac, off, remaining
+        self.refuse, self.has_feature = refuse, has_feature
+        self.requests = []
+
+    def mac(self):
+        return self._mac
+
+    def _status(self):
+        return {"state": "ok", "mode": "off" if self.off else "rx", "configured": True,
+                "offRemaining": self.remaining if self.off else 0}
+
+    def request(self, method, path, json=None, **kw):
+        self.requests.append((method, path, json))
+        if path == "/rest/cc1101/status":
+            return FakeAnswer(200, self._status())
+        assert (method, path) == ("POST", "/rest/cc1101/radio"), "nothing else is asked of Prod-GG"
+        if not self.has_feature:
+            return FakeAnswer(404)
+        if json["on"] is False and self.refuse:
+            return FakeAnswer(409, {"success": False, "reason": self.refuse})
+        self.off, self.remaining = (not json["on"]), json.get("seconds", 0)
+        return FakeAnswer(200, self._status())
+
+    def get(self, path, **kw):
+        return self.request("GET", path).json()
+
+    def post(self, path, body=None, **kw):
+        return self.request("POST", path, json=body).json()
+
+
+def prod_radio(gateway):
+    return ProdRadio(lambda: gateway, PROD)
+
+
+def test_online_prod_gg_without_access_blocks_radio_tests():
+    allowed, reason = radio_tests_allowed(FakeBroker("online"), PROD, None)
+    assert allowed is False and "PROD_GG_URL" in reason
+
+
+def test_online_prod_gg_gets_its_radio_switched_off():
+    gg = FakeProdGG()
+    radio = prod_radio(gg)
+    allowed, reason = radio_tests_allowed(FakeBroker("online"), PROD, radio)
+    assert allowed is True and "switched off" in reason
+    assert gg.off and gg.remaining == ProdRadio.OFF_SECONDS
+    assert radio.still_off() == (True, "")
+
+
+def test_offline_prod_gg_is_not_contacted():
+    gg = FakeProdGG()
+    radio = prod_radio(gg)
+    assert radio_tests_allowed(FakeBroker("offline"), PROD, radio)[0] is True
+    assert gg.requests == [] and radio.switched_off is False
+    assert radio.switch_on() is None and gg.requests == []
+
+
+def test_wrong_gateway_behind_the_prod_address_is_not_switched():
+    gg = FakeProdGG(mac=DEV)
+    allowed, reason = radio_tests_allowed(FakeBroker("online"), PROD, prod_radio(gg))
+    assert allowed is False and "not Prod-GG" in reason
+    assert gg.requests == [], "nothing was sent to it"
+
+
+def test_prod_gg_firmware_without_the_switch_blocks_radio_tests():
+    allowed, reason = radio_tests_allowed(FakeBroker("online"), PROD, prod_radio(FakeProdGG(has_feature=False)))
+    assert allowed is False and "firmware" in reason
+
+
+def test_refusal_of_prod_gg_blocks_radio_tests():
+    gg = FakeProdGG(refuse="A smoke detector is alarming.")
+    allowed, reason = radio_tests_allowed(FakeBroker("online"), PROD, prod_radio(gg))
+    assert allowed is False and "A smoke detector is alarming." in reason
+    assert gg.off is False
+
+
+def test_unreachable_prod_gg_blocks_radio_tests_without_naming_the_login():
+    def connect():
+        raise ConnectionError("http://admin:hunter2@192.0.2.9 refused")
+
+    allowed, reason = radio_tests_allowed(FakeBroker("online"), PROD, ProdRadio(connect, PROD))
+    assert allowed is False
+    assert "hunter2" not in reason and "192.0.2.9" not in reason and "ConnectionError" in reason
+
+
+def test_radio_switched_on_by_hand_stops_the_radio_tests():
+    gg = FakeProdGG()
+    radio = prod_radio(gg)
+    radio_tests_allowed(FakeBroker("online"), PROD, radio)
+    gg.off = False
+    ok, reason = radio.still_off()
+    assert ok is False and "on again" in reason
+    assert gg.off is False, "the run does not switch it off a second time"
+
+
+def test_time_is_renewed_when_it_runs_low():
+    gg = FakeProdGG()
+    radio = prod_radio(gg)
+    radio_tests_allowed(FakeBroker("online"), PROD, radio)
+    gg.remaining = ProdRadio.RENEW_BELOW - 1
+    assert radio.still_off() == (True, "")
+    assert gg.remaining == ProdRadio.OFF_SECONDS
+    sent = len(gg.requests)
+    assert radio.still_off() == (True, "")
+    assert len(gg.requests) == sent + 1, "with enough time left only the status is read"
+
+
+def test_radio_is_switched_on_after_the_run():
+    gg = FakeProdGG()
+    radio = prod_radio(gg)
+    radio_tests_allowed(FakeBroker("online"), PROD, radio)
+    assert radio.switch_on() is None
+    assert gg.off is False
+
+
+def test_radio_found_off_is_left_off():
+    """Somebody switched it off before the run: the run takes its time, and does not switch it on."""
+    gg = FakeProdGG(off=True, remaining=7000)
+    radio = prod_radio(gg)
+    assert radio_tests_allowed(FakeBroker("online"), PROD, radio)[0] is True
+    assert radio.switch_on() is None
+    assert gg.off is True
+
+
+def test_failed_switch_on_is_reported():
+    gg = FakeProdGG()
+    radio = prod_radio(gg)
+    radio_tests_allowed(FakeBroker("online"), PROD, radio)
+
+    def broken(path, body=None, **kw):
+        raise TimeoutError()
+
+    gg.post = broken
+    problem = radio.switch_on(attempts=1)
+    assert problem and "comes back by itself" in problem
 
 
 def test_bench_env_never_prints_secrets(tmp_path):

@@ -31,7 +31,13 @@
 
 GatewayDeviceMqttService::GatewayDeviceMqttService(HAService *haService,
                                                    GatewaySettingsService *gatewaySettingsService)
-    : _switchPublisher(gatewaySettingsService, haService, "gateway")
+    : _switchPublisher(gatewaySettingsService, haService, "gateway"),
+      _radioSensor(haService, "radio",
+                   [this](JsonObject &state)
+                   {
+                       // Without a source nothing is known - and nothing unknown is called listening
+                       state["radio"] = _radioStateSource ? _radioStateSource() : RADIO_NOT_READY;
+                   })
 {
 }
 
@@ -60,4 +66,17 @@ void GatewayDeviceMqttService::begin()
             "mdi:toggle-switch-off-outline", HACategory::Config);
 
     _switchPublisher.begin();
+
+    // An enum: Home Assistant then offers the states in automations ("Radio" changed to "off")
+    _radioSensor.addSensor("sensor", "radio", "Radio", "mdi:radio-tower", HACategory::Diagnostic,
+                           [](JsonObject &c)
+                           {
+                               c["value_template"] = "{{value_json.radio}}";
+                               c["device_class"] = "enum";
+                               JsonArray options = c["options"].to<JsonArray>();
+                               options.add(RADIO_LISTENING);
+                               options.add(RADIO_OFF);
+                               options.add(RADIO_NOT_READY);
+                           });
+    _radioSensor.begin();
 }

@@ -380,7 +380,16 @@ void AlarmLinesService::_txLoop()
 
                 // Write Remaining-TX-Time = remaining window time (2048 Hz), then transmit.
                 *(uint16_t *)&_txBuffer[1] = remTxFromRemainingUs((uint32_t)remainingUs);
-                if (cc1101_send_data(_txBuffer, _txDataLength) != ESP_OK) // blocks until end-of-packet (airtime)
+                esp_err_t sent = cc1101_send_data(_txBuffer, _txDataLength); // blocks until end-of-packet (airtime)
+                if (sent == ESP_ERR_INVALID_STATE)
+                {
+                    // Radio switched off or taken down while the burst ran: nothing more can go out
+                    ESP_LOGW(pcTaskGetName(0), "Radio not available @ iteration %d. Transmission cancelled.", i + 1);
+                    if (_txTimingMode == TxTimingMode::ConstantPeriod)
+                        esp_timer_stop(_timerHandle);
+                    break;
+                }
+                if (sent != ESP_OK)
                     ESP_LOGE(pcTaskGetName(0), "Failed to send packet @ iteration %d.", i + 1);
 
                 _lastTXLoop = millis();
@@ -454,6 +463,8 @@ esp_err_t AlarmLinesService::_performAction(PsychicRequest *request, JsonVariant
     {
         if (ret == ESP_ERR_INVALID_STATE)
             return request->reply(503, "application/json", "{\"success\": false, \"reason\": \"Previous action is still performed.\"}");
+        if (ret == ESP_ERR_NOT_ALLOWED)
+            return request->reply(409, "application/json", "{\"success\": false, \"reason\": \"Radio is switched off.\"}");
         return request->reply(500, "application/json", "{\"success\": false, \"reason\": \"Failed to trigger action.\"}");
     }
 
@@ -687,6 +698,12 @@ void AlarmLinesService::_emitActionFinishedEvent(bool timedOut)
 
 esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const String &action)
 {
+    if (_cc1101Ctrl != nullptr && _cc1101Ctrl->isRadioOff())
+    {
+        ESP_LOGW(TAG, "Radio is switched off: action '%s' not sent.", action.c_str());
+        return ESP_ERR_NOT_ALLOWED;
+    }
+
     if (_isTransmitting)
     {
         ESP_LOGW(TAG, "Previous action is still performed. Wait until it finishes to start another action.");
@@ -837,6 +854,12 @@ esp_err_t AlarmLinesService::transmitConfigCheckProbe()
 {
     // Best-effort guard against overlapping a running TX (the semaphore is the real serializer;
     // this mirrors the codebase's existing _isTransmitting checks).
+    if (_cc1101Ctrl != nullptr && _cc1101Ctrl->isRadioOff())
+    {
+        ESP_LOGW(TAG, "Radio is switched off: ConfigCheckProbe sweep rejected.");
+        return ESP_ERR_NOT_ALLOWED;
+    }
+
     if (_isTransmitting)
     {
         ESP_LOGW(TAG, "TX already in progress; ConfigCheckProbe sweep rejected.");

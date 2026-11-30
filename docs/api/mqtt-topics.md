@@ -343,6 +343,66 @@ The gateway publishes two diagnostic sensors that share a common state topic for
 - Can trigger automations based on memory or temperature thresholds
 - Useful for monitoring gateway health and detecting potential issues
 
+##### Radio Sensor
+
+**:material-message-outline: Config Topic**
+```
+{discovery_prefix}sensor/{gateway_device_id}/radio/config
+```
+
+**Example:** `homeassistant/sensor/genius-gateway-1a2b3c4d5e6f/radio/config`
+
+**:material-information-outline: Description:** Whether the gateway listens to the smoke detectors. `off` means the radio was [switched off for a limited time](../setup/system.md#radio-off) - no alarm is reported meanwhile -, `not ready` that it is not set up or its set-up failed. The sensor is an enum, so an automation can warn when it leaves `listening`.
+
+**:material-speedometer: QoS:** 0
+
+**:material-content-save-outline: Retain:** true
+
+**:material-code-json: Config Payload**
+```json
+{
+  "~": "homeassistant/genius-gateway-1a2b3c4d5e6f",
+  "name": "Radio",
+  "unique_id": "genius-gateway-1a2b3c4d5e6f_main_radio",
+  "state_topic": "~/radio/state",
+  "value_template": "{{value_json.radio}}",
+  "device_class": "enum",
+  "options": ["listening", "off", "not ready"],
+  "icon": "mdi:radio-tower",
+  "entity_category": "diagnostic",
+  "device": {
+    "identifiers": ["genius-gateway-1a2b3c4d5e6f"]
+  }
+}
+```
+
+##### Radio State Topic
+
+**:material-message-outline: Topic**
+```
+{discovery_prefix}{gateway_device_id}/radio/state
+```
+
+**Example:** `homeassistant/genius-gateway-1a2b3c4d5e6f/radio/state`
+
+**:material-speedometer: QoS:** 0
+
+**:material-content-save-outline: Retain:** false
+
+**:material-code-json: Payload**
+```json
+{
+  "radio": "listening"
+}
+```
+
+**:material-publish: Publishing Behavior**
+
+- Published immediately after the config message (initial state)
+- Published when the radio is switched off or on and when its set-up state changes
+- Re-published when MQTT connection is established
+- Published only if [Home Assistant Integration is enabled](../setup/connections.md#home-assistant-integration)
+
 ---
 
 #### Restart Button

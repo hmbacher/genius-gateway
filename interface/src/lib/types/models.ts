@@ -651,12 +651,14 @@ export type CC1101State = {
 
 export type CC1101RadioState = 'unconfigured' | 'initializing' | 'ok' | 'error';
 
-export type CC1101RadioMode = 'idle' | 'rx' | 'tx';
+export type CC1101RadioMode = 'idle' | 'rx' | 'tx' | 'off';
 
 export type CC1101Status = {
 	state: CC1101RadioState;
 	mode?: CC1101RadioMode;
 	configured: boolean;
+	/** Seconds until a radio that is switched off (mode 'off') comes back by itself; 0 otherwise */
+	offRemaining?: number;
 };
 
 export type CC1101Pins = {

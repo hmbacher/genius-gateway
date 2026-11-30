@@ -411,7 +411,7 @@ Progress and result of a [Signal Probe](http-api.md#signal-probe) survey
 ### `cc1101_status`
 Set-up state of the radio
 
-**Trigger:** Sent to a new subscriber right away, then on every change of the state (set-up, error, new pin configuration) and when the gateway starts or ends a transmission
+**Trigger:** Sent to a new subscriber right away, then on every change of the state (set-up, error, new pin configuration), when the gateway starts or ends a transmission, when the radio is [switched off or on](http-api.md#restcc1101radio) and once a minute while it is off
 
 **Data Format:**
 ```json
@@ -420,7 +420,8 @@ Set-up state of the radio
   "data": {
     "state": "ok",
     "mode": "rx",
-    "configured": true
+    "configured": true,
+    "offRemaining": 0
   }
 }
 ```

@@ -148,6 +148,8 @@ static inline bool wait_gdo0_low(void)
 #define DELAY_US(us) esp_rom_delay_us(us)
 
 static cc1101_mode_t _mode = CCM_IDLE;
+// Radio switched off on purpose (see cc1101_set_muted()). Kept over a re-init of the driver.
+static volatile bool _muted = false;
 
 static spi_device_handle_t _handle;          // SPI device handle; NULL when no device is added
 static bool _bus_initialized = false;        // true while the SPI bus is owned (for teardown)
@@ -784,6 +786,14 @@ static inline esp_err_t get_system_time_us(uint64_t *time_us)
 esp_err_t cc1101_set_rx_state(void)
 {
     cc1101_lock();
+    /* Switched off: the chip stays in IDLE. All the places that go back to RX after their work
+     * (reception, transmission, FIFO check, the GDO0 monitor) end up here - answered with OK, so
+     * none of them takes it for a fault. */
+    if (_muted)
+    {
+        cc1101_unlock();
+        return ESP_OK;
+    }
     esp_err_t ret = cc1101_cmd_strobe(CC1101_SRX);
 
     if (ret == ESP_OK)
@@ -796,6 +806,11 @@ esp_err_t cc1101_set_rx_state(void)
 esp_err_t cc1101_set_tx_state(void)
 {
     cc1101_lock();
+    if (_muted)
+    {
+        cc1101_unlock();
+        return ESP_ERR_INVALID_STATE;
+    }
     esp_err_t ret = cc1101_cmd_strobe(CC1101_STX);
 
     if (ret == ESP_OK)
@@ -961,7 +976,7 @@ esp_err_t cc1101_send_data(unsigned char *tx_data, size_t length)
     cc1101_lock();
     esp_err_t ret;
 
-    if (_handle == NULL)
+    if (_handle == NULL || _muted)
     {
         ret = ESP_ERR_INVALID_STATE;
     }
@@ -981,7 +996,11 @@ esp_err_t cc1101_check_rx_fifo(bool reset_on_any_data)
     cc1101_lock();
     esp_err_t ret = ESP_OK;
     uint8_t rxBytes = 0x00;
-    if (READ_STATUS_REG(CC1101_RXBYTES, &rxBytes) != ESP_OK)
+    if (_muted)
+    {
+        // Switched off: nothing is received, nothing to check
+    }
+    else if (READ_STATUS_REG(CC1101_RXBYTES, &rxBytes) != ESP_OK)
     {
         ESP_LOGD(TAG, "Could not obtain available data.");
         ret = ESP_FAIL;
@@ -999,6 +1018,36 @@ esp_err_t cc1101_check_rx_fifo(bool reset_on_any_data)
 cc1101_mode_t cc1101_get_mode(void)
 {
     return _mode;
+}
+
+esp_err_t cc1101_set_muted(bool muted)
+{
+    cc1101_lock();
+    esp_err_t ret = ESP_OK;
+    _muted = muted;
+    if (_handle != NULL)
+    {
+        if (muted)
+        {
+            // IDLE and an empty RX FIFO; with _mode IDLE the GDO0 interrupt reports no packet
+            ret = cc1101_cmd_strobe(CC1101_SIDLE);
+            ret |= cc1101_cmd_strobe(CC1101_SFRX);
+            _mode = CCM_IDLE;
+        }
+        else
+        {
+            ret = cc1101_cmd_strobe(CC1101_SRX);
+            if (ret == ESP_OK)
+                _mode = CCM_RX;
+        }
+    }
+    cc1101_unlock();
+    return ret;
+}
+
+bool cc1101_is_muted(void)
+{
+    return _muted;
 }
 
 esp_err_t cc1101_get_state(uint8_t *state)
