@@ -2,21 +2,23 @@
 reload, marked as registered from a radio packet, and shows the alarm (setting "Process alerts from unknown
 smoke detectors" on; up to v1.6.1 this alarm crashed the gateway).
 
-A made-up smoke detector that is not registered, on the made-up alarm line, sent by the simulator. It is
-deleted afterwards, with the Home Assistant area its placeholder location created.
+A made-up smoke detector that is not registered, on the made-up alarm line, sent by the simulator - and a
+registered made-up one to compare with. Both are deleted afterwards, with the Home Assistant areas their
+locations created.
 """
 import time
 
 import pytest
 
 from bench import simulator as sim
+from bench import testdata
 from bench.cleanup import remove_test_data
 from bench.webui import CARDS
 
 pytestmark = [pytest.mark.ui, pytest.mark.rf]
 
-FOREIGN = 900266
-PLACEHOLDER = "Unknown location"
+FOREIGN, OWN = 900266, 900268
+PLACEHOLDER, OWN_LOCATION = "Unknown location", "Regression Foreign Own"
 SETTINGS = "/rest/gateway-settings"
 
 
@@ -29,6 +31,8 @@ def overview(webui, admin, dev_gg, simulator, ha_or_none):
     found = dev_gg.get(SETTINGS)
     dev_gg.post(SETTINGS, dict(found, alert_on_unknown_detectors=True))
     assert by_serial(dev_gg, sim.detector_of(FOREIGN)) is None
+    dev_gg.put_device(testdata.detector(OWN, OWN_LOCATION))  # a card to compare with, also on an empty Dev-GG
+    time.sleep(2)
     webui.goto(admin, "/", CARDS)
     yield admin
     simulator.send(sim.status_change(FOREIGN, cleared_mask=sim.ALARM), "Regression foreign: alarm stop", settle=2)
@@ -37,7 +41,7 @@ def overview(webui, admin, dev_gg, simulator, ha_or_none):
     registered = by_serial(dev_gg, sim.detector_of(FOREIGN))
     if registered:
         dev_gg.delete_device(registered["id"])
-    remove_test_data(dev_gg, ha_or_none, [PLACEHOLDER])
+    remove_test_data(dev_gg, ha_or_none, [PLACEHOLDER, OWN_LOCATION])
 
 
 def card(page):
@@ -60,12 +64,10 @@ def test_foreign_detector_is_marked(overview):
     assert card(overview).locator("div.absolute.top-4.right-4 svg").count() == 1
 
 
-def test_registered_detectors_are_not_marked(overview, dev_gg):
-    own = [d for d in dev_gg.devices() if d["registration"] != 1][:1]
-    if not own:
-        pytest.skip("no smoke detector registered otherwise")
-    other = overview.locator(CARDS, has_text=str(own[0]["smokeDetector"]["sn"]))
-    assert other.locator("div.absolute.top-4.right-4 svg").count() == 0
+def test_registered_detectors_are_not_marked(overview):
+    own = overview.locator(CARDS, has_text=OWN_LOCATION)
+    assert own.count() == 1
+    assert own.locator("div.absolute.top-4.right-4 svg").count() == 0
 
 
 def test_end_of_the_alarm_is_shown(overview, simulator):

@@ -11,6 +11,7 @@ import pytest
 
 from bench import simulator as sim
 from bench import testdata
+from bench.events import EventStream
 from conftest import device_events, ha_entity, status_of, wait_for
 
 MISSING, REPORTER = 900201, 900202
@@ -92,6 +93,20 @@ def test_series_gives_last_seen_and_signal(dev_gg, simulator, pair):
     assert MISSING not in runtime(dev_gg)
     assert len(device_events(dev_gg, REPORTER)) == events_before, "a series changes no activity log"
     assert not status_of(dev_gg, REPORTER), "a series changes no status"
+
+
+def test_series_is_announced_as_runtime_event(dev_gg, simulator, pair):
+    """device-runtime carries the detectors whose values changed, as GET /runtime has them."""
+    with EventStream(dev_gg, "device-runtime") as stream:
+        time.sleep(1)
+        t = time.time()
+        simulator.send(sim.supervision_series(RM_REPORTER), "Supervision series again (made-up 70900202)")
+        event = stream.wait("device-runtime", lambda d: any(x["id"] == REPORTER for x in d["devices"]), since=t,
+                            timeout=20)
+    assert event is not None, "device-runtime after the series"
+    sent = {x["id"]: x for x in event.data["devices"]}
+    assert MISSING not in sent, "only what changed"
+    assert sent[REPORTER] == runtime(dev_gg)[REPORTER], "the values of the REST snapshot"
 
 
 @pytest.mark.ha

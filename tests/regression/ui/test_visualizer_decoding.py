@@ -131,5 +131,22 @@ def test_module_missing_and_present_name_the_module(visualizer, simulator):
     assert text is not None and LOCATIONS[A] in text and LOCATIONS[B] in text
 
 
+@pytest.mark.xfail(strict=False, reason="2026-11-30: shown once, but counted 1x although the logger delivers "
+                                       "several copies (test_logger_counters) - under investigation, see TODO")
+def test_copies_of_a_frame_are_shown_once(visualizer, simulator):
+    """A module sends a frame many times; the copies differ only in their remaining transmission time (bytes
+    1-2). The visualizer shows the frame once and counts its copies."""
+    before = set(_packets(visualizer))
+    simulator.send(sim.status_change(A, set_mask=sim.DEVICE_FAULT, line=LINE), "Regression visualizer: copies",
+                   repeat=6, settle=4)
+    new = [number for number, text in _packets(visualizer).items() if number not in before and LOCATIONS[A] in text]
+    assert len(new) == 1, "one packet for all copies"
+    chips = visualizer.locator(PACKET).filter(has_text=new[0] + " ").first.locator(".meta-data").all_text_contents()
+    counter = next(int(c.strip()[:-1]) for c in chips if c.strip().endswith("×"))
+    assert 2 <= counter <= 6, counter
+    simulator.send(sim.status_change(A, cleared_mask=sim.DEVICE_FAULT, line=LINE), "Regression visualizer: fault ok",
+                   settle=1)
+
+
 def test_no_page_errors(webui):
     assert webui.errors == []

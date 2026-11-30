@@ -65,10 +65,25 @@ from bench import simulator as sim  # noqa: E402
 
 
 def test_frames_of_made_up_modules_on_a_made_up_line_may_be_sent():
+    line, new_line = sim.testdata.TEST_LINE, sim.testdata.TEST_LINE + 1
     for frame in (sim.status_change(900201, set_mask=sim.ALARM), sim.supervision_series(sim.module_of(900202)),
                   sim.module_missing(sim.module_of(900202), sim.module_of(900201)),
-                  sim.module_present(sim.module_of(900203), sim.module_of(900201))):
+                  sim.module_present(sim.module_of(900203), sim.module_of(900201)),
+                  sim.probe_response(900201), sim.line_test(900201, line), sim.line_test(900201, line, sim.LINE_TEST_STOP),
+                  sim.commissioning(900201, line, new_line)):
         sim.check_frame(frame)
+
+
+def test_signal_probe_itself_is_refused():
+    """Real modules in range would answer it. The gateway sends it (Signal Probe), never the bench."""
+    request = _changed(sim.probe_response(900201), sim.TYPE, bytes([0x06]))
+    with pytest.raises(ValueError, match="family/type"):
+        sim.check_frame(request)
+
+
+def test_commissioning_for_a_real_line_is_refused():
+    with pytest.raises(ValueError, match="commissioning for alarm line"):
+        sim.check_frame(sim.commissioning(900201, sim.testdata.TEST_LINE, 195936478))
 
 
 def _changed(frame, position, value):
