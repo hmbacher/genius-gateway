@@ -38,7 +38,7 @@ Resets all settings to factory defaults, including:
 
 ## :tabler-cpu: Radio (CC1101)
 
-The CC1101 page provides runtime SPI pin configuration for the CC1101 radio transceiver. This page is only accessible to administrators.
+The CC1101 page provides runtime SPI pin configuration for the CC1101 radio transceiver and lets you switch the radio off for a limited time. This page is only accessible to administrators.
 
 ![Radio (CC1101)](../assets/images/software/gg-system-cc1101.png)
 
@@ -51,6 +51,7 @@ The radio status is reflected by a persistent icon in the navigation bar that li
 | :tabler-loader-2: | Loading - radio status not yet received |
 | :tabler-ear: | Radio listening (RX) - normal operating state |
 | :tabler-building-broadcast-tower:{ style="color: #2196f3" } | Radio transmitting (TX) |
+| :tabler-ear-off:{ style="color: #f44336" } | Radio switched off for a limited time - see [Radio Off](#radio-off) |
 | :tabler-loader-2:{ style="color: #2196f3" } | Radio initializing |
 | :tabler-alert-hexagon-filled:{ style="color: #f44336" } | Radio error - check pin configuration |
 | :tabler-settings-off:{ style="color: #f44336" } | Radio not configured |
@@ -80,6 +81,32 @@ To change pins:
 
 !!! info "Existing installations unaffected (Genius Gateway hardware only)"
     If no pin configuration has been saved, the firmware uses the compile-time defaults from `platformio.ini`. Upgrading from an older firmware leaves pin assignments unchanged until you explicitly apply new ones via this page.
+
+### Radio Off
+
+The radio can be switched off for a limited time. The gateway then neither receives nor transmits:
+
+- no alarms and no status of the smoke detectors come in - an alarm during that time is **not** reported
+- alarm line actions and the Signal Probe are refused
+
+This is meant for tests in which a gateway must not react to radio traffic, for example a productive gateway next to a test set-up that sends made-up packets.
+
+To switch the radio off, choose the time (15 minutes to 4 hours) and click **Switch Radio Off**. While it is off:
+
+- every page shows a red banner below the top bar with the remaining time; administrators can switch the radio on again there or on this page
+- the top-bar radio indicator shows :tabler-ear-off:{ style="color: #f44336" }
+- the *Radio* sensor of the gateway in [Home Assistant](../features/smart-home-integration.md#gateway-device) reads `off`
+
+![Radio (CC1101) while the radio is switched off](../assets/images/software/gg-system-cc1101-radio-off.png)
+
+The banner on another page, here the overview:
+
+![Banner while the radio is switched off](../assets/images/software/gg-radio-off-banner.png)
+
+The radio comes back by itself when the time is up, and with every restart of the gateway - the setting is not stored, so a gateway cannot stay deaf by mistake. It cannot be switched off while a smoke detector is alarming: the end of the alarm would not be heard.
+
+!!! warning "No alarms while the radio is off"
+    What the smoke detectors send while the radio is off is lost for the gateway. The states it shows afterwards are those from before; changes during that time (a status flag, an alarm that started and ended) are not caught up.
 
 ## :tabler-report-analytics: System Metrics
 
