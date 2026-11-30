@@ -299,6 +299,8 @@ def test_delete_asks_first(webui, admin, dev_gg, made_up):
     while by_serial(dev_gg, ADDED_SD) is not None and time.time() < end:
         time.sleep(0.5)
     assert by_serial(dev_gg, ADDED_SD) is None
+    # the page takes the row out when the gateway has answered its request - a moment after the list changed
+    row(admin, ADDED_LOCATION).first.wait_for(state="detached", timeout=5000)
     assert row(admin, ADDED_LOCATION).count() == 0, "gone from the list without a reload"
 
 
