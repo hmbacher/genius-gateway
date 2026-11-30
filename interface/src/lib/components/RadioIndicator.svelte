@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { cc1101Status } from '$lib/stores/cc1101.svelte';
 	import IconEar from '~icons/tabler/ear';
+	import IconEarOff from '~icons/tabler/ear-off';
 	import IconBroadcast from '~icons/tabler/building-broadcast-tower';
 	import IconSettingsOff from '~icons/tabler/settings-off';
 	import IconAlert from '~icons/tabler/alert-hexagon-filled';
@@ -16,6 +17,8 @@
 	let tooltip = $derived(
 		loading
 			? 'Loading radio status…'
+			: cc1101Status.off
+			? 'Radio switched off'
 			: transmitting
 			? 'Radio transmitting (TX)'
 			: listening
@@ -38,6 +41,8 @@
 	>
 		{#if loading}
 			<Loader class="h-7 w-7 animate-spin opacity-50" />
+		{:else if cc1101Status.off}
+			<IconEarOff class="text-error h-7 w-7" />
 		{:else if transmitting}
 			<IconBroadcast class="text-info h-7 w-7" />
 		{:else if listening}
