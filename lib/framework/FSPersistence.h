@@ -17,11 +17,30 @@
 
 #include <StatefulService.h>
 #include <FS.h>
+#include <DeferredWriter.h>
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <type_traits>
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+
+/// Who writes a change of the state to the file - see FSPersistence::setWriteModeResolver()
+enum class FSWriteMode
+{
+    NOW,             ///< The task that changed the state writes, before it goes on (the default)
+    DEFERRED,        ///< The writer task writes, at the latest when the deadline is up
+    DEFERRED_AT_ONCE ///< The writer task writes at once
+};
 
 template <class T>
-class FSPersistence
+class FSPersistence : public DeferredWritable
 {
 public:
+    /// Decides for a change, by its origin (and by the task that calls it), who writes it
+    using WriteModeResolver = std::function<FSWriteMode(const String &originId)>;
+
     FSPersistence(JsonStateReader<T> stateReader,
                   JsonStateUpdater<T> stateUpdater,
                   StatefulService<T> *statefulService,
@@ -31,7 +50,8 @@ public:
                                           _statefulService(statefulService),
                                           _fs(fs),
                                           _filePath(filePath),
-                                          _updateHandlerId(0)
+                                          _updateHandlerId(0),
+                                          _writeMutex(xSemaphoreCreateMutex())
     {
         enableUpdateHandler();
     }
@@ -61,44 +81,80 @@ public:
         writeToFS();
     }
 
+    /// Write the state to the file now, from the calling task.
     bool writeToFS()
     {
         // create and populate a new json object
         JsonDocument jsonDocument;
         JsonObject jsonObject = jsonDocument.to<JsonObject>();
-        _statefulService->read(jsonObject, _stateReader);
+        uint32_t sequence = 0;
+        uint32_t change = 0;
+        bool read = false;
 
-        // make directories if required
-        mkdirs();
-
-        // serialize it to filesystem
-        File settingsFile = _fs->open(_filePath, "w");
-
-        // failed to open file, return false
-        if (!settingsFile)
+        // With a writer task in play the state is only COPIED under its lock and the JSON is built
+        // from the copy: building it under the lock keeps every task that needs the state waiting
+        // (233 ms for a list of 50 devices of 185 KB, against 6.5 ms for the copy). Needs external
+        // RAM for the copy - without it, and for a state that cannot be copied, as before.
+        if constexpr (std::is_copy_constructible<T>::value)
         {
-            return false;
+            if (_writeModeResolver && psramFound())
+            {
+                std::unique_ptr<T> copy;
+                _statefulService->read([&](T &state)
+                                       {
+                                           sequence = ++_stateSequence;
+                                           change = _changes.load();
+                                           copy.reset(new T(state));
+                                       });
+                _stateReader(*copy, jsonObject);
+                read = true;
+            }
+        }
+        if (!read)
+        {
+            _statefulService->read([&](T &state)
+                                   {
+                                       sequence = ++_stateSequence;
+                                       change = _changes.load();
+                                       _stateReader(state, jsonObject);
+                                   });
         }
 
-        // Serialize into memory and write the file in one go. Serializing straight into the file hands
-        // it over in very small pieces, each a write of its own for the file system: measured on a
-        // 40 KB file 1.17 s instead of 0.83 s - and the caller waits for it (the gateway writes its
-        // device list in the task that receives radio packets). Without memory for the buffer, write
-        // as before.
-        const size_t length = measureJson(jsonDocument);
-        char *buffer = (char *)heap_caps_malloc_prefer(length + 1, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
-        bool written;
-        if (buffer != nullptr)
+        return writeDocument(jsonDocument, sequence, change);
+    }
+
+    /**
+     * Have changes written by the writer task (see DeferredWriter.h) instead of by the task that
+     * made them. The resolver is asked for every change and says who writes it; it is called in
+     * the task that made the change, so it can decide by the task as well as by the origin.
+     * Without a resolver - the default - every change is written at once by its task.
+     *
+     * @param resolver    FSWriteMode for a change with this origin
+     * @param maxDelayMs  The deadline of FSWriteMode::DEFERRED: written at the latest this long
+     *                    after the first change that is not on flash yet
+     */
+    void setWriteModeResolver(WriteModeResolver resolver, uint32_t maxDelayMs = 5000)
+    {
+        deferredMaxDelayMs = maxDelayMs;
+        if (resolver)
         {
-            const size_t serialized = serializeJson(jsonDocument, buffer, length + 1);
-            written = settingsFile.write((const uint8_t *)buffer, serialized) == serialized;
-            free(buffer);
+            DeferredWriter::add(this);
         }
-        else
+        _writeModeResolver = resolver;
+    }
+
+    /// The write of the writer task (and of DeferredWriter::flush()).
+    bool writeDeferred(const char *why) override
+    {
+        // A write of another task after the change was marked has it on flash already
+        if ((int32_t)(_writtenChange - _dirtyChange) >= 0)
         {
-            written = serializeJson(jsonDocument, settingsFile) == length;
+            return true;
         }
-        settingsFile.close();
+        const int64_t started = esp_timer_get_time();
+        const bool written = writeToFS();
+        ESP_LOGI("FSPersistence", "%s %s by the writer task (%s, %lu ms).", _filePath, written ? "written" : "NOT written",
+                 why, (unsigned long)((esp_timer_get_time() - started) / 1000));
         return written;
     }
 
@@ -116,7 +172,18 @@ public:
         if (!_updateHandlerId)
         {
             _updateHandlerId = _statefulService->addUpdateHandler([&](const String &originId)
-                                                                  { writeToFS(); });
+                                                                  {
+                                                                      const uint32_t change = ++_changes;
+                                                                      const FSWriteMode mode = _writeModeResolver ? _writeModeResolver(originId)
+                                                                                                                  : FSWriteMode::NOW;
+                                                                      if (mode == FSWriteMode::NOW)
+                                                                      {
+                                                                          writeToFS();
+                                                                          return;
+                                                                      }
+                                                                      _dirtyChange = change;
+                                                                      DeferredWriter::markDirty(this, mode == FSWriteMode::DEFERRED_AT_ONCE);
+                                                                  });
         }
     }
 
@@ -127,6 +194,72 @@ private:
     FS *_fs;
     const char *_filePath;
     update_handler_id_t _updateHandlerId;
+    SemaphoreHandle_t _writeMutex;        ///< One writer of the file at a time
+    WriteModeResolver _writeModeResolver; ///< Who writes a change; none: its task, at once
+    uint32_t _stateSequence = 0;          ///< Counts the states read for a write (under the lock of the state)
+    uint32_t _writtenSequence = 0;        ///< The state that is on flash (under _writeMutex)
+    std::atomic<uint32_t> _changes{0};    ///< Counts the changes of the state
+    volatile uint32_t _dirtyChange = 0;   ///< The last change left to the writer task
+    volatile uint32_t _writtenChange = 0; ///< The changes up to this one are on flash
+
+    /**
+     * Serialize a document and write it to the file. `sequence` says which state it is - counted
+     * under the lock of the state, so in the order the states were read. Two writers of one file
+     * go one after the other, and a writer that comes with an OLDER state than the one on flash
+     * leaves the file alone: without that a slow writer overwrites the newer state another one
+     * wrote meanwhile, and the flash holds what the RAM no longer has.
+     */
+    bool writeDocument(JsonDocument &jsonDocument, uint32_t sequence, uint32_t change)
+    {
+        // Serialize into memory and write the file in one go. Serializing straight into the file hands
+        // it over in very small pieces, each a write of its own for the file system: measured on a
+        // 40 KB file 1.17 s instead of 0.83 s. Without memory for the buffer, write as before.
+        const size_t length = measureJson(jsonDocument);
+        char *buffer = (char *)heap_caps_malloc_prefer(length + 1, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
+        size_t serialized = 0;
+        if (buffer != nullptr)
+        {
+            serialized = serializeJson(jsonDocument, buffer, length + 1);
+        }
+
+        bool written = true;
+        xSemaphoreTake(_writeMutex, portMAX_DELAY);
+        if ((int32_t)(sequence - _writtenSequence) >= 0)
+        {
+            // make directories if required
+            mkdirs();
+
+            File settingsFile = _fs->open(_filePath, "w");
+            if (!settingsFile)
+            {
+                written = false;
+            }
+            else
+            {
+                if (buffer != nullptr)
+                {
+                    written = settingsFile.write((const uint8_t *)buffer, serialized) == serialized;
+                }
+                else
+                {
+                    written = serializeJson(jsonDocument, settingsFile) == length;
+                }
+                settingsFile.close();
+            }
+            if (written)
+            {
+                _writtenSequence = sequence;
+                if ((int32_t)(change - _writtenChange) > 0)
+                {
+                    _writtenChange = change;
+                }
+            }
+        }
+        // else: a newer state is on flash already
+        xSemaphoreGive(_writeMutex);
+        free(buffer);
+        return written;
+    }
 
     // We assume we have a _filePath with format "/directory1/directory2/filename"
     // We create a directory for each missing parent

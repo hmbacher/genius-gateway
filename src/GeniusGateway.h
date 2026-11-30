@@ -52,6 +52,11 @@
 #define RX_TASK_CORE_AFFINITY 1  ///< CPU core affinity for RX task (0 or 1)
 #define RX_TASK_NAME "genius-rx" ///< Name identifier for RX task
 
+/// What the packet reception changes in the device list or the alarm lines is written to flash by the
+/// writer task - at the latest this long after the first change that is not saved yet. The start and
+/// the end of an alarm are written at once.
+#define GATEWAY_PERSISTENCE_MAX_DELAY_MS 5000
+
 /* Frame layout, packet types and classification: see GeniusPacket.h */
 
 #define EXTRACT32(buffer, pos) (__ntohl(*(uint32_t *)&buffer[pos])) ///< Extract 32-bit value with network byte order conversion

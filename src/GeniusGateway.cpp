@@ -187,6 +187,32 @@ void GeniusGateway::begin()
 
     /* Bring up the radio from the persisted pin configuration (must follow _cc1101PinsService.begin()).
      * Stays UNCONFIGURED if no valid pins are set; RX monitoring is enabled only on success. */
+    /* The task that receives the radio packets has no time to write to flash: a device list of
+     * 40 KB takes a second, and every copy of a frame that arrives meanwhile - they follow each
+     * other 10 ms apart - is lost, with a long list a whole event. What that task changes in the
+     * device list or the alarm lines is only marked; the writer task writes it, at the latest
+     * GATEWAY_PERSISTENCE_MAX_DELAY_MS after the first unsaved change. The start and the end of an
+     * alarm - and a detector registered from its alarm - are written at once: a restart right after
+     * must not make the gateway forget an alarm that still lasts. Every other task (a change made
+     * in the web interface, an import) writes as before, and answers when it is on flash. */
+    _geniusDevices.setPersistenceWriteMode(
+        [](const String &originId)
+        {
+            if (xTaskGetCurrentTaskHandle() != GeniusGateway::xRxTaskHandle)
+                return FSWriteMode::NOW;
+            return (originId == ALARM_STATE_CHANGE || originId == GENIUS_DEVICE_ADDED_FROM_PACKET)
+                       ? FSWriteMode::DEFERRED_AT_ONCE
+                       : FSWriteMode::DEFERRED;
+        },
+        GATEWAY_PERSISTENCE_MAX_DELAY_MS);
+    _alarmLines.setPersistenceWriteMode(
+        [](const String &originId)
+        {
+            return xTaskGetCurrentTaskHandle() == GeniusGateway::xRxTaskHandle ? FSWriteMode::DEFERRED
+                                                                                 : FSWriteMode::NOW;
+        },
+        GATEWAY_PERSISTENCE_MAX_DELAY_MS);
+
     if (GeniusGateway::xRxTaskHandle != nullptr)
     {
         _cc1101Controller.bringUp(&_cc1101PinsService, nofifyReceivedPacket);

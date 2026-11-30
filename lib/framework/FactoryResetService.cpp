@@ -13,6 +13,7 @@
  **/
 
 #include <FactoryResetService.h>
+#include <DeferredWriter.h>
 
 using namespace std::placeholders;
 
@@ -46,6 +47,8 @@ esp_err_t FactoryResetService::handleRequest(PsychicRequest *request)
  */
 void FactoryResetService::factoryReset()
 {
+    // Nothing that is pending may be written back after the files are gone
+    DeferredWriter::disable();
     File root = fs->open(FS_CONFIG_DIRECTORY);
     File file;
     while (file = root.openNextFile())

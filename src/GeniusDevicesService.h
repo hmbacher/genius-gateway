@@ -454,6 +454,12 @@ public:
     /// Check if any device is currently alarming
     bool isAlarming();
 
+    /// Who writes a change of the device list to flash - see FSPersistence::setWriteModeResolver()
+    void setPersistenceWriteMode(FSPersistence<GeniusDevices>::WriteModeResolver resolver, uint32_t maxDelayMs)
+    {
+        _fsPersistence.setWriteModeResolver(resolver, maxDelayMs);
+    }
+
     /// Get the number of devices currently alarming
     uint32_t numAlarmingDevices();
 

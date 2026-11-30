@@ -437,6 +437,12 @@ public:
     /// Rebuild the list of automatic lines whose smoke detectors do not tell the line setting
     void refreshLineCodeCache();
 
+    /// Who writes a change of the alarm lines to flash - see FSPersistence::setWriteModeResolver()
+    void setPersistenceWriteMode(FSPersistence<AlarmLines>::WriteModeResolver resolver, uint32_t maxDelayMs)
+    {
+        _fsPersistence.setWriteModeResolver(resolver, maxDelayMs);
+    }
+
     /// Snapshot of (id, name) of all configured alarm lines, taken under the state lock
     std::vector<std::pair<uint32_t, std::string>> getLineNames();
 
