@@ -2,9 +2,11 @@
  * Alarm-line semantics for FM radio modules.
  *
  * Old-generation modules (FM.Basis / FM.Pro) give no alarm line in an acoustic
- * readout, so the position of their rotary switches (the line they are set to, e.g. A.1) is
+ * readout. The position of their rotary switches (the line they are set to, e.g. A.1) can be
  * entered by hand - mirroring the official Hekatron app (SmartSonicValidationService.isOldFm /
- * isManualLineEntryRequired, AddDeviceManualLineEntryFragment.setHLineEnabled).
+ * isManualLineEntryRequired, AddDeviceManualLineEntryFragment.setHLineEnabled) - and the
+ * gateway takes it over from the radio packets of the module, which carry it like those of
+ * the X generation; a packet replaces an entry by hand that does not match.
  * The 32-bit alarm line ID is a different thing: old modules have one as well, and
  * the gateway takes it over from the radio packets of the module. A module works with
  * another one only if both match - rotary position and alarm line ID.
@@ -16,12 +18,12 @@
 import { AlarmLineCodeSource, GeniusRadioModule } from '$lib/types/enums';
 import type { AlarmLine, GeniusDevice, GeniusRadioModuleInfo } from '$lib/types/models';
 
-/** Old-generation FM modules whose alarm line must be entered manually. */
+/** Old-generation FM modules: an acoustic readout tells neither alarm line nor rotary position. */
 export function isOldFmModule(model: number | undefined): boolean {
 	return model === GeniusRadioModule.FmBasis || model === GeniusRadioModule.FmPro;
 }
 
-/** True iff the alarm line for this module must be entered by hand. */
+/** True iff the rotary position of this module is entered by hand until a radio packet tells it. */
 export function isManualLineEntryRequired(model: number | undefined): boolean {
 	return isOldFmModule(model);
 }

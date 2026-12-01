@@ -1,8 +1,8 @@
 """A smoke detector with an old FM Basis radio module in the web interface.
 
-Old modules do not tell their alarm line in an acoustic readout: the gateway takes it from their radio
-packets, and their rotary position is entered by hand. One made-up detector, nothing is transmitted - the
-learned alarm line is set over REST, standing for one taken from a packet.
+Old modules do not tell their alarm line in an acoustic readout: the gateway takes it and their rotary position
+from their radio packets; the rotary position can also be entered by hand. One made-up detector, nothing is
+transmitted - a learned alarm line or rotary position is set over REST, standing for one taken from a packet.
 """
 import time
 
@@ -31,8 +31,13 @@ CLICK_EDIT = """(name) => {
 }"""
 
 
-def old_module_detector(line_id=0):
-    return testdata.detector(DEVICE_ID, NAME, radio_model=testdata.RM_FM_BASIS, line_id=line_id)
+def old_module_detector(line_id=0, rotary=None, manual=False):
+    device = testdata.detector(DEVICE_ID, NAME, radio_model=testdata.RM_FM_BASIS, line_id=line_id)
+    if rotary:
+        device["radioModule"].update({"lineCharacter": rotary[0], "lineNumber": rotary[1]})
+    if manual:
+        device["radioModule"]["lineManual"] = True
+    return device
 
 
 @pytest.fixture(scope="module")
@@ -54,7 +59,8 @@ def details(webui, page):
 
 def test_details_say_the_line_comes_with_the_next_packet(webui, admin, detector):
     text = details(webui, admin)
-    assert "The alarm line ID is taken over from the next radio packet" in text
+    assert "takes the alarm line ID and the rotary position from the radio packets" in text
+    assert "What is still missing comes with the next such packet" in text
     assert "Line ID" not in text, "no line ID row yet"
 
 
@@ -69,8 +75,59 @@ def test_details_show_a_learned_line_and_its_source(webui, admin, dev_gg, detect
     dev_gg.put_device(old_module_detector(line_id=testdata.TEST_LINE))
     time.sleep(1)
     text = details(webui, admin)
-    assert "The alarm line ID was taken from a radio packet of the module" in text
     assert str(testdata.TEST_LINE) in text
+    assert "What is still missing comes with the next such packet" in text, "the rotary position is still missing"
+
+
+def test_details_show_a_rotary_position_from_a_packet(webui, admin, dev_gg, detector):
+    dev_gg.put_device(old_module_detector(line_id=testdata.TEST_LINE, rotary=("A", 1)))
+    time.sleep(1)
+    text = details(webui, admin)
+    assert "Rotary Switches" in text and "A.1" in text
+    assert "What is still missing" not in text
+    assert "entered by hand" not in text
+
+
+def test_details_name_a_rotary_position_entered_by_hand(webui, admin, dev_gg, detector):
+    dev_gg.put_device(old_module_detector(line_id=testdata.TEST_LINE, rotary=("A", 1), manual=True))
+    time.sleep(1)
+    text = details(webui, admin)
+    assert "The rotary position was entered by hand" in text
+
+
+def test_saving_unchanged_keeps_a_rotary_position_from_a_packet(webui, admin, dev_gg, detector):
+    dev_gg.put_device(old_module_detector(line_id=testdata.TEST_LINE, rotary=("A", 1)))
+    time.sleep(1)
+    webui.goto(admin, "/gateway/smoke-detectors", "button[aria-label='Edit smoke detector']", settle=1500)
+    assert admin.evaluate(CLICK_EDIT, NAME) < 99, "edit button of the detector found"
+    admin.wait_for_selector(DIALOG + " select#lineMinor", timeout=15000)
+    assert "taken from a radio packet of this module" in dialog_text(admin)
+    admin.locator(DIALOG + " button[type=submit]").click()
+    time.sleep(3)
+
+    radio = dev_gg.device(DEVICE_ID)["radioModule"]
+    assert (radio["lineCharacter"], radio["lineNumber"]) == ("A", 1)
+    assert not radio.get("lineManual"), "still the position the module told"
+    # back to a detector without a rotary position for the next test
+    dev_gg.put_device(old_module_detector(line_id=testdata.TEST_LINE))
+    time.sleep(1)
+
+
+def test_changing_a_rotary_position_from_a_packet_counts_as_entered_by_hand(webui, admin, dev_gg, detector):
+    dev_gg.put_device(old_module_detector(line_id=testdata.TEST_LINE, rotary=("A", 1)))
+    time.sleep(1)
+    webui.goto(admin, "/gateway/smoke-detectors", "button[aria-label='Edit smoke detector']", settle=1500)
+    assert admin.evaluate(CLICK_EDIT, NAME) < 99, "edit button of the detector found"
+    admin.wait_for_selector(DIALOG + " select#lineMinor", timeout=15000)
+    admin.locator(DIALOG + " select#lineMinor").select_option("2")
+    admin.locator(DIALOG + " button[type=submit]").click()
+    time.sleep(3)
+
+    radio = dev_gg.device(DEVICE_ID)["radioModule"]
+    assert (radio["lineCharacter"], radio["lineNumber"]) == ("A", 2)
+    assert radio["lineManual"], "a position changed in the dialog is one entered by hand"
+    dev_gg.put_device(old_module_detector(line_id=testdata.TEST_LINE))
+    time.sleep(1)
 
 
 def test_entering_the_rotary_position_keeps_the_learned_line(webui, admin, dev_gg, detector):

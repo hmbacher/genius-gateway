@@ -139,7 +139,8 @@ static inline bool isOldFmModule(GeniusRadioModule model)
     return model == GRM_FM_BASIS || model == GRM_FM_PRO;
 }
 
-/// True iff the alarm line for this module must be entered by hand (old FM modules).
+/// True iff an acoustic readout does not tell the rotary position of this module (old FM modules):
+/// entered by hand until a radio packet of the module tells it.
 static inline bool isManualLineEntryRequired(GeniusRadioModule model)
 {
     return isOldFmModule(model);
@@ -240,7 +241,7 @@ struct GeniusRadioModuleInfo
     uint8_t radioSwitchMask;  ///< Radio switch flags bitmask
     float radioInterference;  ///< Radio interference level (0.0-100.0%)
     bool radioNetworkFault;   ///< Radio network fault flag - readout input only, see GeniusDevice::applyReadoutStatus()
-    bool lineManual;          ///< True if the alarm line was entered by hand (old FM modules)
+    bool lineManual;          ///< True if the rotary position was entered by hand (old FM modules) - until a packet of the module tells it
 
     // --- Direct-link signal (populated by the ConfigCheckProbe range test) ---
     // lastRangeTest is stamped for EVERY known module each survey (reached or not); rssi carries the
@@ -592,7 +593,9 @@ public:
      *
      * The packet also tells the line setting (rotary position) of the module: @p originLineCode,
      * which forwarding does not change. It is taken over unless the module is an FM Basis X
-     * (fixed to A.0) or an old FM Basis / FM Pro (entered by hand).
+     * (fixed to A.0) - also from an old FM Basis / FM Pro, whose readout does not tell it, and
+     * also over a position entered by hand: the module itself knows better. An entry by hand that
+     * matches is marked as confirmed (lineManual cleared).
      *
      * Cheap for the reception task: the comparison runs on a RAM table, the devices are only
      * touched when the alarm line or the line setting really changes.
@@ -777,6 +780,7 @@ private:
         uint32_t lineId;
         uint8_t lineCode;   ///< GENIUS_LINE_CODE_ANY while not known
         bool codeLearnable; ///< A packet may set the line code (see lineCodeLearnable())
+        bool codeManual;    ///< The line code was entered by hand - a packet confirms or replaces it
     };
     std::vector<ModuleLine> _moduleLines; ///< Rebuilt with the runtime table; guarded by _runtimeMutex
 

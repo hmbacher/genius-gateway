@@ -105,8 +105,8 @@
 	let staleReadout = $derived(isStaleReadout(device));
 
 	// Old FM modules (FM.Basis / FM.Pro) transmit only type + serial over SmartSonic;
-	// radio status, DIP switches and interference are not available, and the line must
-	// be entered by hand.
+	// radio status, DIP switches and interference are not available. The rotary position comes
+	// from a radio packet of the module or is entered by hand - until then the line is required.
 	let isOldModule = $derived(isOldFmModule(device.radioModule.model));
 	let lineRequired = $derived(isOldModule && !device.radioModule.lineCharacter);
 
@@ -577,7 +577,7 @@
 											</button>
 										{/if}
 									</DetailRow>
-								{:else if device.radioModule.lineManual}
+								{:else if device.radioModule.lineManual || isOldModule}
 									<DetailRow
 										icon={IconToggleRightFilled}
 										label="Rotary Switches"
@@ -594,20 +594,23 @@
 
 							{#if isOldModule}
 								<!-- Old FM modules expose only type + serial. Radio status, DIP and
-								     interference are unavailable; the rotary position is user-entered, the
-								     alarm line ID is learned from the radio packets of the module. -->
+								     interference are unavailable; alarm line ID and rotary position are learned
+								     from the radio packets of the module, the rotary position can be entered by hand. -->
 								<div class="divider my-1 mt-3 text-sm text-base-content/40">Alarm Line</div>
 								{@render alarmLineRows()}
 								<div class="alert alert-info alert-soft mt-3 gap-2 p-3">
 									<IconInfo class="mt-0.5 h-5 w-5 shrink-0 self-start" />
 									<span class="text-sm">
 										FM.Basis / FM.Pro transmit only type and serial number - radio status, DIP
-										switches and interference are not available via acoustic readout.
-										{#if device.radioModule.lineId}
-											The alarm line ID was taken from a radio packet of the module.
-										{:else}
-											The alarm line ID is taken over from the next radio packet the gateway
-											receives from this module - an alarm, a status change or a line test.
+										switches and interference are not available via acoustic readout. The gateway
+										takes the alarm line ID and the rotary position from the radio packets of the
+										module - an alarm, a status change or a line test.
+										{#if !device.radioModule.lineId || !device.radioModule.lineCharacter}
+											What is still missing comes with the next such packet.
+										{/if}
+										{#if device.radioModule.lineManual}
+											The rotary position was entered by hand; a packet of the module replaces it
+											if the module is set differently.
 										{/if}
 									</span>
 								</div>

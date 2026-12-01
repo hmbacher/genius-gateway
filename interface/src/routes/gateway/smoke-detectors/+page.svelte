@@ -584,8 +584,8 @@
 		};
 		// Old FM modules (FM.Basis / FM.Pro) transmit lineId == 0 and an unreliable
 		// line byte over SmartSonic, so the readout's line fields are not used for them
-		// (see lib/genius/line.ts). The alarm line ID comes from their radio packets, the
-		// rotary position is entered by hand.
+		// (see lib/genius/line.ts). The alarm line ID and the rotary position come from their
+		// radio packets; the rotary position can also be entered by hand.
 		const oldModule = isOldFmModule(data.radioProductType);
 		const rm: GeniusRadioModuleInfo = {
 			model: data.radioProductType,
@@ -647,15 +647,15 @@
 	}
 
 	/**
-	 * Carry the alarm line from `source` onto `target`'s old FM module - the ID the gateway
-	 * learned from the module's radio packets (a readout does not know it) and a manually
-	 * entered rotary position - but only when `source`'s radio module serial confirms it's the SAME
+	 * Carry the alarm line from `source` onto `target`'s old FM module - the ID and the rotary
+	 * position the gateway learned from the module's radio packets (a readout knows neither) or
+	 * that was entered by hand - but only when `source`'s radio module serial confirms it's the SAME
 	 * physical hardware. The rotary switch position is a property of the radio module,
 	 * not the smoke detector - it should follow the module (e.g. when it's matched on a
 	 * different / new device base), but must never leak onto an unrelated module just
 	 * because the serial didn't match (e.g. the module was swapped on this base).
 	 */
-	function preserveManualLineIfSameModule(target: GeniusDevice, source: GeniusDevice) {
+	function preserveLineIfSameModule(target: GeniusDevice, source: GeniusDevice) {
 		if (
 			!isOldFmModule(target.radioModule.model) ||
 			(source.radioModule.sn ?? 0) <= 0 ||
@@ -666,7 +666,7 @@
 		if (!target.radioModule.lineId && source.radioModule.lineId) {
 			target.radioModule.lineId = source.radioModule.lineId;
 		}
-		if (source.radioModule.lineManual) {
+		if (source.radioModule.lineCharacter) {
 			target.radioModule.lineCharacter = source.radioModule.lineCharacter;
 			target.radioModule.lineNumber = source.radioModule.lineNumber;
 			target.radioModule.lineManual = source.radioModule.lineManual;
@@ -680,7 +680,7 @@
 		newDevice.id = existing.id;
 		newDevice.location = existing.location;
 		newDevice.isAlarming = existing.isAlarming;
-		preserveManualLineIfSameModule(newDevice, existing);
+		preserveLineIfSameModule(newDevice, existing);
 		const ok = await apiPutDevice(newDevice);
 		if (ok) notifications.success('Readout data updated successfully.', 3000);
 		afterDeviceSaved(newDevice);
@@ -735,7 +735,7 @@
 						// Same RM serial confirms this is the same physical module, just
 						// moved to a different smoke-detector base - pre-fill its known
 						// rotary line so the installer doesn't have to recall/re-enter it.
-						preserveManualLineIfSameModule(newDevice, existing);
+						preserveLineIfSameModule(newDevice, existing);
 						modals.close();
 						openDeviceEditor(newDevice, {
 							title: 'Replace smoke detector',
@@ -765,7 +765,7 @@
 					onConfirm: () => {
 						// Same RM serial confirms deviceB's module is the one in this
 						// reading - carry its known rotary line into the new device.
-						preserveManualLineIfSameModule(newDevice, deviceB);
+						preserveLineIfSameModule(newDevice, deviceB);
 						modals.close();
 						acousticAddNew(newDevice, 'Delete previous & add device', idsToDelete);
 					}

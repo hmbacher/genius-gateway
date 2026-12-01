@@ -176,7 +176,7 @@ A radio module accepts a packet only if it carries both its alarm line ID and it
 
 | Line setting | Where it comes from | Shown as | Tooltip |
 |---|---|---|---|
-| **Automatic** (default) | The smoke detectors of the line: an *FM Basis X* is A.0, an *FM Pro X* tells it in an acoustic readout or in its radio packets, an old module by the rotary position entered by hand. Detectors set differently: the most frequent line setting is used | <span class="gg-badge gg-badge--neutral">A.3</span>, or <span class="gg-line-muted">A.0</span> for a line of *FM Basis X* modules only | "From the smoke detectors of this line", or "FM Basis X - fixed to A.0" |
+| **Automatic** (default) | The smoke detectors of the line: an *FM Basis X* is A.0, an *FM Pro X* tells it in an acoustic readout or in its radio packets, an old module in its radio packets or by the rotary position entered by hand. Detectors set differently: the most frequent line setting is used | <span class="gg-badge gg-badge--neutral">A.3</span>, or <span class="gg-line-muted">A.0</span> for a line of *FM Basis X* modules only | "From the smoke detectors of this line", or "FM Basis X - fixed to A.0" |
 | **Automatic, not known** | No smoke detector of the line tells it, e.g. a line without registered detectors. The gateway sends for A.0 - and takes the line setting from the next radio packet of the line, which then counts as *taken from a radio packet* | <span class="gg-line-muted">A.0</span> | "Not known from the smoke detectors of this line - A.0 is used" |
 | **Set by hand** | Selected in the [edit dialog](#editing-an-alarm-line) | <span class="gg-badge gg-badge--primary">A.3</span> | "Set by hand" |
 | **Taken from a radio packet** | The packet that added the line [automatically](#automatic-alarm-line-discovery), or the first packet of a line whose detectors did not tell it | <span class="gg-badge gg-badge--secondary">A.3</span> | "Taken from a radio packet of this line" |
@@ -255,7 +255,7 @@ Every smoke detector **already assigned to this alarm line** then enters commiss
 Initiates a line test on the selected alarm line. This command triggers all smoke detectors on the line to perform a coordinated test sequence, which the manufacturer states to last about 15 minutes unless it is stopped.
 
 !!! info "Line test, not network test"
-    The radio protocol knows two tests that share one packet: the **line test** (about 15 minutes) and the **network test** (about 30 minutes). Up to v1.5.0 this action sent the value that - as far as the protocol is understood today - starts a network test. Since v1.6.0 it starts a line test. See [Line Test / Network Test](../reverse-engineering/protocol-analysis.md#line-test-startstop).
+    The radio protocol knows two tests that share one packet: the **line test** (about 15 minutes) and the **network test** (about 30 minutes). Up to v1.5.0 this action sent the value that starts a network test - a network test started by hand on a smoke detector sends the same value. Since v1.6.0 it starts a line test. See [Line Test / Network Test](../reverse-engineering/protocol-analysis.md#line-test-startstop).
 
 1. Click the :tabler-location: **Start line test** button
 2. A confirmation dialog appears

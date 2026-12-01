@@ -97,7 +97,8 @@
 	);
 	const sdFaults = $derived(getCurrentSmokeDetectorFaults(device));
 	const rmFaults = $derived(getCurrentRadioModuleFaults(device));
-	// Old FM module (FM.Basis / FM.Pro) without a manually-entered alarm line.
+	// Old FM module (FM.Basis / FM.Pro) whose rotary position is not known yet - neither from a
+	// radio packet of the module nor entered by hand.
 	const lineRequired = $derived(
 		isOldFmModule(device.radioModule.model) && !device.radioModule.lineCharacter
 	);
@@ -248,7 +249,7 @@
 				{#if lineRequired}
 					<button
 						class="btn btn-warning btn-xs gap-1"
-						title="Set the alarm line"
+						title="Set the rotary position - the next radio packet of the module tells it as well"
 						onclick={() => onEdit(index)}
 					>
 						<LineAlert class="h-3.5 w-3.5" /> Line required
@@ -338,7 +339,7 @@
 				{#if lineRequired}
 					<button
 						class="btn btn-warning btn-xs gap-1"
-						title="Set the alarm line"
+						title="Set the rotary position - the next radio packet of the module tells it as well"
 						onclick={() => onEdit(index)}
 					>
 						<LineAlert class="h-3.5 w-3.5" /> Line required

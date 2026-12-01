@@ -2,15 +2,18 @@
 
 Dev-GG itself transmits here: line test start and stop, on made-up alarm lines only, and every start is
 followed by a stop. Fire alarm and commissioning are never sent. What was sent is read from the serial log
-of Dev-GG ("Action ... is sent for the line setting X.Y.").
+of Dev-GG ("Action ... is sent for the line setting X.Y."). One test has the simulator send status changes of a
+made-up old radio module, whose rotary position the gateway takes over.
 """
 import time
 
 import pytest
 
+from bench import simulator as sim
 from bench import testdata
 from bench.cleanup import remove_test_data
-from bench.testdata import LINE_AUTOMATIC, LINE_BY_HAND, LINE_FROM_PACKET, RM_FM_PRO_X, line_code
+from bench.testdata import LINE_AUTOMATIC, LINE_BY_HAND, LINE_FROM_PACKET, RM_FM_BASIS, RM_FM_PRO_X, line_code
+from conftest import wait_for
 
 ACTIONS = "/rest/alarm-lines/do"
 ALLOWED = ("line-test-start", "line-test-stop")
@@ -24,6 +27,8 @@ LINES = [  # line, name, source, line code, the line setting it is sent for
     (NOT_KNOWN, "Regression TX: not known", LINE_AUTOMATIC, None, "A.0"),
 ]
 DETECTORS = [(900231, "Regression TX Pro X one"), (900232, "Regression TX Pro X two")]
+OLD_LINE = BASE + 4
+OLD_MODULE, OLD_LOCATION = 900233, "Regression TX old FM Basis"  # entered by hand as A.0, set to A.1
 
 
 @pytest.fixture(scope="module")
@@ -38,7 +43,7 @@ def lines(dev_gg, ha_or_none, serial_log):
         time.sleep(1)
     time.sleep(3)
     yield
-    remove_test_data(dev_gg, ha_or_none, [location for _, location in DETECTORS])
+    remove_test_data(dev_gg, ha_or_none, [location for _, location in DETECTORS] + [OLD_LOCATION])
 
 
 def transmit(dev_gg, serial_log, line_id, action, timeout=60):
@@ -89,3 +94,28 @@ def test_unknown_line_is_refused(dev_gg, lines):
     unknown = testdata.TEST_LINE + 0x1F
     assert unknown not in [line["id"] for line in dev_gg.lines()]
     assert dev_gg.request("POST", ACTIONS, json={"lineId": unknown, "action": "line-test-stop"}).status_code == 500
+
+
+def test_line_test_follows_the_rotary_position_of_an_old_module(dev_gg, serial_log, simulator, lines):
+    """An old module entered by hand as A.0 sends A.1 in its packets. Before its first packet the gateway sends
+    the line test for A.0 - which modules set to A.1 ignore -, afterwards for A.1."""
+    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression TX: old module", OLD_LINE)])
+    dev_gg.put_device(testdata.read_out_detector(OLD_MODULE, OLD_LOCATION, RM_FM_BASIS, OLD_LINE, "A", 0, manual=True))
+    time.sleep(2)
+    try:
+        assert sent_for(transmit(dev_gg, serial_log, OLD_LINE, "line-test-start"), "line-test-start") == "A.0"
+    finally:
+        transmit(dev_gg, serial_log, OLD_LINE, "line-test-stop")
+
+    for set_mask, cleared_mask, what in ((sim.BATTERY_LOW, 0, "low"), (0, sim.BATTERY_LOW, "OK")):
+        simulator.send(sim.status_change(OLD_MODULE, set_mask=set_mask, cleared_mask=cleared_mask, line=OLD_LINE,
+                                         code=line_code("A", 1)), "Battery %s, old module on A.1" % what, settle=4)
+    radio = wait_for(lambda: (lambda m: m if m.get("lineNumber") == 1 else None)(
+        dev_gg.device(OLD_MODULE)["radioModule"]), timeout=10)
+    assert radio and radio["lineCharacter"] == "A" and not radio.get("lineManual"), "the packet replaced the entry"
+
+    try:
+        assert sent_for(transmit(dev_gg, serial_log, OLD_LINE, "line-test-start"), "line-test-start") == "A.1"
+    finally:
+        logged = transmit(dev_gg, serial_log, OLD_LINE, "line-test-stop")
+    assert sent_for(logged, "line-test-stop") == "A.1"
