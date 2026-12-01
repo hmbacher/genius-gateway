@@ -29,16 +29,38 @@ def redact(text):
     return _TOKEN.sub(r"\1***", text)
 
 
-class WebUi:
-    """Opens signed-in pages of one gateway and collects their page errors."""
+def made_up_release_check(route, version="0.0.0", target=""):
+    """Answer the release check of a page with "up to date" instead of letting the gateway ask GitHub."""
+    if "all=true" in route.request.url:
+        return route.fulfill(json={"build_target": target, "releases": []})
+    route.fulfill(json={"success": True, "tag_name": version, "version": version, "download_url": "",
+                        "current_version": version, "build_target": target, "update_available": False})
 
-    def __init__(self, browser, base_url):
+
+class WebUi:
+    """Opens signed-in pages of one gateway and collects their page errors.
+
+    The header asks the gateway for the latest release on every page load of an administrator, and the gateway
+    asks GitHub - which answers 60 requests an hour for everything behind one internet connection. The pages
+    opened here get a made-up "up to date" instead, so the suite does not use that hour up; a test that is
+    about the release check sets `real_release_check` for its page loads."""
+
+    def __init__(self, browser, base_url, firmware=None):
         self.browser, self.base = browser, base_url.rstrip("/")
         self.errors = []
         self._contexts = []
+        self.real_release_check = False
+        self._firmware = firmware or {}
+
+    def _release_check(self, route):
+        if self.real_release_check:
+            return route.continue_()
+        made_up_release_check(route, self._firmware.get("firmware_version", "0.0.0"),
+                              self._firmware.get("build_target", ""))
 
     def sign_in(self, username, password, width=1280, height=1500):
         context = self.browser.new_context(viewport={"width": width, "height": height})
+        context.route("**/rest/github-release*", self._release_check)
         self._contexts.append(context)
         page = context.new_page()
         page.on("pageerror", lambda e: self.errors.append(redact(e.message)[:300]))

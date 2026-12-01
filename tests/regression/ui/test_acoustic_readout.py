@@ -20,7 +20,7 @@ import pytest
 
 from bench.env import REPO_ROOT
 from bench.tls import TlsFront
-from bench.webui import redact
+from bench.webui import made_up_release_check, redact
 
 pytestmark = pytest.mark.ui
 
@@ -105,6 +105,8 @@ def read_out(playwright, front, name, credentials, existing=None, rotary=ROTARY)
         def requests_to_the_gateway(route):
             request = route.request
             path_ = request.url.split("/rest/", 1)[1]
+            if path_.startswith("github-release"):
+                return made_up_release_check(route)  # GitHub's 60 requests an hour are not for these pages
             if request.method == "GET" and path_ == "gateway-devices" and existing is not None:
                 return route.fulfill(json={"devices": existing, "isAlarming": False})
             if request.method == "GET" or path_ == "signIn":

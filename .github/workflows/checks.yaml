@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r tests/regression/requirements.txt
-      - run: python -m pytest test_guard.py test_snapshot.py test_api_reference.py
+      - run: python -m pytest test_guard.py test_snapshot.py test_api_reference.py test_rx_task_logging.py test_github_limit.py
         working-directory: tests/regression
 
   native:

@@ -15,9 +15,11 @@ Home Assistant and the web interface.
 | `ui` | The web interface in a browser | Dev-GG |
 | `upgrade` | A real upgrade from an old release: configuration migration, MQTT topics, entity IDs in Home Assistant. An update the gateway downloads from GitHub itself. A factory reset: configuration wiped, defaults written. Each time the saved flash is written back | Dev-GG on a serial port, Home Assistant, `--firmware-bin` |
 
-`test_guard.py`, `test_snapshot.py` and `test_api_reference.py` need no hardware at all; they also run in
-CI. `test_api_reference.py` holds the HTTP reference against the endpoints in the source - every endpoint
-documented, with the login check the code applies - and makes sure the access tests try every endpoint.
+`test_guard.py`, `test_snapshot.py`, `test_api_reference.py`, `test_rx_task_logging.py` and
+`test_github_limit.py` need no hardware at all; they also run in CI. `test_api_reference.py` holds the
+HTTP reference against the endpoints in the source - every endpoint documented, with the login check the
+code applies - and makes sure the access tests try every endpoint. `test_rx_task_logging.py` reads the
+source: nothing the reception task runs may print a log line.
 
 ## The Bench
 
@@ -93,6 +95,19 @@ With `DEV_GG_SERIAL_PORT` set, the serial log of Dev-GG is recorded for the whol
 (`reports/serial-*.log`, with a line per test). When Dev-GG stops answering during a run, that log is
 the evidence of what it was doing. The port is opened without a reset; the upgrade stage pauses the
 recording while it needs the port itself.
+
+## GitHub's Limit of Requests
+
+Without a login GitHub answers 60 requests an hour per public IP address, and the gateway asks GitHub on
+every release check: once after each start, and whenever a page of an administrator loads. The bench
+shares that hour with everything else behind the internet connection.
+
+- The pages the suite opens get a made-up "up to date" for the release check of the header, so they do
+  not ask GitHub - except in the tests that are about the release check.
+- A test that needs GitHub's answer is not skipped when the limit is used up. The suite asks GitHub how
+  many requests are left (that question is free) and, if there are too few, waits until the hour is
+  over - up to an hour - and goes on. The run says so when it waits, and its summary names the minutes.
+- A release check that fails for another reason fails the test.
 
 ## Known Faults
 
@@ -180,7 +195,8 @@ python -m venv .venv
 .venv/Scripts/python -m pip install -r tests/regression/requirements.txt   # Linux/macOS: .venv/bin/python
 
 cd tests/regression
-python -m pytest test_guard.py test_snapshot.py test_api_reference.py   # no hardware
+python -m pytest test_guard.py test_snapshot.py test_api_reference.py \
+    test_rx_task_logging.py test_github_limit.py                        # no hardware
 python -m pytest -m "bench or device"      # against Dev-GG, no radio transmission
 python -m pytest --profile=quick           # during development
 python -m pytest --profile=release \

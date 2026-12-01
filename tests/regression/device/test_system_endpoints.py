@@ -77,8 +77,8 @@ def test_latest_release_is_checked(dev_gg):
 
 def test_release_check_that_fails_says_why(dev_gg):
     """GitHub not reachable and GitHub's limit of requests used up are told apart; a limit names the time it
-    ends. Which of them the bench meets today is not in the hands of the test - a check that succeeds carries
-    no error at all."""
+    ends. Which of them the bench meets is not in the hands of the test, so it takes the answer as it comes -
+    a check that succeeds carries no error at all."""
     r = dev_gg.get("/rest/github-release", timeout=30)
     if r["success"]:
         assert "error" not in r and "error_code" not in r and "retry_at" not in r

@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import github, testdata
 from bench.cleanup import remove_test_data
 
 pytestmark = pytest.mark.ui
@@ -87,15 +87,17 @@ def test_wifi_indicator_names_the_network(admin, dev_gg):
 
 
 def test_update_indicator_tells_the_release_check(webui, admin, dev_gg):
-    """Up to date, an update, or why the check failed - whatever the gateway answers (the page asked it when
-    it loaded; GitHub's limit can be used up, see bench/github.py). The words for a check that failed are in
-    test_release_check_messages.py."""
-    release = dev_gg.get("/rest/github-release", timeout=30)
-    admin.wait_for_function("() => !document.querySelector('[data-tip=\"Checking for updates...\"]')",
-                            timeout=60000)
-    if not release["success"]:
-        assert admin.locator("[data-update-check-failed='%s']" % release["error_code"]).count() == 1
-        return
+    """Up to date or an update - what the gateway learns from GitHub. This page load is the one of the suite
+    that really asks; the words for a check that failed are in test_release_check_messages.py."""
+    release = github.release(dev_gg)
+    github.wait_for_budget()
+    webui.real_release_check = True
+    try:
+        reload(webui, admin)
+        admin.wait_for_function("() => !document.querySelector('[data-tip=\"Checking for updates...\"]')",
+                                timeout=60000)
+    finally:
+        webui.real_release_check = False
     if release["update_available"]:
         expected = "Update to version %s" % release["tag_name"]
     else:

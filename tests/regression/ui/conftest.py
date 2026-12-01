@@ -22,7 +22,7 @@ def browser(playwright_instance):
 @pytest.fixture(scope="module")
 def webui(browser, dev_gg):
     """The web interface of Dev-GG for the tests of one file. Sign in with webui.sign_in(*credentials)."""
-    ui = WebUi(browser, dev_gg.base)
+    ui = WebUi(browser, dev_gg.base, firmware=dev_gg.system_status())
     yield ui
     ui.close()
 

@@ -14,7 +14,7 @@ from bench.env import REPO_ROOT, BenchEnv, find_env_file
 from bench.gateway import Gateway
 from bench.guard import BenchError, ProdRadio, check_device_under_test, radio_tests_allowed
 from bench.homeassistant import HomeAssistant
-from bench.run import BACKUP_DIR, REPORTS_DIR, RUN_INFO
+from bench.run import BACKUP_DIR, REPORTS_DIR, RUN_INFO, shown_at_once
 from bench.seriallog import NoSerialLog, SerialLog
 from bench.simulator import Simulator
 from bench.snapshot import backup, gateway_configuration, restore
@@ -56,6 +56,7 @@ def pytest_unconfigure(config):
 
 def pytest_configure(config):
     _keep_awake(True)
+    shown_at_once(config.pluginmanager.getplugin("capturemanager"))
     path = config.getoption("--firmware-bin")
     if path:
         with open(path, "rb") as f:

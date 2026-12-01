@@ -86,6 +86,7 @@ def after_restart(dev_gg, broker, serial_log, retained, release):
         pytest.skip("when the gateway asked GitHub is read from its serial log (DEV_GG_SERIAL_PORT)")
     config, _ = retained
     topic = config["~"] + config["state_topic"][1:]
+    github.wait_for_budget()  # the gateway asks GitHub itself after the restart
     with broker.watch(topic) as watch:
         time.sleep(1)
         restarted = time.time()
