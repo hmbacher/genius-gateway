@@ -1511,11 +1511,23 @@ Returns metadata about the single latest GitHub release and whether it is newer 
 ```json
 {
   "success": false,
-  "error": "Failed to query GitHub API",
+  "error": "GitHub's limit of requests is used up - it answers again later",
+  "error_code": "rate_limited",
+  "retry_at": 1796158800,
   "current_version": "1.1.1",
   "build_target": "seeed-xiao-esp32s3"
 }
 ```
+
+- `error` - A sentence for the user
+- `error_code` - Why the gateway got no release from GitHub:
+    - `unreachable` - No connection to GitHub: no internet, DNS, a firewall
+    - `rate_limited` - GitHub answered, but its limit of requests is used up. Without a login GitHub answers 60 requests an hour per public IP address, shared by everything behind that address
+    - `refused` - GitHub answered with another HTTP error
+    - `bad_answer` - GitHub answered, but the answer was cut off or could not be read
+- `retry_at` - Only with `rate_limited`, and only if GitHub told it: the Unix time from which it answers again
+
+A list that could not be fetched (`?all=true`) fails with the same fields, without `current_version` and `build_target`.
 
 ---
 

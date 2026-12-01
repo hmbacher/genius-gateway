@@ -4,6 +4,7 @@
 	import type { ModalComponent } from 'svelte-modals';
 	import { user } from '$lib/stores/user';
 	import { notifications } from '$lib/components/toasts/notifications';
+	import { githubFailureText } from '$lib/utils/githubRelease';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import Firmware from '~icons/tabler/refresh-alert';
 	import Cancel from '~icons/tabler/x';
@@ -24,6 +25,9 @@
 	let firmwareVersion: string = $state('');
 	let firmwareDownloadLink: string;
 	let githubError: boolean = $state(false);
+	// Why the check failed: GitHub not reachable, or its limit of requests used up - told apart
+	let githubErrorText: string = $state('');
+	let githubErrorCode: string = $state('');
 	let loading: boolean = $state(true);
 
 	// The release check runs for administrators only (and only with the download feature). For other
@@ -47,6 +51,8 @@
 			
 			if (!response.ok) {
 				notifications.error(`Failed to check for updates: HTTP ${response.status}`, 5000);
+				githubErrorText = `The gateway did not answer the release check (HTTP ${response.status})`;
+				githubErrorCode = 'gateway';
 				githubError = true;
 				return;
 			}
@@ -55,9 +61,10 @@
 
 			// Check if backend successfully queried GitHub
 			if (!results.success) {
-				const errorMsg = results.error || 'Backend could not reach GitHub API';
-				notifications.warning(`Update check failed: ${errorMsg}`, 6000);
-				console.warn('GitHub API error:', errorMsg);
+				githubErrorText = githubFailureText(results);
+				githubErrorCode = results.error_code ?? '';
+				notifications.warning(`Update check failed: ${githubErrorText}`, 6000);
+				console.warn('GitHub API error:', results.error_code, results.error);
 				githubError = true;
 				return;
 			}
@@ -83,6 +90,8 @@
 			const errorMsg = error instanceof Error ? error.message : 'Unknown error';
 			notifications.error(`Cannot reach backend: ${errorMsg}`, 5000);
 			console.error('Update check error:', error);
+			githubErrorText = 'The gateway did not answer the release check';
+			githubErrorCode = 'gateway';
 			githubError = true;
 		} finally {
 			loading = false;
@@ -155,7 +164,8 @@
 {:else if githubError}
 	<button
 		class="btn btn-square btn-ghost h-9 w-9 tooltip tooltip-left"
-		data-tip="Cannot reach GitHub - check your internet connection"
+		data-tip={githubErrorText}
+		data-update-check-failed={githubErrorCode}
 		onclick={() => getGithubAPI(true)}
 	>
 		<CloudOff class="text-warning h-7 w-7" />

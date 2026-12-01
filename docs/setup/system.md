@@ -234,9 +234,12 @@ A persistent icon in the navigation bar shows the current firmware update status
 | :tabler-loader-2: | Checking for updates |
 | :tabler-cloud-check: | Firmware is up to date - click to re-check |
 | :tabler-refresh-alert: | Update available - click to install |
-| :tabler-cloud-off:{ style="color: #ff9800" } | Cannot reach GitHub - check internet connection |
+| :tabler-cloud-off:{ style="color: #ff9800" } | The check failed. The tooltip says why: the gateway cannot reach GitHub (check its internet connection), or GitHub's limit of requests is used up (try again at the time named) - click to re-check |
 
 A toast notification appears on a successful re-check only when triggered manually (not during the automatic hourly poll).
+
+!!! info "GitHub's limit of requests"
+    Without a login GitHub answers 60 requests an hour per public IP address - shared by everything behind your internet connection that asks GitHub. When the limit is used up, the release check fails until the hour is over; the gateway and its internet connection are fine then.
 
 ### :tabler-brand-github: GitHub Firmware Manager
 

@@ -81,18 +81,22 @@ def test_radio_indicator_shows_the_radio_status(webui, admin, dev_gg):
 
 def test_wifi_indicator_names_the_network(admin, dev_gg):
     ssid = dev_gg.get("/rest/wifiStatus")["ssid"]
+    # the name comes with the signal strength the gateway sends once a second
+    admin.locator("div.navbar .indicator [data-tip='%s']" % ssid).first.wait_for(state="attached", timeout=15000)
     assert admin.locator("div.navbar .indicator [data-tip='%s']" % ssid).count() == 1
 
 
 def test_update_indicator_tells_the_release_check(webui, admin, dev_gg):
-    """Up to date, an update, or GitHub not reached - whatever the gateway answers (the page asked it when it
-    loaded; GitHub's limit can be used up, see bench/github.py)."""
+    """Up to date, an update, or why the check failed - whatever the gateway answers (the page asked it when
+    it loaded; GitHub's limit can be used up, see bench/github.py). The words for a check that failed are in
+    test_release_check_messages.py."""
     release = dev_gg.get("/rest/github-release", timeout=30)
     admin.wait_for_function("() => !document.querySelector('[data-tip=\"Checking for updates...\"]')",
                             timeout=60000)
     if not release["success"]:
-        expected = "Cannot reach GitHub - check your internet connection"
-    elif release["update_available"]:
+        assert admin.locator("[data-update-check-failed='%s']" % release["error_code"]).count() == 1
+        return
+    if release["update_available"]:
         expected = "Update to version %s" % release["tag_name"]
     else:
         expected = "Firmware up to date - click to check again"

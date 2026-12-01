@@ -6,12 +6,13 @@ browsers and the suite on one network share that limit.
 """
 import pytest
 
-NOT_REACHED = "the gateway could not query GitHub (60 requests per hour and public IP - used up?)"
+NOT_REACHED = "the gateway could not query GitHub"
 
 
 def release(gg, all_releases=False):
-    """The answer of /rest/github-release; skips the test if the gateway could not query GitHub."""
+    """The answer of /rest/github-release; skips the test - with the reason the gateway gives - if the
+    gateway could not query GitHub."""
     r = gg.get("/rest/github-release" + ("?all=true" if all_releases else ""), timeout=30)
     if r.get("success") is False:
-        pytest.skip(NOT_REACHED)
+        pytest.skip("%s: %s" % (NOT_REACHED, r.get("error_code") or r.get("error")))
     return r

@@ -75,6 +75,25 @@ def test_latest_release_is_checked(dev_gg):
     assert r["download_url"].endswith("/v" + r["version"] + "/" + asset)
 
 
+def test_release_check_that_fails_says_why(dev_gg):
+    """GitHub not reachable and GitHub's limit of requests used up are told apart; a limit names the time it
+    ends. Which of them the bench meets today is not in the hands of the test - a check that succeeds carries
+    no error at all."""
+    r = dev_gg.get("/rest/github-release", timeout=30)
+    if r["success"]:
+        assert "error" not in r and "error_code" not in r and "retry_at" not in r
+        return
+    assert r["error_code"] in ("unreachable", "rate_limited", "refused", "bad_answer")
+    assert r["error"], "a sentence for the user"
+    if r["error_code"] == "rate_limited":
+        assert "limit" in r["error"]
+        assert 0 < r["retry_at"] - time.time() < 3700, "GitHub's limit ends within the hour"
+    else:
+        assert "retry_at" not in r
+    if r["error_code"] == "unreachable":
+        assert "cannot reach GitHub" in r["error"]
+
+
 def test_all_releases_carry_only_firmware_files(dev_gg):
     r = github.release(dev_gg, all_releases=True)
     assert r["build_target"] == dev_gg.system_status()["build_target"]
