@@ -31,6 +31,8 @@ NEVER = 0xFFFF
 DECODED = "Data received successfully!"
 # what the test chooses in the editor for the old radio module, whose readout does not tell its line
 ROTARY = ("C", 3)
+OLD_MODULE = "sd-genius-plus-x-fm-basis.wav"
+RETRIES = 2  # how often "Retry" is clicked after a readout that failed
 
 
 def wav(sn, age, selftest, radio=FM_BASIS_X, radio_sn=0, line=(0, None, None), status=0, alarms=(0, 0), last_alarm=NEVER,
@@ -86,12 +88,12 @@ def front(dev_gg):
         yield tls
 
 
-def read_out(playwright, front, name, credentials, existing=None):
+def read_out(playwright, front, name, credentials, existing=None, rotary=ROTARY):
     """Open the smoke detector page with the file as microphone, read it out, add what was read. Returns
     what the page showed and what it sent. `existing`: smoke detectors the page is told the gateway has."""
     path = os.path.join(WAV_DIR, name)
     assert os.path.isfile(path), path  # the browser would play its test tone instead, without a word
-    seen = {"name": name, "statuses": [], "sent": [], "cut off": [], "errors": [], "follow-ups": []}
+    seen = {"name": name, "statuses": [], "sent": [], "cut off": [], "errors": [], "follow-ups": [], "retries": 0}
     browser = playwright.chromium.launch(headless=True, args=[
         "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
         "--use-file-for-fake-audio-capture=" + path])
@@ -128,13 +130,21 @@ def read_out(playwright, front, name, credentials, existing=None):
 
         status = page.locator("[role=dialog] [role=status]")
         status.wait_for(timeout=10000)
-        end = time.time() + 45
+        end = time.time() + 75
         while time.time() < end:
             text = status.inner_text().strip()
             if not seen["statuses"] or seen["statuses"][-1] != text:
                 seen["statuses"].append(text)
-            if text == DECODED or page.locator("[role=dialog] button:has-text('Retry')").count():
+            if text == DECODED:
                 break
+            retry = page.locator("[role=dialog] button:has-text('Retry')")
+            if retry.count():
+                # a readout can fail - a gap in the sound is a checksum error - and the dialog offers
+                # another try, which a user takes; the smoke detector keeps repeating itself
+                if seen["retries"] == RETRIES:
+                    break
+                seen["retries"] += 1
+                retry.click()
             page.wait_for_timeout(100)
         if seen["statuses"][-1] != DECODED:
             return seen
@@ -153,9 +163,9 @@ def read_out(playwright, front, name, credentials, existing=None):
         if page.locator("[role=dialog] input#location").count():
             seen["editor title"] = page.locator("[role=dialog]").first.inner_text().strip().splitlines()[0].strip()
             seen["editor"] = page.evaluate(INPUTS)
-            if "lineMajor" in seen["editor"]:
-                page.locator("select#lineMajor").select_option(ROTARY[0])
-                page.locator("select#lineMinor").select_option(str(ROTARY[1]))
+            if "lineMajor" in seen["editor"] and rotary:
+                page.locator("select#lineMajor").select_option(rotary[0])
+                page.locator("select#lineMinor").select_option(str(rotary[1]))
             if existing is None:
                 page.locator("[role=dialog] input#location").fill(LOCATION)
             save = next(b for b in ("Add", "Replace", "Save") if b in page.evaluate(BUTTONS))
@@ -223,8 +233,11 @@ def test_editor_shows_what_was_read_and_locks_it(readout, sent):
         assert editor["radioModuleSN"]["value"] == str(file["radio_sn"])
         assert editor["radioModuleSN"]["locked"]
     assert not editor["location"]["locked"]
-    # the rotary position is only asked for a radio module that does not tell it
+    # the rotary position is only asked for a radio module that does not tell it - and nothing is preset
     assert ("lineMajor" in editor) == (file["radio"] == FM_BASIS)
+    if file["radio"] == FM_BASIS:
+        assert editor["lineMajor"]["value"] == "", "not known"
+        assert editor["lineMinor"]["locked"], "no digit without a letter"
 
 
 # -- what the page sends to the gateway ------------------------------------------------------------------------
@@ -308,13 +321,33 @@ def test_unknown_alarm_line_is_offered_only_if_the_readout_names_one(readout, se
     else:
         assert offers == []
     assert not [text for text in readout["follow-ups"] if text.startswith("Set alarm line")], \
-        "the rotary position was chosen in the editor: not asked again"
+        "the rotary position is not asked for after saving"
 
 
 def test_nothing_was_written_to_the_gateway(readout, dev_gg):
     assert readout["cut off"] == []
     assert not [d for d in dev_gg.devices() if d["location"] == LOCATION]
     assert readout["errors"] == []
+
+
+# -- an old radio module, added without choosing a rotary position ------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def old_module_left_open(playwright_instance, front, admin_credentials):
+    return read_out(playwright_instance, front, OLD_MODULE, admin_credentials, rotary=None)
+
+
+def test_old_module_added_without_a_rotary_position_stores_none(old_module_left_open):
+    """Nothing was chosen: no position is sent - not the preset of a list, and not as entered by hand."""
+    assert len(old_module_left_open["sent"]) == 1
+    radio = old_module_left_open["sent"][0]["radioModule"]
+    assert radio["model"] == FM_BASIS and radio["sn"] == FILES[OLD_MODULE]["radio_sn"]
+    assert not radio.get("lineCharacter") and radio.get("lineNumber") is None
+    assert not radio.get("lineManual")
+    assert not radio.get("lineId")
+    assert old_module_left_open["follow-ups"] == [], "and nothing is asked after saving"
+    assert old_module_left_open["cut off"] == [] and old_module_left_open["errors"] == []
 
 
 # -- a readout that meets a smoke detector the gateway already has ----------------------------------------------

@@ -3,8 +3,7 @@
  *
  * Used by the smoke-detector list page and by the Overview (start page), so that adding or
  * editing a detector behaves identically no matter where the editor was opened from:
- * PUT the device, warn about faults, then either route old FM modules to manual line entry
- * or offer to register a newly seen alarm line.
+ * PUT the device, warn about faults, then offer to register a newly seen alarm line.
  */
 import type { Component } from 'svelte';
 import { modals } from 'svelte-modals';
@@ -13,11 +12,9 @@ import { geniusDevices } from '$lib/stores/geniusDevices.svelte';
 import type { GeniusDevice, HASettings } from '$lib/types/models';
 import { jsonDateReviver } from '$lib/utils/misc';
 import { getSmokeDetectorFaults, getRadioModuleFaults } from '$lib/utils/deviceStatus';
-import { isOldFmModule } from '$lib/genius/line';
 import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 import InfoDialog from '$lib/components/InfoDialog.svelte';
 import EditSmokeDetector from './EditSmokeDetector.svelte';
-import ManualLineEntry from './ManualLineEntry.svelte';
 import { authHeaders, fetchRegisteredLineIds, registerAlarmLine } from './restApi';
 import Cancel from '~icons/tabler/x';
 import Check from '~icons/tabler/check';
@@ -72,25 +69,6 @@ async function checkAndOfferAlarmLine(device: GeniusDevice) {
 	});
 }
 
-/** Old FM module whose rotary position is not known yet (no radio packet, no entry by hand) - needs attention. */
-function needsManualLineEntry(device: GeniusDevice): boolean {
-	return isOldFmModule(device.radioModule.model) && !device.radioModule.lineCharacter;
-}
-
-/** Open the manual line-entry dialog for an old FM module and persist the chosen line. */
-function offerManualLineEntry(device: GeniusDevice) {
-	modals.open(ManualLineEntry, {
-		title: 'Set alarm line',
-		geniusDevice: device,
-		saveButtonLabel: 'Save line',
-		onSave: async (updated: GeniusDevice) => {
-			const ok = await apiPutDevice(updated);
-			modals.close();
-			if (ok) notifications.success('Alarm line set.', 3000);
-		}
-	});
-}
-
 export function checkAndWarnDiagnostics(device: GeniusDevice, onDismiss: () => void): void {
 	if (!device.readoutTime) {
 		onDismiss();
@@ -120,17 +98,12 @@ export function checkAndWarnDiagnostics(device: GeniusDevice, onDismiss: () => v
 }
 
 /**
- * Post-save follow-ups after a readout/add/edit: warn on faults, then either route old
- * modules to manual line entry or offer to add a newly-seen alarm line.
+ * Post-save follow-ups after a readout/add/edit: warn on faults, then offer to add a newly-seen
+ * alarm line. The rotary position of an old radio module is not asked for: it can be set in the
+ * editor, and the gateway takes it from the radio packets of the module.
  */
 export function afterDeviceSaved(device: GeniusDevice) {
-	checkAndWarnDiagnostics(device, () => {
-		if (needsManualLineEntry(device)) {
-			offerManualLineEntry(device);
-		} else {
-			checkAndOfferAlarmLine(device);
-		}
-	});
+	checkAndWarnDiagnostics(device, () => checkAndOfferAlarmLine(device));
 }
 
 // ── Home Assistant entity-ID rename ────────────────────────────────────────────

@@ -1,8 +1,9 @@
 """A smoke detector with an old FM Basis radio module in the web interface.
 
 Old modules do not tell their alarm line in an acoustic readout: the gateway takes it and their rotary position
-from their radio packets; the rotary position can also be entered by hand. One made-up detector, nothing is
-transmitted - a learned alarm line or rotary position is set over REST, standing for one taken from a packet.
+from their radio packets; the rotary position can also be entered by hand - it need not be: the editor starts
+with "not known" and stores nothing nobody chose. One made-up detector, nothing is transmitted - a learned
+alarm line or rotary position is set over REST, standing for one taken from a packet.
 """
 import time
 
@@ -130,10 +131,54 @@ def test_changing_a_rotary_position_from_a_packet_counts_as_entered_by_hand(webu
     time.sleep(1)
 
 
+def test_editor_presets_no_rotary_position_and_saving_stores_none(webui, admin, dev_gg, detector):
+    """A position nobody chose must not be stored - least of all as entered by hand."""
+    webui.goto(admin, "/gateway/smoke-detectors", "button[aria-label='Edit smoke detector']", settle=1500)
+    assert admin.evaluate(CLICK_EDIT, NAME) < 99, "edit button of the detector found"
+    admin.wait_for_selector(DIALOG + " select#lineMajor", timeout=15000)
+    major, minor = admin.locator(DIALOG + " select#lineMajor"), admin.locator(DIALOG + " select#lineMinor")
+    assert major.input_value() == "" and major.locator("option:checked").inner_text() == "Not known"
+    assert minor.is_disabled(), "no digit without a letter"
+    assert "or leave it open" in dialog_text(admin)
+    admin.locator(DIALOG + " button[type=submit]").click()
+    time.sleep(3)
+
+    radio = dev_gg.device(DEVICE_ID)["radioModule"]
+    assert not radio.get("lineCharacter") and not radio.get("lineManual")
+    assert radio["lineId"] == testdata.TEST_LINE, "the alarm line ID is kept"
+    # the rotary position is not asked for after saving; the alarm line of the detector is not registered
+    # on Dev-GG, which the page offers to do - as for every other detector
+    admin.wait_for_timeout(1000)
+    asked = [dialog_text(admin)] if admin.locator(DIALOG).count() else []
+    assert not [text for text in asked if "Set alarm line" in text or "Rotary" in text], asked
+    if asked:
+        assert asked[0].startswith("Unknown Alarm Line detected")
+        admin.locator(DIALOG).get_by_role("button", name="Skip", exact=True).click()
+
+
+def test_rotary_position_entered_by_hand_can_be_taken_back(webui, admin, dev_gg, detector):
+    dev_gg.put_device(old_module_detector(line_id=testdata.TEST_LINE, rotary=("B", 4), manual=True))
+    time.sleep(1)
+    webui.goto(admin, "/gateway/smoke-detectors", "button[aria-label='Edit smoke detector']", settle=1500)
+    assert admin.evaluate(CLICK_EDIT, NAME) < 99, "edit button of the detector found"
+    admin.wait_for_selector(DIALOG + " select#lineMajor", timeout=15000)
+    assert admin.locator(DIALOG + " select#lineMajor").input_value() == "B"
+    assert admin.locator(DIALOG + " select#lineMinor").input_value() == "4"
+    admin.locator(DIALOG + " select#lineMajor").select_option("")
+    admin.locator(DIALOG + " button[type=submit]").click()
+    time.sleep(3)
+
+    radio = dev_gg.device(DEVICE_ID)["radioModule"]
+    assert not radio.get("lineCharacter") and not radio.get("lineManual")
+    dev_gg.put_device(old_module_detector(line_id=testdata.TEST_LINE))
+    time.sleep(1)
+
+
 def test_entering_the_rotary_position_keeps_the_learned_line(webui, admin, dev_gg, detector):
     webui.goto(admin, "/gateway/smoke-detectors", "button[aria-label='Edit smoke detector']", settle=1500)
     assert admin.evaluate(CLICK_EDIT, NAME) < 99, "edit button of the detector found"
     admin.wait_for_selector(DIALOG + " select#lineMinor", timeout=15000)
+    admin.locator(DIALOG + " select#lineMajor").select_option("A")
     admin.locator(DIALOG + " select#lineMinor").select_option("1")
     admin.locator(DIALOG + " button[type=submit]").click()
     time.sleep(3)

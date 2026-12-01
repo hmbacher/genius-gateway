@@ -293,6 +293,6 @@ export function lineMismatchWarningHtml(ls: ResolvedLineSetting): string {
 	);
 }
 
-/** Factory-default line for FM.Basis (rotary A.0). */
-export const DEFAULT_LINE_MAJOR = 'A';
+/** The digit the editor shows once a letter is chosen. No letter is preset: a rotary position
+ *  that nobody chose must not be stored as entered by hand. */
 export const DEFAULT_LINE_MINOR = 0;
