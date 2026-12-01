@@ -7,7 +7,8 @@ front of Dev-GG (bench/tls.py), because the web interface offers the readout onl
 
 Nothing is stored: the request that would save the smoke detector is answered by the test, which compares
 what the page sent with what the file holds. Every other request that would change something on Dev-GG
-is cut off and counted.
+is cut off and counted. Where a readout has to meet a smoke detector the gateway already has, the page is
+given a list with a made-up one - the gateway itself never holds it.
 """
 import datetime
 import json
@@ -85,9 +86,9 @@ def front(dev_gg):
         yield tls
 
 
-def read_out(playwright, front, name, credentials):
+def read_out(playwright, front, name, credentials, existing=None):
     """Open the smoke detector page with the file as microphone, read it out, add what was read. Returns
-    what the page showed and what it sent."""
+    what the page showed and what it sent. `existing`: smoke detectors the page is told the gateway has."""
     path = os.path.join(WAV_DIR, name)
     assert os.path.isfile(path), path  # the browser would play its test tone instead, without a word
     seen = {"name": name, "statuses": [], "sent": [], "cut off": [], "errors": [], "follow-ups": []}
@@ -102,6 +103,8 @@ def read_out(playwright, front, name, credentials):
         def requests_to_the_gateway(route):
             request = route.request
             path_ = request.url.split("/rest/", 1)[1]
+            if request.method == "GET" and path_ == "gateway-devices" and existing is not None:
+                return route.fulfill(json={"devices": existing, "isAlarming": False})
             if request.method == "GET" or path_ == "signIn":
                 return route.continue_()
             if request.method == "PUT" and path_ == "gateway-devices/device":
@@ -139,14 +142,24 @@ def read_out(playwright, front, name, credentials):
         seen["read at"] = datetime.datetime.now(datetime.timezone.utc)
 
         page.get_by_role("button", name="Continue").click()
-        page.wait_for_selector("[role=dialog]:has-text('Add smoke detector')")
-        page.wait_for_timeout(600)
-        seen["editor"] = page.evaluate(INPUTS)
-        if "lineMajor" in seen["editor"]:
-            page.locator("select#lineMajor").select_option(ROTARY[0])
-            page.locator("select#lineMinor").select_option(str(ROTARY[1]))
-        page.locator("[role=dialog] input#location").fill(LOCATION)
-        page.get_by_role("button", name="Add", exact=True).click()
+        page.wait_for_timeout(1500)
+        # a smoke detector or radio module the gateway already has: the page asks first
+        buttons = page.evaluate(BUTTONS)
+        answer = next((b for b in ("Update", "Replace") if b in buttons), None)
+        if answer and "Cancel" in buttons:
+            seen["question"] = " ".join(page.locator("[role=dialog]").first.inner_text().split())
+            page.locator("[role=dialog]").first.get_by_role("button", name=answer, exact=True).click()
+            page.wait_for_timeout(1200)
+        if page.locator("[role=dialog] input#location").count():
+            seen["editor title"] = page.locator("[role=dialog]").first.inner_text().strip().splitlines()[0].strip()
+            seen["editor"] = page.evaluate(INPUTS)
+            if "lineMajor" in seen["editor"]:
+                page.locator("select#lineMajor").select_option(ROTARY[0])
+                page.locator("select#lineMinor").select_option(str(ROTARY[1]))
+            if existing is None:
+                page.locator("[role=dialog] input#location").fill(LOCATION)
+            save = next(b for b in ("Add", "Replace", "Save") if b in page.evaluate(BUTTONS))
+            page.locator("[role=dialog]").first.get_by_role("button", name=save, exact=True).click()
 
         # what the page asks after saving: every dialog is noted and left without changing anything
         for _ in range(4):
@@ -302,3 +315,57 @@ def test_nothing_was_written_to_the_gateway(readout, dev_gg):
     assert readout["cut off"] == []
     assert not [d for d in dev_gg.devices() if d["location"] == LOCATION]
     assert readout["errors"] == []
+
+
+# -- a readout that meets a smoke detector the gateway already has ----------------------------------------------
+
+KNOWN_ID, KNOWN_LOCATION = 900260, "Regression Known"
+MET = "sd-battery-low.wav"
+
+
+def known(sn, radio_sn):
+    """A smoke detector as the gateway lists it, registered by hand some time ago."""
+    return {"id": KNOWN_ID, "location": KNOWN_LOCATION, "isAlarming": False, "registration": 2,
+            "smokeDetector": {"model": GENIUS_PLUS_X, "sn": sn, "productionDate": "2022-01-15T00:00:00.000Z"},
+            "radioModule": {"model": FM_BASIS_X, "sn": radio_sn}}
+
+
+@pytest.fixture(scope="module")
+def same_detector(playwright_instance, front, admin_credentials):
+    """The file is the smoke detector the gateway has under another location."""
+    file = FILES[MET]
+    return read_out(playwright_instance, front, MET, admin_credentials, existing=[known(file["sn"], file["radio_sn"])])
+
+
+@pytest.fixture(scope="module")
+def same_radio_module(playwright_instance, front, admin_credentials):
+    """The radio module of the file sits on another smoke detector in the gateway's list."""
+    return read_out(playwright_instance, front, MET, admin_credentials,
+                    existing=[known(80900260, FILES[MET]["radio_sn"])])
+
+
+def test_known_smoke_detector_is_updated_after_asking(same_detector):
+    file = FILES[MET]
+    assert same_detector["question"].startswith("Device already exists")
+    assert 'SN %d already exists at "%s"' % (file["sn"], KNOWN_LOCATION) in same_detector["question"]
+    assert "editor" not in same_detector, "an update needs no editor"
+    assert len(same_detector["sent"]) == 1
+    sent_ = same_detector["sent"][0]
+    assert (sent_["id"], sent_["location"]) == (KNOWN_ID, KNOWN_LOCATION), "it stays the smoke detector it was"
+    assert sent_["registration"] == ACOUSTIC and sent_["smokeDetector"]["batteryLowFault"] is True
+    assert sent_["radioModule"]["lineId"] == file["line"][0]
+    assert same_detector["cut off"] == [] and same_detector["errors"] == []
+
+
+def test_known_radio_module_on_another_smoke_detector_replaces_it_after_asking(same_radio_module):
+    file = FILES[MET]
+    assert same_radio_module["question"].startswith("Radio module already assigned")
+    assert 'SN %d is currently assigned to device at "%s"' % (file["radio_sn"], KNOWN_LOCATION) \
+        in same_radio_module["question"]
+    assert same_radio_module["editor title"] == "Replace smoke detector"
+    assert same_radio_module["editor"]["location"]["value"] == KNOWN_LOCATION
+    assert len(same_radio_module["sent"]) == 1
+    sent_ = same_radio_module["sent"][0]
+    assert (sent_["id"], sent_["location"]) == (KNOWN_ID, KNOWN_LOCATION), "place and position in the list are kept"
+    assert sent_["smokeDetector"]["sn"] == file["sn"], "with the smoke detector that was read"
+    assert same_radio_module["cut off"] == [] and same_radio_module["errors"] == []
