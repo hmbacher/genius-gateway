@@ -163,7 +163,49 @@ def store(dev_gg, broker, bench_env, serial_log):
         image.write(SINGLE, GARBAGE)
         plant(image)
         seen["garbage: devices"] = ids(dev_gg)
-        seen["garbage"] = listing(look())
+        image = look()
+        seen["garbage"] = listing(image)
+
+        # What a write leaves behind that a power cut ended. A file is the old or the new one, never half
+        # of it; the order of a write is: files of new and changed detectors, the index, removing the files
+        # of the detectors that went.
+
+        # 9. cut before the index was written: the file of a new detector (C) the index does not name and the
+        #    changed file of one it names (E); cut after it: a file that was not removed yet. And a file
+        #    that is no detector at all.
+        meta = json.loads(image.read(file_of(E)))["meta"]
+        image.write(file_of(C), json.dumps({"meta": meta, "item": testdata.detector(C, name("C"))}).encode())
+        changed = json.loads(image.read(file_of(E)))
+        changed["item"]["location"] = name("E written before the cut")
+        image.write(file_of(E), json.dumps(changed).encode())
+        image.write(DIRECTORY + "/leftover.tmp", b"half of something")
+        plant(image)
+        seen["cut: devices"] = dev_gg.devices()
+        seen["cut: reported"] = dev_gg.get(UNREADABLE)["devices"]
+        image = look()
+        seen["cut"] = listing(image)
+
+        # 10. the file of a detector the index names is not there at all
+        image.delete(file_of(D))
+        plant(image)
+        seen["missing: devices"] = ids(dev_gg)
+        seen["missing: reported"] = dev_gg.get(UNREADABLE)["devices"]
+        dev_gg.request("POST", ACKNOWLEDGE)
+        time.sleep(3)
+        image = look()
+        seen["missing"] = listing(image)
+
+        # 11. the index is damaged while the single file of an older firmware is still there - a list of its
+        #     own (detector D only), older than the files of the detectors
+        stale = json.dumps({"version": version, "devices": [testdata.detector(D, name("D"))]}).encode()
+        image.write(SINGLE, stale)
+        image.write(INDEX, b'{"format":1,"meta":{"version":3},"ord')
+        plant(image)
+        seen["index damaged: planted"] = stale
+        seen["index damaged: devices"] = dev_gg.devices()
+        seen["index damaged: reported"] = dev_gg.get(UNREADABLE)["devices"]
+        seen["index damaged"] = listing(look())
+        seen["index damaged: devices after another start"] = ids(dev_gg)
     finally:
         try:
             run.restore()
@@ -292,6 +334,49 @@ def test_single_file_that_is_no_list_is_not_taken_over(store):
     assert set(files) == {SINGLE, INDEX, file_of(E), file_of(D)}
     assert index_of(files)["single"] == {"size": len(GARBAGE), "crc": zlib.crc32(GARBAGE) & 0xFFFFFFFF}, \
         "noted as it is now: not looked at again with every start"
+
+
+# -- what a power cut during a write leaves behind -------------------------------------------------------------
+
+
+def test_files_the_index_does_not_name_are_removed_at_the_start(store):
+    """The file of a detector that was being added, one that was not removed yet, something that is no detector:
+    none of them becomes a smoke detector, and none of them stays."""
+    assert [d["id"] for d in store["cut: devices"]] == [E, D]
+    assert store["cut: reported"] == [], "nothing is lost, so nothing is reported"
+    files = store["cut"]
+    assert set(files) == {SINGLE, INDEX, file_of(E), file_of(D)}, "removed with the start, without a change of the list"
+    assert index_of(files)["order"] == [str(E), str(D)]
+
+
+def test_file_written_before_the_cut_counts(store):
+    """The index is written after the files: a changed detector whose file made it is the changed one."""
+    assert store["cut: devices"][0]["location"] == name("E written before the cut")
+    assert store["cut: devices"][1]["location"] == name("D")
+
+
+def test_missing_file_is_reported_like_a_damaged_one(store):
+    assert store["missing: devices"] == [E]
+    assert store["missing: reported"] == [{"id": D, "label": "%s (smoke detector %d)" % (name("D"), D + 80000000)}]
+    files = store["missing"]
+    assert set(files) == {SINGLE, INDEX, file_of(E)}
+    assert "unreadable" not in index_of(files) and index_of(files)["order"] == [str(E)]
+
+
+def test_damaged_index_takes_the_files_not_the_old_single_file(store):
+    """The single file is the list of the day it was split - everything changed since is in the files."""
+    devices = store["index damaged: devices"]
+    assert [d["id"] for d in devices] == [E], "not detector D of the old single file"
+    assert devices[0]["location"] == name("E written before the cut")
+    assert store["index damaged: reported"] == []
+    files = store["index damaged"]
+    assert set(files) == {SINGLE, INDEX, file_of(E)}
+    planted = store["index damaged: planted"]
+    assert files[SINGLE] == planted, "the single file is left alone"
+    index = index_of(files)
+    assert index["order"] == [str(E)], "the index is written again"
+    assert index["single"] == {"size": len(planted), "crc": zlib.crc32(planted) & 0xFFFFFFFF}
+    assert store["index damaged: devices after another start"] == [E], "and the single file is not taken over later"
 
 
 def test_flash_written_back_brings_everything_back(store):
