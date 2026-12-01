@@ -13,6 +13,7 @@
  **/
 
 #include <SystemHealthService.h>
+#include <SystemStatus.h>
 
 SystemHealthService::SystemHealthService(EventSocket *socket) : _socket(socket), _lastHealthUpdate(0)
 {
@@ -80,9 +81,10 @@ void SystemHealthService::updateSystemHealth()
     // Flash information
     doc["flash_size"] = ESP.getFlashChipSize();
     doc["flash_speed"] = ESP.getFlashChipSpeed();
-    doc["sketch_size"] = ESP.getSketchSize();
+    const uint32_t sketchSize = SystemStatus::sketchSize(); // asked once - see there
+    doc["sketch_size"] = sketchSize;
     doc["free_sketch_space"] = ESP.getFreeSketchSpace();
-    doc["sketch_usage_percent"] = (float)ESP.getSketchSize() / (ESP.getSketchSize() + ESP.getFreeSketchSpace()) * 100.0;
+    doc["sketch_usage_percent"] = (float)sketchSize / (sketchSize + ESP.getFreeSketchSpace()) * 100.0;
     
     // Task information
     doc["task_count"] = uxTaskGetNumberOfTasks();

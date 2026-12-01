@@ -42,6 +42,9 @@ public:
 
     void begin();
 
+    /// Size of the running firmware in bytes - asked from the core once, see SystemStatus.cpp.
+    static uint32_t sketchSize();
+
 private:
     PsychicHttpServer *_server;
     SecurityManager *_securityManager;

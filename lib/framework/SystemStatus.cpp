@@ -134,7 +134,7 @@ esp_err_t SystemStatus::systemStatus(PsychicRequest *request)
     root["used_heap"] = ESP.getHeapSize() - ESP.getFreeHeap();
     root["total_heap"] = ESP.getHeapSize();
     root["min_free_heap"] = ESP.getMinFreeHeap();
-    root["sketch_size"] = ESP.getSketchSize();
+    root["sketch_size"] = sketchSize();
     root["free_sketch_space"] = ESP.getFreeSketchSpace();
     root["sdk_version"] = ESP.getSdkVersion();
     root["arduino_version"] = ARDUINO_VERSION;
@@ -147,4 +147,19 @@ esp_err_t SystemStatus::systemStatus(PsychicRequest *request)
     root["uptime"] = millis() / 1000;
 
     return response.send();
+}
+
+// The core answers the question for the size of the firmware by reading the whole image from flash
+// and checking it - with every status request. The size does not change, so it is asked once.
+// It is asked again as long as the answer was 0: with the code in external RAM the image is read
+// while another task may be writing a file, the check then fails ("esp_image: Checksum failed"
+// in the log) and the core reports 0.
+uint32_t SystemStatus::sketchSize()
+{
+    static uint32_t size = 0;
+    if (size == 0)
+    {
+        size = ESP.getSketchSize();
+    }
+    return size;
 }
