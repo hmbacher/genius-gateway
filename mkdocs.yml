@@ -53,6 +53,7 @@ nav:
   - Development Insights:
     - development/index.md
     - Memory Considerations: development/memory.md # PSRAM strategy, design limits, no-PSRAM compatibility
+    - Saving the Device List: development/persistence.md # Writer task, a file per detector, code in PSRAM, before/after v1.6.2
     - Frontend Bundle Strategy: development/frontend-bundles.md # Single-bundle rationale, on-demand pdfmake loading, pattern for adding new heavy libraries
 
   - API Reference:
