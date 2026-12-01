@@ -67,6 +67,10 @@
 #define GATEWAY_DEVICES_RUNTIME_PATH        "/rest/gateway-devices/runtime"         ///< GET: what was heard of the supervised radio modules since the gateway started
 
 // Chunked import endpoints (let arbitrarily large device lists land without holding the whole payload in heap)
+/// GET: the smoke detectors whose file could not be read at start, until that is acknowledged
+#define GATEWAY_DEVICES_UNREADABLE_PATH     "/rest/gateway-devices/unreadable"
+/// POST: the loss has been seen - forget those smoke detectors
+#define GATEWAY_DEVICES_UNREADABLE_ACK_PATH "/rest/gateway-devices/unreadable/acknowledge"
 #define GATEWAY_DEVICES_IMPORT_BEGIN_PATH   "/rest/gateway-devices/import/begin"
 #define GATEWAY_DEVICES_IMPORT_CHUNK_PATH   "/rest/gateway-devices/import/chunk"
 #define GATEWAY_DEVICES_IMPORT_COMMIT_PATH  "/rest/gateway-devices/import/commit"

@@ -18,6 +18,7 @@
 #include <StatefulService.h>
 #include <FS.h>
 #include <DeferredWriter.h>
+#include <FSSplitStore.h>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -56,8 +57,67 @@ public:
         enableUpdateHandler();
     }
 
+    /**
+     * Keep the elements of one array of the state in a file each instead of the whole state in
+     * one file: a change of one element then writes one small file (see FSSplitStore.h). The
+     * single file stays where it is, as it was - for an older firmware. Call before
+     * readFromFS().
+     *
+     * @param arrayKey  The array of the JSON document of the state that is split
+     * @param idKey     The member of an element that names it (unique in the array)
+     * @param labeler   What a person calls an element, to name one that is lost (optional)
+     */
+    void setSplit(const char *arrayKey, const char *idKey, FSSplitStore::Labeler labeler = nullptr)
+    {
+        _split.reset(new FSSplitStore(_fs, _filePath, arrayKey, idKey));
+        _split->setLabeler(labeler);
+    }
+
+    /// With setSplit(): the elements that are lost because their file could not be read
+    std::vector<FSSplitStore::Unreadable> unreadableElements()
+    {
+        std::vector<FSSplitStore::Unreadable> lost;
+        if (_split)
+        {
+            xSemaphoreTake(_writeMutex, portMAX_DELAY);
+            lost = _split->unreadable();
+            xSemaphoreGive(_writeMutex);
+        }
+        return lost;
+    }
+
+    /// With setSplit(): the loss has been seen. The elements are forgotten and their files removed.
+    void acknowledgeUnreadableElements()
+    {
+        if (_split)
+        {
+            xSemaphoreTake(_writeMutex, portMAX_DELAY);
+            _split->acknowledgeUnreadable();
+            xSemaphoreGive(_writeMutex);
+            writeToFS();
+        }
+    }
+
     void readFromFS()
     {
+        if (_split)
+        {
+            JsonDocument jsonDocument;
+            const int64_t started = esp_timer_get_time();
+            if (_split->load(jsonDocument))
+            {
+                const unsigned long readMs = (unsigned long)((esp_timer_get_time() - started) / 1000);
+                JsonObject jsonObject = jsonDocument.as<JsonObject>();
+                _statefulService->updateWithoutPropagation(jsonObject, _stateUpdater, _filePath);
+                ESP_LOGI("FSPersistence", "%s: %u files read in %lu ms, state set up in %lu ms.", _filePath,
+                         (unsigned)_split->elements(), readMs,
+                         (unsigned long)((esp_timer_get_time() - started) / 1000) - readMs);
+                return;
+            }
+            // Not split yet (or an older firmware has changed the single file): read the single
+            // file below, the write after it splits it
+        }
+
         File settingsFile = _fs->open(_filePath, "r");
 
         if (settingsFile)
@@ -69,6 +129,10 @@ public:
                 JsonObject jsonObject = jsonDocument.as<JsonObject>();
                 _statefulService->updateWithoutPropagation(jsonObject, _stateUpdater, _filePath);
                 settingsFile.close();
+                if (_split)
+                {
+                    writeToFS();
+                }
                 return;
             }
             settingsFile.close();
@@ -153,8 +217,17 @@ public:
         }
         const int64_t started = esp_timer_get_time();
         const bool written = writeToFS();
-        ESP_LOGI("FSPersistence", "%s %s by the writer task (%s, %lu ms).", _filePath, written ? "written" : "NOT written",
-                 why, (unsigned long)((esp_timer_get_time() - started) / 1000));
+        const unsigned long ms = (unsigned long)((esp_timer_get_time() - started) / 1000);
+        if (_split)
+        {
+            ESP_LOGI("FSPersistence", "%s %s by the writer task (%s, %lu ms, %u files in %lu ms).", _filePath,
+                     written ? "written" : "NOT written", why, ms, (unsigned)_filesWritten, (unsigned long)_fileMs);
+        }
+        else
+        {
+            ESP_LOGI("FSPersistence", "%s %s by the writer task (%s, %lu ms).", _filePath, written ? "written" : "NOT written",
+                     why, ms);
+        }
         return written;
     }
 
@@ -178,7 +251,15 @@ public:
                                                                                                                   : FSWriteMode::NOW;
                                                                       if (mode == FSWriteMode::NOW)
                                                                       {
-                                                                          writeToFS();
+                                                                          const int64_t started = esp_timer_get_time();
+                                                                          const bool written = writeToFS();
+                                                                          if (_split)
+                                                                          {
+                                                                              ESP_LOGI("FSPersistence", "%s %s (%s, %lu ms, %u files in %lu ms).", _filePath,
+                                                                                       written ? "written" : "NOT written", originId.c_str(),
+                                                                                       (unsigned long)((esp_timer_get_time() - started) / 1000),
+                                                                                       (unsigned)_filesWritten, (unsigned long)_fileMs);
+                                                                          }
                                                                           return;
                                                                       }
                                                                       _dirtyChange = change;
@@ -201,6 +282,9 @@ private:
     std::atomic<uint32_t> _changes{0};    ///< Counts the changes of the state
     volatile uint32_t _dirtyChange = 0;   ///< The last change left to the writer task
     volatile uint32_t _writtenChange = 0; ///< The changes up to this one are on flash
+    std::unique_ptr<FSSplitStore> _split; ///< A file per element of one array instead of one file - see setSplit()
+    size_t _filesWritten = 0;             ///< With _split: the files the last write wrote (under _writeMutex)
+    uint32_t _fileMs = 0;                 ///< With _split: the time the last write spent in the file system
 
     /**
      * Serialize a document and write it to the file. `sequence` says which state it is - counted
@@ -211,6 +295,28 @@ private:
      */
     bool writeDocument(JsonDocument &jsonDocument, uint32_t sequence, uint32_t change)
     {
+        if (_split)
+        {
+            bool written = true;
+            xSemaphoreTake(_writeMutex, portMAX_DELAY);
+            if ((int32_t)(sequence - _writtenSequence) >= 0)
+            {
+                mkdirs();
+                written = _split->save(jsonDocument, &_filesWritten);
+                _fileMs = _split->lastFileMs();
+                if (written)
+                {
+                    _writtenSequence = sequence;
+                    if ((int32_t)(change - _writtenChange) > 0)
+                    {
+                        _writtenChange = change;
+                    }
+                }
+            }
+            xSemaphoreGive(_writeMutex);
+            return written;
+        }
+
         // Serialize into memory and write the file in one go. Serializing straight into the file hands
         // it over in very small pieces, each a write of its own for the file system: measured on a
         // 40 KB file 1.17 s instead of 0.83 s. Without memory for the buffer, write as before.

@@ -97,6 +97,20 @@ void GeniusDevicesService::begin()
     _eventSocket->registerEvent(DEVICE_RUNTIME_EVENT);
 
     _httpEndpoint.begin();
+
+    // The device list is kept as a file per smoke detector (the directory gateway-devices next to
+    // the settings files): a status change, an alarm, a renamed detector writes one file of a
+    // few KB, not the list - 188 KB for 50 detectors, 3.7 s of flash work. And a damaged file
+    // costs one detector, not all of them. GATEWAY_DEVICES_FILE itself stays as it was when the
+    // list was split, for an older firmware.
+    _fsPersistence.setSplit("devices", "id", [](JsonVariantConst device) -> String {
+        // To name a detector whose file is lost
+        String label = device["location"] | "";
+        const uint32_t sn = device["smokeDetector"]["sn"] | 0;
+        if (label.isEmpty())
+            return "Smoke detector " + String(sn);
+        return label + " (smoke detector " + String(sn) + ")";
+    });
     _fsPersistence.readFromFS();
 
     // Spawn the post-commit task - it sleeps on a notification and runs the
@@ -191,6 +205,35 @@ void GeniusDevicesService::begin()
                 default:
                     return replyJson(request, 500, "{\"success\":false}");
                 }
+            },
+            AuthenticationPredicates::IS_ADMIN));
+
+    // ---- GET /rest/gateway-devices/unreadable: detectors whose file could not be read at start ----
+    _server->on(
+        GATEWAY_DEVICES_UNREADABLE_PATH,
+        HTTP_GET,
+        _securityManager->wrapRequest(
+            [this](PsychicRequest *request) -> esp_err_t {
+                PsychicJsonResponse response(request, false);
+                JsonArray devices = response.getRoot().to<JsonObject>()["devices"].to<JsonArray>();
+                for (const FSSplitStore::Unreadable &lost : _fsPersistence.unreadableElements())
+                {
+                    JsonObject device = devices.add<JsonObject>();
+                    device["id"] = strtoul(lost.id.c_str(), nullptr, 10);
+                    device["label"] = lost.label;
+                }
+                return response.send();
+            },
+            AuthenticationPredicates::IS_ADMIN));
+
+    // ---- POST /rest/gateway-devices/unreadable/acknowledge: the loss has been seen ----
+    _server->on(
+        GATEWAY_DEVICES_UNREADABLE_ACK_PATH,
+        HTTP_POST,
+        _securityManager->wrapRequest(
+            [this](PsychicRequest *request) -> esp_err_t {
+                _fsPersistence.acknowledgeUnreadableElements();
+                return replyJson(request, 200, "{\"success\":true}");
             },
             AuthenticationPredicates::IS_ADMIN));
 
