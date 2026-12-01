@@ -299,3 +299,13 @@ To upload firmware manually:
     
     !!! warning "No Automatic Rollback"
         The firmware does not implement automatic rollback to the previous version. Always test new firmware builds on a development device before updating production devices.
+
+### Going Back to an Older Firmware
+
+An older firmware can be installed the same way as a newer one. One thing to know when going back to **v1.6.2 or older**:
+
+Newer versions store every smoke detector in a file of its own; up to v1.6.2 the device list was a single file. The update leaves that single file where it is and never changes it again. An older firmware therefore finds the smoke detectors **as they were on the day of the update** - detectors added later are missing, and changes made since (locations, status, activity log) are not there.
+
+To take the current list along, [export the smoke detectors](../features/device-management.md#exporting-configuration) before going back and import the file afterwards.
+
+Updating again later needs no preparation. If the older firmware has changed the device list, the gateway takes that list over; if it has not, the gateway goes on with the list it had before going back.

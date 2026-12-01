@@ -174,7 +174,7 @@ Genius packets repeat with high redundancy - a single physical event typically r
 
 Two things that look harmless cost far more than the whole handler, and both were in the RX task up to v1.6.2.
 
-**Writing to flash.** The device list is one file; with full activity logs it is about 3.7 KB per detector. Writing it took 0.2 s with two detectors, 0.8 s with eleven and 3.7 s with fifty - and the task that receives the packets wrote it itself, after the first copy of every frame that changed something. Every copy sent meanwhile was lost; with fifty detectors that is longer than a radio module repeats a frame, so a second event that fell into the write of the first could be lost for good.
+**Writing to flash.** Up to v1.6.2 the device list was one file; with full activity logs it is about 3.7 KB per detector. Writing it took 0.2 s with two detectors, 0.8 s with eleven and 3.7 s with fifty - and the task that receives the packets wrote it itself, after the first copy of every frame that changed something. Every copy sent meanwhile was lost; with fifty detectors that is longer than a radio module repeats a frame, so a second event that fell into the write of the first could be lost for good.
 
 Since then the RX task only marks the file as changed; a **writer task** of low priority writes it ([`lib/framework/DeferredWriter.h`](https://github.com/hmbacher/genius-gateway/blob/main/lib/framework/DeferredWriter.h)):
 
@@ -185,15 +185,35 @@ Since then the RX task only marks the file as changed; a **writer task** of low 
 - The state is only **copied** under its lock and serialized from the copy: 6.5 ms for fifty detectors instead of 233 ms for building the JSON under the lock, during which the RX task would wait for the list.
 - Every write carries a number counted under the lock of the state. A writer that comes with an older state than the one on flash leaves the file alone - two writers of one file can no longer leave the flash with what the RAM does not have any more.
 
-The flash driver still stops every task while it erases or programs a 4 KB block - about 35 ms each time, on both cores. With the writer task that is one short gap per block instead of one long gap for the whole file:
+The writer task alone does not make the write harmless: the flash driver stops every task while it erases or programs a 4 KB block - about 35 ms each time, on both cores, because the cache the code runs through is switched off meanwhile. That is one short gap per block instead of one long gap for the whole file. Two more things take care of the gaps:
 
-| Smoke detectors (file) | Copies of 600 received while the list is written | Up to v1.6.2 |
+**A file per smoke detector.** The device list is kept as a file per detector in `/config/gateway-devices`, next to an index with the order ([`lib/framework/FSSplitStore.h`](https://github.com/hmbacher/genius-gateway/blob/main/lib/framework/FSSplitStore.h)). A status change, an alarm, a renamed detector writes the one file of that detector - a block or two instead of 46 for a list of fifty. Which files changed is found by a checksum of what each file holds; new and changed files are written first, the index after them, the files of removed detectors last, so that a power cut at any point leaves a state that can be read. A file that cannot be read costs that one detector - [administrators are told](../features/device-management.md#a-detector-reported-as-lost) - and no longer the list. The single file of the older versions stays as it was when the list was split, for [going back to an older firmware](../setup/system.md#going-back-to-an-older-firmware).
+
+**Code in PSRAM.** On the boards with 8 MB of PSRAM (`gg-v1_0`, `seeed-xiao-esp32s3`) code and constants are copied to PSRAM at start and run from there (`CONFIG_SPIRAM_XIP_FROM_PSRAM`). The cache then stays on while the flash is written, and no task is stopped at all. It takes about 3.2 MB of the PSRAM. The board with 2 MB of PSRAM cannot hold the code and the one without PSRAM has none: there the gaps remain, one or two per event.
+
+Copies of one frame received out of 600, sent 10 ms apart while the change they bring is written (device list as one file):
+
+| Smoke detectors (file) | Up to v1.6.2 | Writer task | Writer task, code in PSRAM |
+| --- | --- | --- | --- |
+| 2 (7.5 KB) | 579 | 588 | 598 |
+| 11 (41 KB) | 513 | 543 | 598 |
+| 50 (188 KB) | 220 | 368 | 598 |
+
+The two copies that are missing in the last column are lost while the first copy is handled, not while the flash is written. With a file per detector on top the picture is the same - 598 to 600 of 600 with fifty detectors, also for an alarm, which is written while its copies still come in.
+
+What the file per detector costs and saves, measured with fifty detectors with full activity logs:
+
+| | One file (up to v1.6.2) | A file per detector |
 | --- | --- | --- |
-| 2 (7.5 KB) | 588 | 579 |
-| 11 (41 KB) | 543 | 513 |
-| 50 (188 KB) | 368 | 220 |
+| Flash work for one changed detector | 3.7 s | 0.07 s; about every seventh time 0.7 s and now and then 3.5 s, when the file system tidies up |
+| The same including building the JSON and finding what changed | about 4 s | 0.45 s |
+| Import of the whole list | about 4 s | 6 s |
+| Reading the list at start | not measured | 0.8 s |
+| Space on the file system | 188 KB | 250 KB |
 
-What matters more than the count: a frame that is repeated for 100 ms gets through whatever the size of the list, and a second event right after the first arrives - with eleven detectors and more it used to be lost when it was sent for less than the write took.
+The 0.45 s are mostly computing, not flash: to find the detector that changed, the list is serialized detector by detector and compared with the checksums. That runs in the writer task at low priority (or in the request that made the change) and does not hold the lock of the list.
+
+Two settings of the file system belong to it (`platformio.ini`): its buffers hold a whole 4 KB block instead of 512 bytes, and it keeps no time stamp per file. With the defaults the import took 18 s, the tidying-up 1 to 3 s and reading the list at start 1.6 s. Reading it through the `File` class of the Arduino core, which looks a file up three times for one open, took twice as long again - which is why the store uses `open()` / `read()` / `write()` directly.
 
 **Printing a log line.** One line of 200 characters takes 17 ms on the serial port. The status change printed one - while it held the lock of the device list - and the two copies after it were lost every time; handling the first copy took 18.7 ms instead of 1.9 ms. Whatever the RX task executes logs with `DEFER_LOGx` ([`src/DeferredLog.h`](https://github.com/hmbacher/genius-gateway/blob/main/src/DeferredLog.h)): the line goes into a ring of entries and is printed by another task, with the time and the place it was logged at. The regression suite checks the sources of the functions the RX task runs for direct log output.
 
@@ -216,8 +236,9 @@ Measured on the Genius Gateway hardware with 50 configured smoke detectors, each
 | Internal RAM max alloc block | ~31 KB | - |
 | PSRAM used | ~280 KB (3.4 % of 8 MB) | ~315-345 KB |
 | PSRAM used, highest mark | ~750 KB (import of the whole list, a detector saved) | ~750 KB |
+| PSRAM taken by code and constants | ~3.2 MB (`gg-v1_0`, `seeed-xiao-esp32s3`) | - |
 
-The largest internal allocation block stays above the ~10 KB working set mbedTLS needs for a handshake, and PSRAM has more than ten times the headroom that is consumed even at the highest mark. The device list itself is 185 KB as JSON. The difference to v1.6.2 is [Layer 4](#layer-4-no-copies-of-constant-texts-per-device); the highest mark of the PSRAM was measured before that change.
+The largest internal allocation block stays above the ~10 KB working set mbedTLS needs for a handshake. Of the 8 MB of PSRAM the code takes about 3.2 MB (see [Code in PSRAM](#what-the-rx-task-must-not-do)); the System Status shows the remaining 5.2 MB as the size of the PSRAM. Even at the highest mark less than a sixth of that is in use. The device list itself is 185 KB as JSON. The difference to v1.6.2 in internal RAM is [Layer 4](#layer-4-no-copies-of-constant-texts-per-device); the highest mark of the PSRAM was measured before that change.
 
 With an empty device list the same firmware has ~146 KB of internal RAM free and uses ~67 KB of PSRAM.
 

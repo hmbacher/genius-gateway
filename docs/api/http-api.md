@@ -41,6 +41,8 @@ Authorization: Bearer <token>
 | `/rest/gateway-devices/import/commit` | POST | 🛡️ | Replace the device list with the imported devices |
 | `/rest/gateway-devices/import/abort` | POST | 🛡️ | Discard the running import |
 | `/rest/gateway-devices/runtime` | GET | 🔒 | Last seen / signal of supervised radio modules |
+| `/rest/gateway-devices/unreadable` | GET | 🛡️ | Smoke detectors whose stored data could not be read |
+| `/rest/gateway-devices/unreadable/acknowledge` | POST | 🛡️ | Confirm the loss of those smoke detectors |
 | `/rest/alarm-lines` | GET | 🔒 | Read the alarm lines (RF groups) |
 | `/rest/alarm-lines` | POST | 🛡️ | Replace the alarm lines |
 | `/rest/alarm-lines/do` | POST | 🛡️ | Execute alarm line actions |
@@ -294,6 +296,39 @@ Authorization: Bearer <token>
 - `id` - Device id of the smoke detector
 - `lastSeen` - Last packet the detector's radio module originated or transmitted
 - `rssi`, `rssiTime` - Signal strength in dBm of the last packet the module transmitted itself, and when. Missing while the module was only heard through another module that forwarded its packet
+
+---
+
+#### `/rest/gateway-devices/unreadable`
+- **Method:** GET
+- **Auth:** 🛡️ Admin
+- **Description:** The gateway stores every smoke detector in a file of its own. A detector whose file could not be read when the gateway started is missing in the device list; it is listed here until the loss is confirmed. The web interface shows these detectors to administrators in a dialog
+
+**Response:**
+```json
+{
+  "devices": [
+    {
+      "id": 1234567890,
+      "label": "Kitchen (smoke detector 12345678)"
+    }
+  ]
+}
+```
+
+- `id` - Device id the smoke detector had
+- `label` - Location and serial number of the smoke detector, as they were stored last
+
+The list is empty when nothing was lost.
+
+---
+
+#### `/rest/gateway-devices/unreadable/acknowledge`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Confirms the loss: the detectors are no longer reported and what is left of their files is removed
+
+**Response:** 200 OK with `{"success": true}`
 
 ---
 

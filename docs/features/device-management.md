@@ -421,6 +421,18 @@ You can import a previously exported device configuration:
 
 From step 2 on the gateway works on its own - **Hide** closes the dialog without interrupting it. If all goes well, a short notification confirms the import; if Home Assistant could not be updated or the gateway did not confirm the save, the dialog comes back with the result. The import is only reported as done once the gateway has confirmed that the list is saved.
 
+## A Detector Reported as Lost
+
+The gateway stores every smoke detector in a file of its own. Should one of these files be unreadable when the gateway starts - a damaged flash block, for example - only that detector is lost; the others are loaded as usual.
+
+Administrators are told in a dialog that names the detector by its location and serial number. It comes up on every page load until an administrator dismisses it:
+
+![Dialog about a smoke detector whose stored data is lost](../assets/images/software/gg-device-lost.png)
+
+- The detector is **no longer in the device list**. A packet from it is handled like one from an unknown smoke detector (see [Automatic Device Discovery](#automatic-device-discovery))
+- **Add it again** - manually, by an acoustic readout or from its next alarm - or [import](#importing-configuration) a backup of the smoke detectors
+- Dismissing the dialog confirms the loss: the gateway stops reporting the detector and removes what is left of its file
+
 ## Generating a PDF Report
 
 Click the :tabler-file-type-pdf: **Generate PDF Report** button in the toolbar to produce a printable audit document. A progress dialog steps through fetching data and building the file; the PDF downloads automatically when complete.
