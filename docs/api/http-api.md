@@ -1028,11 +1028,12 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 #### `/rest/wifiStatus`
 - **Method:** GET
 - **Auth:** 🔒 User
-- **Description:** Get current WiFi connection status
+- **Description:** Get current WiFi connection status. `hostname` is the host name of the gateway - it is always there, the other fields only while the gateway is connected
 - **Response:**
 ```json
 {
   "status": 0-5,
+  "hostname": "genius-gateway",
   "local_ip": "192.168.1.100",
   "mac_address": "AA:BB:CC:DD:EE:FF",
   "rssi": -45,

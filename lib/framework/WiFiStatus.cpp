@@ -67,6 +67,8 @@ esp_err_t WiFiStatus::wifiStatus(PsychicRequest *request)
     JsonObject root = response.getRoot();
     wl_status_t status = WiFi.status();
     root["status"] = (uint8_t)status;
+    // The host name is no secret: who needs only the name does not have to read the WiFi settings
+    root["hostname"] = WiFi.getHostname();
     if (status == WL_CONNECTED)
     {
         root["local_ip"] = WiFi.localIP().toString();

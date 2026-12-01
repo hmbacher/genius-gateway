@@ -1,5 +1,6 @@
 export type WifiStatus = {
 	status: number;
+	hostname?: string;
 	local_ip: string;
 	mac_address: string;
 	rssi: number;

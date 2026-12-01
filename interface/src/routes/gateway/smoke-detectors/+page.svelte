@@ -17,7 +17,7 @@
 		AlarmLine,
 		ReportSettings,
 		StaticSystemInformation,
-		WifiSettings,
+		WifiStatus,
 		ConfigCheckProbeEvent,
 		ConfigCheckResponder
 	} from '$lib/types/models';
@@ -961,16 +961,17 @@
 					const [reportRes, systemRes, wifiRes] = await Promise.all([
 						fetch('/rest/report-settings', { headers }),
 						fetch('/rest/systemStatus', { headers }),
-						fetch('/rest/wifiSettings', { headers })
+						fetch('/rest/wifiStatus', { headers })
 					]);
 					const reportSettings: ReportSettings = await reportRes.json();
 					const systemInfo: StaticSystemInformation = await systemRes.json();
-					const wifiSettings: WifiSettings = await wifiRes.json();
+					// only the host name is needed: the WiFi status has it, without the WiFi passwords
+					const wifiStatus: WifiStatus = await wifiRes.json();
 					const { generateSmokeDetectorReport } = await import('./pdfReport');
 					await generateSmokeDetectorReport(
 						devices,
 						reportSettings,
-						{ hostname: wifiSettings.hostname, firmwareVersion: systemInfo.firmware_version },
+						{ hostname: wifiStatus.hostname ?? '', firmwareVersion: systemInfo.firmware_version },
 						onProgress
 					);
 				} finally {

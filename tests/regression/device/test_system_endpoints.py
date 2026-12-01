@@ -113,6 +113,7 @@ def test_all_releases_carry_only_firmware_files(dev_gg):
 
 def test_wifi_status_describes_the_connection(dev_gg):
     w = dev_gg.get("/rest/wifiStatus")
+    assert w["hostname"] and " " not in w["hostname"], "the host name - without a need to read the WiFi settings"
     assert w["status"] == 3, "connected"
     assert w["mac_address"].replace(":", "").lower() == dev_gg.mac_id
     assert w["local_ip"] == urlparse(dev_gg.base).hostname
