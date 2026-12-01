@@ -38,7 +38,7 @@ Resets all settings to factory defaults, including:
 
 ## :tabler-cpu: Radio (CC1101)
 
-The CC1101 page provides runtime SPI pin configuration for the CC1101 radio transceiver and lets you switch the radio off for a limited time. This page is only accessible to administrators.
+The CC1101 page provides runtime SPI pin configuration for the CC1101 radio transceiver, lets you switch the radio off for a limited time and shows what the reception counted. This page is only accessible to administrators.
 
 ![Radio (CC1101)](../assets/images/software/gg-system-cc1101.png)
 
@@ -99,6 +99,15 @@ To switch the radio off, choose the time (15 minutes to 4 hours) and click **Swi
 
 ![Radio (CC1101) while the radio is switched off](../assets/images/software/gg-system-cc1101-radio-off.png)
 
+The banner on another page, here the overview:
+
+![Banner while the radio is switched off](../assets/images/software/gg-radio-off-banner.png)
+
+The radio comes back by itself when the time is up, and with every restart of the gateway - the setting is not stored, so a gateway cannot stay deaf by mistake. It cannot be switched off while a smoke detector is alarming: the end of the alarm would not be heard.
+
+!!! warning "No alarms while the radio is off"
+    What the smoke detectors send while the radio is off is lost for the gateway. The states it shows afterwards are those from before; changes during that time (a status flag, an alarm that started and ended) are not caught up.
+
 ### Reception
 
 The card **Reception** shows what the gateway counted while receiving since its start. The numbers are refreshed every five seconds while the page is open and start at zero with every restart. What a counter means is behind the :tabler-info-circle: icon next to it.
@@ -114,15 +123,6 @@ The card **Reception** shows what the gateway counted while receiving since its 
 | Packets not sent to logger clients | A client of the [WebSocket logger](../features/websocket-interface.md) did not take the packets as fast as they came |
 
 Wrong checksums, overflows and restarts are normal on a radio band the smoke detectors share with other devices - a few per hour say nothing about the gateway. *Packets not handled* is the one counter that should stay at zero: it is shown in red if it is not.
-
-The banner on another page, here the overview:
-
-![Banner while the radio is switched off](../assets/images/software/gg-radio-off-banner.png)
-
-The radio comes back by itself when the time is up, and with every restart of the gateway - the setting is not stored, so a gateway cannot stay deaf by mistake. It cannot be switched off while a smoke detector is alarming: the end of the alarm would not be heard.
-
-!!! warning "No alarms while the radio is off"
-    What the smoke detectors send while the radio is off is lost for the gateway. The states it shows afterwards are those from before; changes during that time (a status flag, an alarm that started and ended) are not caught up.
 
 ## :tabler-report-analytics: System Metrics
 
