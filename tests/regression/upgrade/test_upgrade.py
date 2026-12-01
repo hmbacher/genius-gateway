@@ -84,9 +84,22 @@ def test_detector_without_readout_gets_no_status(upgrade):
 
 
 def test_rotary_position_entered_by_hand_survives(upgrade):
+    if starting_before(upgrade, "1.4.1"):
+        pytest.skip("applies to upgrades from v1.4.1 on: before, a rotary position could not be entered by hand")
     radio = devices(upgrade.new_state)[900203]["radioModule"]
     assert (radio["lineCharacter"], radio["lineNumber"], radio["lineManual"]) == ("B", 2, True)
     assert radio["lineId"] == TEST_LINE
+
+
+def test_line_of_an_old_module_from_a_readout_is_dropped(upgrade):
+    """Up to v1.4.0 an old radio module got its alarm line from the acoustic readout, which does not carry
+    it reliably. That line is not taken over - and not passed off as entered by hand."""
+    only_from_before(upgrade, "1.4.1", "the line of an old module came from the readout")
+    assert devices(upgrade.old_state)[900203]["radioModule"].get("lineCharacter") == "B", "v1.4.0 held the line"
+    radio = devices(upgrade.new_state)[900203]["radioModule"]
+    assert not radio.get("lineId")
+    assert not radio.get("lineCharacter") and not radio.get("lineNumber")
+    assert not radio.get("lineManual")
 
 
 def test_devices_file_is_not_downgraded(upgrade):
@@ -106,7 +119,7 @@ def test_settings_survive(upgrade):
         assert {key: new[key] for key in old} == old, name
 
 
-# -- configuration: from releases before v1.6.0 (devices file version 2) ----------------------------------
+# -- configuration: from releases before v1.6.0 (devices file version 1 or 2) -----------------------------
 
 
 def test_devices_file_is_converted(upgrade):
