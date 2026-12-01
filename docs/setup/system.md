@@ -101,7 +101,7 @@ To switch the radio off, choose the time (15 minutes to 4 hours) and click **Swi
 
 ### Reception
 
-The card **Reception** shows what the gateway counted while receiving since its start. The numbers are refreshed every five seconds while the page is open and start at zero with every restart.
+The card **Reception** shows what the gateway counted while receiving since its start. The numbers are refreshed every five seconds while the page is open and start at zero with every restart. What a counter means is behind the :tabler-info-circle: icon next to it.
 
 | Counter | Meaning |
 | --- | --- |

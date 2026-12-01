@@ -8,6 +8,7 @@
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import NoteBox from '$lib/components/NoteBox.svelte';
+	import InfoPopover from '$lib/components/InfoPopover.svelte';
 	import RadioOffCountdown from '$lib/components/RadioOffCountdown.svelte';
 	import IconEarOff from '~icons/tabler/ear-off';
 	import IconEar from '~icons/tabler/ear';
@@ -55,22 +56,26 @@
 	}
 </script>
 
-<SettingsCard collapsible={false}>
+<!-- The explanation opens below its icon: it must not be cut off at the edge of the card -->
+<SettingsCard collapsible={false} overflowX="visible" overflowY="visible">
 	{#snippet icon()}
 		<IconEarOff class="h-6 w-6" />
 	{/snippet}
 	{#snippet title()}
-		<span>Radio Off</span>
+		<span class="inline-flex items-center gap-1">
+			Radio Off
+			<InfoPopover label="About switching the radio off">
+				<p>
+					Switches the radio off for a limited time. The gateway then receives no alarms and no
+					status of the smoke detectors, and it sends nothing. This is meant for tests in which
+					this gateway must not react to radio traffic. The radio comes back by itself when the
+					time is up, and with every restart of the gateway.
+				</p>
+			</InfoPopover>
+		</span>
 	{/snippet}
 
 	<div class="flex w-full flex-col space-y-4" data-radio-off-card>
-		<p class="text-sm">
-			Switches the radio off for a limited time. The gateway then receives no alarms and no
-			status of the smoke detectors, and it sends nothing. This is meant for tests in which this
-			gateway must not react to radio traffic. The radio comes back by itself when the time is
-			up, and with every restart of the gateway.
-		</p>
-
 		{#if cc1101Status.off}
 			<NoteBox tone="warning" icon={IconEarOff}>
 				The radio is off. On again in <RadioOffCountdown />.

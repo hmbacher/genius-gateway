@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { user } from '$lib/stores/user';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import InfoPopover from '$lib/components/InfoPopover.svelte';
 	import IconAntenna from '~icons/tabler/antenna';
 	import IconAlert from '~icons/tabler/alert-triangle';
 
@@ -115,42 +116,43 @@
 	);
 </script>
 
-<SettingsCard collapsible={false}>
+<!-- The explanations open below their icon: they must not be cut off at the edge of the card -->
+<SettingsCard collapsible={false} overflowX="visible" overflowY="visible">
 	{#snippet icon()}
 		<IconAntenna class="h-6 w-6" />
 	{/snippet}
 	{#snippet title()}
-		<span>Reception</span>
+		<span class="inline-flex items-center gap-1">
+			Reception
+			<InfoPopover label="About the reception counters">
+				<p>
+					What the gateway counted while receiving, since its start. Wrong checksums and a few
+					overflows are normal on a radio band shared with other devices; packets that were not
+					handled are not.
+				</p>
+			</InfoPopover>
+		</span>
 	{/snippet}
 
-	<div class="flex w-full flex-col space-y-4" data-radio-statistics>
-		<p class="text-sm">
-			What the gateway counted while receiving, since its start. Wrong checksums and a few
-			overflows are normal on a radio band shared with other devices; packets that were not
-			handled are not.
-		</p>
-
+	<div class="flex w-full flex-col space-y-3" data-radio-statistics>
 		{#if statistics}
-			<div class="overflow-x-auto">
-				<table class="table-sm table">
-					<tbody>
-						{#each rows as row (row.key)}
-							<tr data-statistic={row.key}>
-								<td>
-									<div class="font-medium">{row.label}</div>
-									<div class="text-xs opacity-70">{row.note}</div>
-								</td>
-								<td class="text-right font-mono" class:text-error={row.alert} data-statistic-value>
-									{count(row.value)}
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
+			<div class="divide-base-300 flex flex-col divide-y">
+				{#each rows as row (row.key)}
+					<div class="flex items-center justify-between gap-3 py-1.5" data-statistic={row.key}>
+						<span class="inline-flex items-center gap-1 text-sm">
+							{row.label}
+							<InfoPopover label="About: {row.label}">
+								<p>{row.note}</p>
+							</InfoPopover>
+						</span>
+						<span class="font-mono text-sm" class:text-error={row.alert} data-statistic-value>
+							{count(row.value)}
+						</span>
+					</div>
+				{/each}
 			</div>
 			<p class="text-xs opacity-70" data-statistics-since>
-				Counted for {since(statistics.uptime)}, since the start of the gateway. Updated every
-				{REFRESH_MS / 1000} seconds.
+				Counted for {since(statistics.uptime)}, since the start of the gateway.
 			</p>
 		{/if}
 

@@ -179,3 +179,14 @@ def test_switching_off_and_on_again_on_the_radio_page(webui, admin, dev_gg):
 
 def test_no_page_errors(webui):
     assert webui.errors == []
+
+
+def test_what_the_card_is_for_is_behind_the_icon_in_its_title(webui, admin):
+    """The card has the control; the explanation opens from the icon next to its title."""
+    webui.goto(admin, "/system/cc1101", CARD)
+    about = "The radio comes back by itself when the time is up"
+    assert admin.get_by_text(about).count() == 0
+    admin.locator("button[aria-label='About switching the radio off']").click()
+    assert admin.get_by_text(about).is_visible()
+    admin.keyboard.press("Escape")
+    assert admin.get_by_text(about).count() == 0
