@@ -17,6 +17,7 @@
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import InfoDialog from '$lib/components/InfoDialog.svelte';
+	import { escapeHtml } from '$lib/genius/entityRename';
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
 	import EditAlarmLine from './EditAlarmLine.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
@@ -422,6 +423,73 @@
 		);
 	}
 
+	/** Replace the alarm lines of the gateway by those of a file. */
+	async function importAlarmLines(fromFile: AlarmLines) {
+		const ok = await postAlarmLines(fromFile, { suppressNotifications: true });
+		if (ok) {
+			notifications.success('Alarm lines imported.', 3000);
+		} else {
+			await getAlarmLines();
+			modals.open(InfoDialog, {
+				title: 'Import failed',
+				message: 'The file could not be imported. Please try exporting a fresh backup.',
+				variant: 'error',
+				onDismiss: () => modals.close()
+			});
+		}
+	}
+
+	/**
+	 * A file replaces all alarm lines at once: say what goes before it does. Asked whenever the
+	 * gateway has alarm lines - a wrong file would remove every one of them, and with it its
+	 * device in Home Assistant.
+	 */
+	function confirmImport(fromFile: AlarmLines) {
+		const inFile = new Map(fromFile.lines.map((l) => [l.id >>> 0, l]));
+		const removed = alarmLines.lines.filter((l) => !inFile.has(l.id >>> 0));
+		const renamed = alarmLines.lines.filter(
+			(l) => inFile.has(l.id >>> 0) && inFile.get(l.id >>> 0)!.name !== l.name
+		);
+		const lines = (n: number) => `${n} alarm line${n === 1 ? '' : 's'}`;
+		const list = (items: string[]) => '<ul>' + items.map((i) => '<li>' + i + '</li>').join('') + '</ul>';
+
+		let message =
+			`The file holds ${lines(fromFile.lines.length)}. They replace the ` +
+			`${lines(alarmLines.lines.length)} of the gateway.`;
+		if (removed.length > 0) {
+			message +=
+				'<br><br><strong>Removed</strong> - not in the file:' +
+				list(removed.map((l) => `${escapeHtml(l.name)} (${l.id >>> 0})`));
+		}
+		if (renamed.length > 0) {
+			message +=
+				(removed.length > 0 ? '' : '<br><br>') +
+				'<strong>Renamed:</strong>' +
+				list(
+					renamed.map(
+						(l) =>
+							`${escapeHtml(l.name)} &rarr; ${escapeHtml(inFile.get(l.id >>> 0)!.name)} (${l.id >>> 0})`
+					)
+				);
+		}
+		if (removed.length === 0 && renamed.length === 0) {
+			message += '<br><br>No alarm line of the gateway is removed or renamed.';
+		}
+
+		modals.open(ConfirmDialog, {
+			title: 'Replace alarm lines?',
+			message,
+			labels: {
+				cancel: { label: 'Abort', icon: Cancel },
+				confirm: { label: 'Replace', icon: Check }
+			},
+			onConfirm: async () => {
+				modals.close();
+				await importAlarmLines(fromFile);
+			}
+		});
+	}
+
 	let files = $state<FileList | undefined>(undefined);
 	let fileInput = $state<HTMLInputElement | undefined>(undefined);
 
@@ -439,19 +507,10 @@
 				const parsedData = JSON.parse(fileContent, jsonDateReviver);
 				if (!isValidAlarmLines(parsedData)) {
 					notifications.error('Invalid alarm lines format.', 3000);
+				} else if (alarmLines.lines.length > 0) {
+					confirmImport(parsedData);
 				} else {
-					const ok = await postAlarmLines(parsedData, { suppressNotifications: true });
-					if (ok) {
-						notifications.success('Alarm lines imported.', 3000);
-					} else {
-						await getAlarmLines();
-						modals.open(InfoDialog, {
-							title: 'Import failed',
-							message: 'The file could not be imported. Please try exporting a fresh backup.',
-							variant: 'error',
-							onDismiss: () => modals.close()
-						});
-					}
+					await importAlarmLines(parsedData);
 				}
 			} catch (error) {
 				console.error('Error parsing file:', error);

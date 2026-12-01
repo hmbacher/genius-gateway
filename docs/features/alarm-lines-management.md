@@ -217,14 +217,15 @@ This file contains all alarm line configurations and can be used for backup or m
 ### Importing Alarm Lines from File
 
 !!! warning "Import Replaces All Alarm Lines"
-    Importing alarm lines **replaces** the current configuration entirely. All existing alarm lines will be overwritten with the imported data.
+    Importing alarm lines **replaces** the current configuration entirely. All existing alarm lines will be overwritten with the imported data. An alarm line that is not in the file is removed - and with it its device in Home Assistant.
 
 To restore alarm lines from a previously exported file:
 
 1. Click the :tabler-folder-open: **Load alarm lines from file** button in the top-right corner
 2. Select a valid alarm lines file from your computer
-3. The gateway validates and imports the configuration
-4. All existing alarm lines are replaced with the imported ones
+3. If the gateway already has alarm lines, a dialog asks before anything is replaced. It tells how many alarm lines the file holds and lists the alarm lines of the gateway that would be **removed** (not in the file) or **renamed**. **Abort** leaves everything as it is
+4. The gateway validates and imports the configuration
+5. All existing alarm lines are replaced with the imported ones
 
 ## Alarm Line Actions
 
