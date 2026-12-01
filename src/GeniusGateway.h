@@ -29,6 +29,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <freertos/idf_additions.h>
 #include <ESP32SvelteKit.h>
 #include <WSLogger.h>
 #include <VisualizerSettingsService.h>
@@ -51,6 +53,12 @@
 #define RX_TASK_PRIORITY 20      ///< Priority level for RX task
 #define RX_TASK_CORE_AFFINITY 1  ///< CPU core affinity for RX task (0 or 1)
 #define RX_TASK_NAME "genius-rx" ///< Name identifier for RX task
+
+#define HANDLE_TASK_STACK_SIZE 5120         ///< Stack size of the task that handles the packets, in bytes
+#define HANDLE_TASK_PRIORITY 19             ///< Right below the reception: handling comes before everything else
+#define HANDLE_TASK_NAME "genius-handle"    ///< Name of the task that handles the packets
+#define HANDLE_QUEUE_LENGTH 256             ///< New packets that can wait to be handled (20 KB of PSRAM)
+#define HANDLE_QUEUE_LENGTH_NO_PSRAM 32     ///< ... on a board without PSRAM (2.5 KB)
 
 /// What the packet reception changes in the device list or the alarm lines is written to flash by the
 /// writer task - at the latest this long after the first change that is not saved yet. The start and
@@ -100,6 +108,7 @@ public:
   GeniusGateway(ESP32SvelteKit *sveltekit);
 
   static TaskHandle_t xRxTaskHandle;
+  static TaskHandle_t xHandleTaskHandle; ///< The task that handles the packets the reception task hands on
 
   /// Initialize the genius gateway service
   void begin();
@@ -126,6 +135,10 @@ private:
 
   uint32_t _lastPacketHash; ///< Hash of last received packet for duplicate detection
   bool _hasLastPacketHash;  ///< Flag indicating if last packet hash is valid
+
+  QueueHandle_t _handleQueue = nullptr;       ///< New packets on their way from the reception to the handling task
+  std::atomic<uint32_t> _handleLeftOut{0};    ///< Packets not handed over because the queue was full
+  uint32_t _handleLeftOutReported = 0;        ///< ... of which the log has been told (handling task only)
 
   TaskHandle_t _mqttPublishTaskHandle = nullptr; ///< Handle for persistent HA publish task
   TaskHandle_t _alarmEventTaskHandle = nullptr;  ///< Handle for the task that sends the alarm state to the web clients
@@ -189,6 +202,13 @@ private:
 
   /// Static wrapper for packet reception task
   static void _rx_packetsImpl(void *_this) { static_cast<GeniusGateway *>(_this)->_rx_packets(); }
+
+  /// Task: takes the new packets from the queue and handles them
+  void _handle_packets();
+  static void _handle_packetsImpl(void *_this) { static_cast<GeniusGateway *>(_this)->_handle_packets(); }
+
+  /// Handle one radio packet: what it says about its modules, their alarm line and their detectors
+  void _handlePacket(cc1101_packet_t &packet);
 
   /// HA publish loop (persistent task, woken by MQTT_PUBLISH_NOTIFY_* bits)
   void _mqttPublishTask();
