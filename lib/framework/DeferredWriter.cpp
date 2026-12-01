@@ -127,14 +127,16 @@ void DeferredWriter::_task(void *param)
     {
         bool wrote = false;
         uint32_t wait = UINT32_MAX;
-        const uint32_t now = millis();
         for (DeferredWritable *w : writablesNow())
         {
             if (!w->deferredDirty)
             {
                 continue;
             }
-            const uint32_t pending = now - w->deferredDirtySince;
+            // The time is read here, after the flag, and not once for all files: a file that is
+            // marked while the one before it is written has a time after the start of this
+            // pass, and counted from there its deadline would seem long gone.
+            const uint32_t pending = millis() - w->deferredDirtySince;
             const bool urgent = w->deferredUrgent;
             if (urgent || pending >= w->deferredMaxDelayMs)
             {
