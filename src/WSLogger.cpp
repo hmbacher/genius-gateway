@@ -25,7 +25,6 @@
 /// 
 /// See https://github.com/hmbacher/genius-gateway/blob/main/LICENSE for details.
 
-#include <DeferredLog.h>
 #include <WSLogger.h>
 #include <lwip/sockets.h>
 
@@ -40,6 +39,18 @@ void WSLogger::begin()
 {
     // Initialize/Load settings
     _settings.begin();
+
+    // The reception task hands the packets over here; a task of its own sends them
+    // FreeRTOS takes the memory of a queue from the internal RAM unless told otherwise - 80 KB of it would
+    // starve the network stack. With PSRAM the queue is put there by name; without, it stays small.
+    _queue = psramFound()
+                 ? xQueueCreateWithCaps(WEB_SOCKET_LOGGER_QUEUE_LENGTH, sizeof(cc1101_packet_t), MALLOC_CAP_SPIRAM)
+                 : xQueueCreate(WEB_SOCKET_LOGGER_QUEUE_LENGTH_NO_PSRAM, sizeof(cc1101_packet_t));
+    if (_queue != nullptr)
+        xTaskCreatePinnedToCore(_sendTaskImpl, "ws-logger", WEB_SOCKET_LOGGER_TASK_STACK, this,
+                                WEB_SOCKET_LOGGER_TASK_PRIORITY, &_sendTaskHandle, ESP32SVELTEKIT_RUNNING_CORE);
+    if (_queue == nullptr || _sendTaskHandle == nullptr)
+        ESP_LOGE(WSLogger::TAG, "No queue or no task for the logger clients - they get no packets.");
 
     // Check if connection is allowed
     _webSocket.setFilter([this](PsychicRequest *request) -> bool
@@ -64,7 +75,7 @@ void WSLogger::begin()
     // Registring event handler for WebSocket event OnOpen
     _webSocket.onOpen([this](PsychicWebSocketClient *client)
                       {
-        // Packets are pushed from the reception task - see logPacket()
+        // Packets are pushed by the sending task - see _send()
         EventSocket::setSendTimeout(client->socket(), WEB_SOCKET_LOGGER_SEND_TIMEOUT_MS);
         transmitId(client);
 
@@ -87,6 +98,7 @@ void WSLogger::begin()
                 _pendingClients.erase(pending);
             }
             _clients[socket] = entry;
+            _clientCount = _clients.size();
             xSemaphoreGive(_clientsMutex);
         }
 
@@ -101,6 +113,7 @@ void WSLogger::begin()
         {
             _clients.erase(client->socket());
             _pendingClients.erase(client->socket());
+            _clientCount = _clients.size();
             xSemaphoreGive(_clientsMutex);
         } });
 
@@ -148,12 +161,40 @@ String WSLogger::clientId(PsychicWebSocketClient *client)
 
 void WSLogger::logPacket(cc1101_packet_t *packet)
 {
-    if (!_settings.isEnabled())
+    // Runs in the reception task: no waiting, no log output
+    if (_queue == nullptr || _sendTaskHandle == nullptr || _clientCount == 0 || !_settings.isEnabled())
         return;
 
+    if (xQueueSend(_queue, packet, 0) != pdTRUE)
+        _leftOut++; // the clients are too slow - the reception does not wait for them
+}
+
+void WSLogger::_sendTask()
+{
+    cc1101_packet_t packet;
+    while (1)
+    {
+        if (xQueueReceive(_queue, &packet, portMAX_DELAY) != pdTRUE)
+            continue;
+
+        if (_settings.isEnabled())
+            _send(&packet);
+
+        // Caught up again: say how many packets the clients did not get
+        const uint32_t leftOut = _leftOut;
+        if (leftOut != _leftOutReported && uxQueueMessagesWaiting(_queue) == 0)
+        {
+            ESP_LOGW(WSLogger::TAG, "%lu packets were not sent to the logger clients - they did not take the packets as fast as they came.",
+                     (unsigned long)(leftOut - _leftOutReported));
+            _leftOutReported = leftOut;
+        }
+    }
+}
+
+void WSLogger::_send(cc1101_packet_t *packet)
+{
     // Not sendAll(): it stops at the first client that fails and leaves that client connected,
-    // so every further packet would wait for it again - in the task that receives the radio
-    // packets.
+    // so every further packet would wait for it again.
     std::vector<int> stillDropped;
     std::vector<int> sent;
     for (PsychicClient *client : _webSocket.getClientList())
@@ -171,7 +212,7 @@ void WSLogger::logPacket(cc1101_packet_t *packet)
         auto *wsClient = static_cast<PsychicWebSocketClient *>(client->_friend);
         if (wsClient->sendMessage(HTTPD_WS_TYPE_BINARY, packet, sizeof(cc1101_packet_t)) != ESP_OK)
         {
-            DEFER_LOGW(WSLogger::TAG, "ws[%d] did not take a packet - disconnecting the client", socket);
+            ESP_LOGW(WSLogger::TAG, "ws[%d] did not take a packet - disconnecting the client", socket);
             stillDropped.push_back(socket);
             client->close();
         }

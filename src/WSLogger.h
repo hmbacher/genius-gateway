@@ -30,12 +30,18 @@
 #include <ESP32SvelteKit.h>
 #include <WSLoggerSettingsService.h>
 #include <cc1101.h>
+#include <atomic>
 #include <map>
+#include <freertos/idf_additions.h>
 
 #define WEB_SOCKET_LOGGER_ORIGIN "wslogger"                   ///< WebSocket logger origin identifier
 #define WEB_SOCKET_LOGGER_ORIGIN_CLIENT_ID_PREFIX "wslogger:" ///< Client ID prefix for logger connections
 #define WEB_SOCKET_LOGGER_PATH "/ws/logger"                   ///< WebSocket endpoint path
 #define WEB_SOCKET_LOGGER_SEND_TIMEOUT_MS 1000                ///< Longest wait for one client to take a packet
+#define WEB_SOCKET_LOGGER_QUEUE_LENGTH 1024                   ///< Packets that can wait for the clients: 10 s of a frame's copies, 80 KB of PSRAM
+#define WEB_SOCKET_LOGGER_QUEUE_LENGTH_NO_PSRAM 128           ///< ... on a board without PSRAM: 1.3 s, 10 KB
+#define WEB_SOCKET_LOGGER_TASK_STACK 4096                     ///< Stack of the task that sends to the clients
+#define WEB_SOCKET_LOGGER_TASK_PRIORITY 5                     ///< As the other tasks that send to web clients
 #define WEB_SOCKET_LOGGER_CLIENTS_PATH "/rest/wslogger/clients" ///< REST endpoint listing the connected clients
 #define WEB_SOCKET_LOGGER_CLIENT_PARAM "client"               ///< Query parameter a client can name itself with
 #define WEB_SOCKET_LOGGER_CLIENT_NAME_MAX 32                  ///< Longest client name kept
@@ -68,9 +74,12 @@ public:
     /**
      * @brief Log CC1101 packet to all connected WebSocket clients
      *
-     * Called from the packet reception task for every packet. A client that does not take
-     * the packet within WEB_SOCKET_LOGGER_SEND_TIMEOUT_MS is disconnected, so reception
-     * stands still for that time at most, once per unresponsive client.
+     * Called from the packet reception task for every packet. It only puts the packet into a
+     * queue and never waits: a task of its own sends to the clients. (Sending from the reception
+     * task made it wait for the network - 17 to 440 ms now and then, measured -, and the copies of
+     * a frame that came in meanwhile were lost.) If the clients do not take the packets as fast as
+     * they come, the queue fills up and further packets are left out for the clients, counted and
+     * reported in the log - the reception is not affected.
      */
     void logPacket(cc1101_packet_t *packet);
 
@@ -89,7 +98,13 @@ private:
     PsychicHttpServer *_server;         ///< HTTP server instance
     PsychicWebSocketHandler _webSocket; ///< WebSocket handler
     WSLoggerSettingsService _settings;  ///< Logger settings service
-    std::vector<int> _droppedSockets;   ///< Clients being disconnected after a failed send (reception task only)
+    std::vector<int> _droppedSockets;   ///< Clients being disconnected after a failed send (sending task only)
+
+    QueueHandle_t _queue = nullptr;             ///< Packets on their way to the clients
+    TaskHandle_t _sendTaskHandle = nullptr;     ///< The task that sends them
+    std::atomic<uint32_t> _clientCount{0};      ///< Connected clients - nothing is queued for nobody
+    std::atomic<uint32_t> _leftOut{0};          ///< Packets not queued because the queue was full
+    uint32_t _leftOutReported = 0;              ///< ... of which the log has been told (sending task only)
 
     SemaphoreHandle_t _clientsMutex;              ///< Guards _clients and _pendingClients (HTTP and reception task)
     std::map<int, WSLoggerClient> _clients;        ///< Connected clients by socket
@@ -97,6 +112,14 @@ private:
 
     /// Send client ID to newly connected client
     void transmitId(PsychicWebSocketClient *client);
+
+    /// Task: takes the packets from the queue and sends them
+    void _sendTask();
+    static void _sendTaskImpl(void *_this) { static_cast<WSLogger *>(_this)->_sendTask(); }
+
+    /// Send one packet to every connected client. A client that does not take it within
+    /// WEB_SOCKET_LOGGER_SEND_TIMEOUT_MS is disconnected.
+    void _send(cc1101_packet_t *packet);
 
     /// Remember name and User-Agent of an accepted connection request for its socket
     void _rememberRequest(PsychicRequest *request);
