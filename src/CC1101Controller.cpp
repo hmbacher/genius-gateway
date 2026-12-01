@@ -441,8 +441,7 @@ void CC1101Controller::loop()
             current_time_ms - lastRisingEdge > CC1101CONTROLLER_MAX_GDO0_HIGH_DURATION_MS)
         {
             ESP_LOGW(TAG, "GDO0 was in high state longer than %d ms. Flushing RX FIFO and returning to RX mode.", CC1101CONTROLLER_MAX_GDO0_HIGH_DURATION_MS);
-            cc1101_flush_rx_fifo();
-            cc1101_set_rx_state();
+            cc1101_restart_receiver();
             return;
         }
     }

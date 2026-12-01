@@ -325,6 +325,10 @@ static inline esp_err_t cc1101_read_rx_fifo(cc1101_packet_t *packet);
  * Function definitions
  */
 
+// Counters of the receive path. Written by the reception task (and the GDO0 monitor), read by anyone:
+// plain 32-bit values, no lock.
+static cc1101_rx_statistics_t _rx_statistics = {0};
+
 static void IRAM_ATTR _rxtx_finish_isr(void *arg)
 {
     // Get current time using ISR-safe function (microseconds since boot)
@@ -937,6 +941,7 @@ static inline esp_err_t cc1101_read_rx_fifo(cc1101_packet_t *packet)
     if (rxBytes & RXFIFO_OVERFLOW)
     {
         ESP_LOGD(TAG, "RX FIFO overflow.");
+        _rx_statistics.fifo_overflows++;
         return ESP_FAIL;
     }
 
@@ -976,6 +981,7 @@ static inline esp_err_t cc1101_read_rx_fifo(cc1101_packet_t *packet)
     if (!(status & 0x80))
     {
         ESP_LOGD(TAG, "CRC missmatch.");
+        _rx_statistics.checksum_errors++;
         return ESP_ERR_INVALID_CRC;
     }
 
@@ -985,6 +991,7 @@ static inline esp_err_t cc1101_read_rx_fifo(cc1101_packet_t *packet)
     /* Set timestamp */
     get_system_time_us(&packet->timestamp);
 
+    _rx_statistics.packets++;
     return ESP_OK;
 }
 
@@ -1050,10 +1057,7 @@ esp_err_t cc1101_receive_data(cc1101_packet_t *packet)
      * after it would be lost. Anything else leaves the FIFO in an unknown state: empty it and listen
      * again. */
     if (ret != ESP_OK && ret != ESP_ERR_NOT_FOUND && ret != ESP_ERR_INVALID_CRC)
-    {
-        cc1101_flush_rx_fifo();
-        cc1101_set_rx_state();
-    }
+        cc1101_restart_receiver();
 
     cc1101_unlock();
     return ret;
@@ -1079,6 +1083,22 @@ esp_err_t cc1101_send_data(unsigned char *tx_data, size_t length)
     return ret;
 }
 
+esp_err_t cc1101_restart_receiver(void)
+{
+    cc1101_lock();
+    _rx_statistics.receiver_restarts++;
+    esp_err_t ret = cc1101_flush_rx_fifo();
+    cc1101_set_rx_state();
+    cc1101_unlock();
+    return ret;
+}
+
+void cc1101_get_rx_statistics(cc1101_rx_statistics_t *statistics)
+{
+    if (statistics != NULL)
+        *statistics = _rx_statistics;
+}
+
 bool cc1101_recover_rx_fifo(void)
 {
     cc1101_lock();
@@ -1096,6 +1116,8 @@ bool cc1101_recover_rx_fifo(void)
     {
         // More came in than the FIFO holds. What is in it is lost, and the radio stays in this state
         // until the FIFO is emptied.
+        _rx_statistics.fifo_overflows++;
+        _rx_statistics.receiver_restarts++;
         cc1101_cmd_strobe(CC1101_SFRX);
         cc1101_set_rx_state();
     }

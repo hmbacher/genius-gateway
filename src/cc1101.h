@@ -429,6 +429,27 @@ esp_err_t cc1101_receive_data(cc1101_packet_t *packet);
 esp_err_t cc1101_send_data(unsigned char *tx_data, size_t length);
 
 /**
+ * @brief What the receive path counted since the start of the gateway.
+ */
+typedef struct cc1101_rx_statistics {
+	uint32_t packets;           ///< Packets read from the RX FIFO with a correct checksum
+	uint32_t checksum_errors;   ///< Packets read with a wrong checksum
+	uint32_t fifo_overflows;    ///< Times the RX FIFO was found overflowed - what was in it is lost
+	uint32_t receiver_restarts; ///< Times the RX FIFO was emptied and the receiver started again
+} cc1101_rx_statistics_t;
+
+/**
+ * @brief Read the counters of the receive path.
+ */
+void cc1101_get_rx_statistics(cc1101_rx_statistics_t *statistics);
+
+/**
+ * @brief Empty the RX FIFO and start the receiver again - for a receiver that is found stuck.
+ * @details Counted as a restart of the receiver. The packet that is coming in is lost.
+ */
+esp_err_t cc1101_restart_receiver(void);
+
+/**
  * @brief Look after the RX FIFO when a packet has been handled.
  * @details The copies of a frame follow each other without a pause, so the next packet is coming in by
  * the time a packet has been handled - it is left alone. Only a FIFO that has overflowed is emptied and

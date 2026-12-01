@@ -87,6 +87,7 @@
 #define GATEWAY_SERVICE_PATH_PROBE_STOP "/rest/config-check-probe/stop"             ///< POST: finalize the running survey now (keep + persist responders)
 #define GATEWAY_SERVICE_PATH_PROBE_CANCEL "/rest/config-check-probe/cancel"         ///< POST: abort the running ConfigCheckProbe survey (discard)
 #define GATEWAY_SERVICE_PATH_PROBE_DISCOVERED "/rest/config-check-probe/discovered" ///< GET: last survey's unknown (discovered) responders
+#define GATEWAY_SERVICE_PATH_RADIO_STATISTICS "/rest/cc1101/statistics"             ///< GET: what the reception counted since the start
 #define CONFIG_CHECK_PROBE_SWEEPS 2            ///< Broadcast sweeps per survey
 #define CONFIG_CHECK_PROBE_COLLECT_MS 30000    ///< Active-listening window after each sweep (ms)
 #define CONFIG_CHECK_PROBE_MAX_RESPONDERS 64   ///< Cap on distinct responders collected per survey
@@ -138,6 +139,7 @@ private:
 
   QueueHandle_t _handleQueue = nullptr;       ///< New packets on their way from the reception to the handling task
   std::atomic<uint32_t> _handleLeftOut{0};    ///< Packets not handed over because the queue was full
+  std::atomic<uint32_t> _repetitions{0};      ///< Packets that repeated the one before them (counted, not handled again)
   uint32_t _handleLeftOutReported = 0;        ///< ... of which the log has been told (handling task only)
 
   TaskHandle_t _mqttPublishTaskHandle = nullptr; ///< Handle for persistent HA publish task
@@ -170,6 +172,9 @@ private:
 
   /// Handle REST request for the last survey's discovered (unknown) responders
   esp_err_t _handleGetDiscovered(PsychicRequest *request);
+
+  /// GET handler: the counters of the reception since the start of the gateway
+  esp_err_t _handleGetRadioStatistics(PsychicRequest *request);
 
   /// Record one ConfigCheckProbe response into the active survey (dedup by SN, keep best RSSI)
   void _recordProbeResponse(const genius_packet_t *details, const cc1101_packet_t *packet);

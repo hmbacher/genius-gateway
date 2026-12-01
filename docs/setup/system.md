@@ -99,6 +99,22 @@ To switch the radio off, choose the time (15 minutes to 4 hours) and click **Swi
 
 ![Radio (CC1101) while the radio is switched off](../assets/images/software/gg-system-cc1101-radio-off.png)
 
+### Reception
+
+The card **Reception** shows what the gateway counted while receiving since its start. The numbers are refreshed every five seconds while the page is open and start at zero with every restart.
+
+| Counter | Meaning |
+| --- | --- |
+| Packets received | Packets read from the radio chip with a correct checksum |
+| Of these, repetitions | Copies of the packet before them - the radio modules send a message some hundred times. They are counted, not handled again |
+| Packets with a wrong checksum | Packets damaged on the air, for instance by another transmitter. They are dropped |
+| Receive buffer overflows | More came in than the radio chip holds. Noise that looks like the start of a long packet does that, too |
+| Receiver restarts | The receive buffer was emptied and the receiver started again, after an overflow or a read that failed |
+| Packets not handled | Packets that were received, but could not be handed to the task that handles them |
+| Packets not sent to logger clients | A client of the [WebSocket logger](../features/websocket-interface.md) did not take the packets as fast as they came |
+
+Wrong checksums, overflows and restarts are normal on a radio band the smoke detectors share with other devices - a few per hour say nothing about the gateway. *Packets not handled* is the one counter that should stay at zero: it is shown in red if it is not.
+
 The banner on another page, here the overview:
 
 ![Banner while the radio is switched off](../assets/images/software/gg-radio-off-banner.png)

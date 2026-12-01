@@ -91,6 +91,9 @@ public:
      */
     void clientsToJson(JsonObject &root);
 
+    /// Packets that were not sent to the clients since the start, because they did not keep up
+    uint32_t leftOut() const { return _leftOut; }
+
 private:
     static constexpr const char *TAG = "WSLogger"; ///< Log tag for WebSocket logger
 

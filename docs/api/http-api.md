@@ -62,6 +62,7 @@ Authorization: Bearer <token>
 | `/rest/cc1101/rx` | POST | 🛡️ | Force radio into RX state |
 | `/rest/cc1101/status` | GET | 🔒 | Set-up state of the radio |
 | `/rest/cc1101/radio` | POST | 🛡️ | Switch the radio off for a limited time, or on again |
+| `/rest/cc1101/statistics` | GET | 🛡️ | What the reception counted since the start |
 | `/rest/cc1101/probe` | POST | 🛡️ | Test the wiring of a pin set |
 | `/rest/cc1101-pins` | GET, POST | 🛡️ | Pin configuration of the radio |
 | `/rest/cc1101/pin-profile` | GET | 🔒 | Pin presets of the board |
@@ -685,6 +686,35 @@ Registered modules are not listed here: their signal strength is stored in the d
 - `mode` - `off` while the radio is [switched off](#restcc1101radio), `tx` while the gateway transmits, otherwise `rx`
 - `configured` - Whether a valid pin set is configured
 - `offRemaining` - Seconds until a radio that is switched off comes back by itself; 0 while it is not switched off
+
+---
+
+#### `/rest/cc1101/statistics`
+- **Method:** GET
+- **Auth:** 🛡️ Admin
+- **Description:** What the reception counted since the start of the gateway. The counters are kept in RAM and start at zero with every restart. The web interface shows them on the [radio page](../setup/system.md#reception)
+- **Response:**
+```json
+{
+  "uptime": 86400,
+  "packets": 41250,
+  "repetitions": 40980,
+  "checksumErrors": 37,
+  "fifoOverflows": 112,
+  "receiverRestarts": 112,
+  "notHandled": 0,
+  "notLogged": 0
+}
+```
+
+- `uptime` - Seconds the counters have been counting: the time since the start of the gateway
+- `packets` - Packets read from the radio chip with a correct checksum
+- `repetitions` - Of these, the packets that repeated the one before them. They are counted and handed to the logger clients, but not handled again
+- `checksumErrors` - Packets read with a wrong checksum; they are dropped
+- `fifoOverflows` - Times the receive buffer of the radio chip was found overflowed; what was in it is lost
+- `receiverRestarts` - Times the receive buffer was emptied and the receiver started again, after an overflow, a read that failed or a receiver found stuck
+- `notHandled` - Packets that were received but not handled, because the queue to the task that handles them was full
+- `notLogged` - Packets that were not sent to the clients of the WebSocket logger, because the clients did not take the packets as fast as they came
 
 ---
 

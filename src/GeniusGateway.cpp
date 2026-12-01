@@ -315,6 +315,12 @@ void GeniusGateway::begin()
                 HTTP_GET,
                 _securityManager->wrapRequest(std::bind(&GeniusGateway::_handleGetDiscovered, this, std::placeholders::_1),
                                               AuthenticationPredicates::IS_AUTHENTICATED));
+
+    /* Register endpoint to read the counters of the reception */
+    _server->on(GATEWAY_SERVICE_PATH_RADIO_STATISTICS,
+                HTTP_GET,
+                _securityManager->wrapRequest(std::bind(&GeniusGateway::_handleGetRadioStatistics, this, std::placeholders::_1),
+                                              AuthenticationPredicates::IS_ADMIN));
 }
 
 esp_err_t GeniusGateway::_handleEndAlarming(PsychicRequest *request, JsonVariant &json)
@@ -735,6 +741,26 @@ esp_err_t GeniusGateway::_handleGetDiscovered(PsychicRequest *request)
     return response.send();
 }
 
+esp_err_t GeniusGateway::_handleGetRadioStatistics(PsychicRequest *request)
+{
+    PsychicJsonResponse response = PsychicJsonResponse(request, false);
+    JsonObject root = response.getRoot();
+
+    cc1101_rx_statistics_t radio;
+    cc1101_get_rx_statistics(&radio);
+
+    root["uptime"] = (uint32_t)(esp_timer_get_time() / 1000000ULL); // the counters start with the gateway
+    root["packets"] = radio.packets;
+    root["repetitions"] = _repetitions.load();
+    root["checksumErrors"] = radio.checksum_errors;
+    root["fifoOverflows"] = radio.fifo_overflows;
+    root["receiverRestarts"] = radio.receiver_restarts;
+    root["notHandled"] = _handleLeftOut.load();
+    root["notLogged"] = _wsLogger.leftOut();
+
+    return response.send();
+}
+
 void GeniusGateway::_mqttPublishTask()
 {
     ESP_LOGI(TAG, "HA publish task started, waiting for MQTT connect notifications.");
@@ -1003,6 +1029,7 @@ void GeniusGateway::_rx_packets()
                     if (_hasLastPacketHash && currentHash == _lastPacketHash)
                     {
                         isDuplicate = true;
+                        _repetitions++;
                         ESP_LOGD(TAG, "Duplicate packet detected (hash: 0x%08X)", currentHash);
                     }
                     else
