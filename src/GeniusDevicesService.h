@@ -512,6 +512,19 @@ public:
     void applyModulePresent(uint32_t confirmingModuleSN, uint32_t presentModuleSN);
 
     /**
+     * @brief A radio module reports that its detector was taken off its base or put back
+     *
+     * Sent by old FM Pro modules (mount event, family 0x33 / type 0x04). The detector of that
+     * module gets an activity log entry; the copies of one event are one entry. The status flags
+     * are left alone: the dismount fault (GENIUS_STATUS_DISMOUNT) is announced by a status change
+     * of its own.
+     *
+     * @param moduleSN   Serial of the radio module that sent the event
+     * @param mountEvent What happened (GENIUS_MOUNT_EVENT_*)
+     */
+    void applyMountEvent(uint32_t moduleSN, uint8_t mountEvent);
+
+    /**
      * @brief A frame of these radio modules was received
      *
      * Called from the RX path for every frame. Two things follow from it:

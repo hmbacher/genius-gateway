@@ -35,16 +35,23 @@ See **[Saving the Device List](https://hmbacher.github.io/genius-gateway/develop
 - **A packet replaces a position entered by hand that does not match**: the module itself knows how it is set, and the gateway sends line test, fire alarm and commissioning for the rotary position of the line's detectors. A matching entry is marked as confirmed. Device Details and the edit dialog say where the position comes from; saving the edit dialog unchanged keeps a position taken from a packet as such
 - **A new acoustic readout of the same module keeps a learned rotary position** - before, only one entered by hand was kept
 
+## Old FM Pro Modules: Taken Off Its Base, Put Back
+- **An old FM Pro reports when its detector is taken off its base and put back** (telegram `0x33/0x04`, not forwarded, [#33](https://github.com/hmbacher/genius-gateway/issues/33)). The detector gets an entry in its activity log - *Taken off its base*, *Put back on its base* - and the packet visualizer names the telegram
+- **The *Dismounted* status is not touched**: it is a fault of its own, announced by a status change. When an old FM Pro raises it and what ends it is still open
+
 ## Documentation
 - **Line addressing of old modules confirmed**: old FM Basis / FM Pro modules carry their line code like the X generation, also in the packets they forward; old FM Basis, old FM Pro and FM Pro X modules work together on a line set to A.1 - the "A.0 only" rule for mixed operation comes from the FM Basis X. The remark that a module without a line ID starts a commissioning of its own is gone: the commissioning had been started on the new detector
-- **Network test**: a network test started by hand on a detector with an old FM Pro sends the test mode `0x06` - the value the gateway names *Start Network Test* - with the collective bit set (flags `0x58`). After the start every module of the line runs the CommissioningProbe exchange, so the modules learn which ones they hear directly. The old FM Pro sends an unknown telegram `0x33/0x04` before and after the test
+- **Line test and network test on old modules**: both are started on a detector taken off its base - the test button starts a line test (test mode `0x04`, now confirmed on air), the button of the radio module a network test (`0x06`, the value the gateway names *Start Network Test*). After every start - the line test of the gateway included - each module of the line runs the CommissioningProbe exchange, so the modules learn which ones they hear directly. The collective bit (flags `0x58`) comes from DIP 3 (*Send Collective Alarm*) of the sending module, not from the kind of test
+- **Line test of the gateway confirmed on a line set to A.1**: all twelve modules, old and X, forwarded start and stop. The protocol page said the gateway sent every packet for A.0 up to v1.6.0 - it was up to v1.5.0
 - **Offset 23 is a sequence number**: it counts the packets a module originates and says nothing about their content
 - **Status not available**: why the radio module of a detector with an old module shows no status
-- **Captures by contributors**: the network test capture from #33
+- **Mount event of an old FM Pro**: what the telegram carries, what was observed and what is open - when an old FM Pro raises the Dismount fault, what clears it, the value *removed* that has not been seen on air. According to the manufacturer only the old FM Pro detects a dismounting; the *Dismounted* status is now described as reported on lines with an old FM Pro only
+- **Captures by contributors**: the five captures from #33
 
 ## Development
 - **Regression suite**: `rf/test_line_learning.py` checks that an old module takes its rotary position from a packet - also from a forwarded copy -, that a packet replaces a position entered by hand that does not match and confirms one that matches, and that an FM Basis X stays at A.0. `rf/test_gateway_transmits.py` checks end to end that the gateway sends its line test for the position the packets of an old module tell, and `ui/test_old_radio_module.py` the dialogs
-- **Host test of the packet classification** (`tests/native/test_packets.cpp`, also in CI): the frames of the network test from #33 - network test start with the collective bit, forwarded copy, stop, the unknown `0x33/0x04`, the CommissioningProbe with the broadcast line ID
+- **Host test of the packet classification** (`tests/native/test_packets.cpp`, also in CI): the frames of the network test from #33 - network test start of a module with DIP 3 on (collective bit), forwarded copy, stop, the mount event `0x33/0x04`, the CommissioningProbe with the broadcast line ID
+- **Host test of the activity log** (`tests/native/test_status.cpp`, also in CI): the copies of a mount event are one entry, without a valid clock as well, and a mount event leaves the status flags alone
 
 # v1.6.2
 

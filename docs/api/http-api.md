@@ -137,6 +137,7 @@ Authorization: Bearer <token>
     - `3` status reset
     - `4` radio link supervision, in three shapes: this detector reports a radio module as missing (`cause` = that module's serial); this detector is reported missing (`set` = 65536, `cause` = the reporting module); or it is no longer reported missing (`cleared` = 65536, `cause` = the module that confirmed it present - missing if its own radio module was heard again)
     - `5` alarm - `time` is the start, `end` the end (missing while it lasts), `endingReason` how it ended (-1=active, 0=detector, 1=manual, 2=cleared on import)
+    - `6` mount event, reported by an old FM Pro radio module - `mount`: 0=put back on its base, 1=taken off its base, 2=removed
 
     An entry can carry `count` (greater than 1) and `last`: the report was made again while its cause lasted and was counted on its entry instead of logged again - `time` is the first report, `last` the latest. Used for a module that stays missing, which is reported up to three times, about five hours apart.
 

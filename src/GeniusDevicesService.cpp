@@ -29,6 +29,7 @@
 
 #include <DeferredLog.h>
 #include <GeniusDevicesService.h>
+#include <GeniusPacket.h>
 #include <HomeAssistant/HAUtils.h>
 #include <WiFi.h>
 #include <esp_random.h>
@@ -754,6 +755,35 @@ void GeniusDevicesService::applyModulePresent(uint32_t confirmingModuleSN, uint3
     endTransaction();
 }
 
+void GeniusDevicesService::applyMountEvent(uint32_t moduleSN, uint8_t mountEvent)
+{
+    if (moduleSN == 0)
+        return;
+
+    bool logged = false;
+    const time_t now = time(nullptr);
+
+    beginTransaction();
+    for (GeniusDevice &device : _state.devices)
+    {
+        if (device.radioModule.sn != moduleSN)
+            continue;
+        logged = device.status.logMountEvent(mountEvent, now);
+        break;
+    }
+    endTransaction();
+
+    if (!logged)
+        return; // not a registered detector, or another copy of the same event
+
+    DEFER_LOGI(GeniusDevices::TAG, "Radio module %lu: smoke detector %s.", (unsigned long)moduleSN,
+               mountEvent == GENIUS_MOUNT_EVENT_DISMOUNTED ? "taken off its base"
+               : mountEvent == GENIUS_MOUNT_EVENT_MOUNTED  ? "put back on its base"
+                                                           : "removed");
+
+    callUpdateHandlers(DEVICE_STATUS_CHANGE); // persist, notify front end
+}
+
 bool GeniusDevicesService::moduleHeard(uint32_t originModuleSN, uint32_t senderModuleSN, int8_t rssiDbm)
 {
     bool runtimeChanged = false;
@@ -1405,6 +1435,9 @@ void GeniusDevice::statusToJson(JsonObject &root) const
                 if (event.cleared)
                     obj["cleared"] = event.cleared;
                 break;
+            case GDE_MOUNT_EVENT:
+                obj["mount"] = event.value;
+                break;
             case GDE_ALARM:
                 if (event.value != GENIUS_ALARM_RUNNING && geniusTimeValid(event.time))
                     obj["end"] = Utils::time_t_to_iso8601(event.time + event.set);
@@ -1477,6 +1510,9 @@ bool GeniusDevice::statusFromJson(JsonVariant src)
                 event.value = item["cause"] | 0U;
                 event.set = item["set"] | 0U;
                 event.cleared = item["cleared"] | 0U;
+                break;
+            case GDE_MOUNT_EVENT:
+                event.value = item["mount"] | 0U;
                 break;
             case GDE_ALARM:
             {

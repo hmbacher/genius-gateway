@@ -1,6 +1,7 @@
 /**
  * Activity log of a Genius device: what the gateway recorded about it, oldest first - the device
- * was added, acoustic readouts, status changes received over the air, status resets and alarms.
+ * was added, acoustic readouts, status changes received over the air, status resets, alarms and
+ * mount events.
  * The log is kept by the gateway (ring buffer) and is read-only here.
  */
 
@@ -11,9 +12,13 @@ import {
 	EVENT_ALARM,
 	EVENT_CREATED,
 	EVENT_MODULE_MISSING,
+	EVENT_MOUNT,
 	EVENT_READOUT,
 	EVENT_STATUS_PACKET,
 	EVENT_STATUS_RESET,
+	MOUNT_EVENT_DISMOUNTED,
+	MOUNT_EVENT_MOUNTED,
+	MOUNT_EVENT_REMOVED,
 	STATUS_REPORTED_MISSING,
 	statusFlagLabels
 } from './status';
@@ -147,6 +152,21 @@ export function describeEvent(
 			const end = e.end ? `Ended ${formatDateTimeSeconds(e.end)}` : 'Ended';
 			return { title: 'Alarm', detail: ending ? `${end} - ${ending}` : end };
 		}
+		case EVENT_MOUNT:
+			// Sent by old FM Pro modules only. The dismount fault is a status change of its own.
+			switch (e.mount) {
+				case MOUNT_EVENT_DISMOUNTED:
+					return { title: 'Taken off its base', detail: 'Reported by its radio module' };
+				case MOUNT_EVENT_MOUNTED:
+					return { title: 'Put back on its base', detail: 'Reported by its radio module' };
+				case MOUNT_EVENT_REMOVED:
+					return {
+						title: 'Removed',
+						detail: 'Reported by its radio module - what it means exactly is not known'
+					};
+				default:
+					return { title: 'Mount event', detail: `Reported by its radio module (${e.mount})` };
+			}
 		default:
 			return { title: `Entry of type ${e.type}`, detail: '' };
 	}

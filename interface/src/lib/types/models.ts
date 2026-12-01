@@ -285,6 +285,8 @@ export type GeniusDeviceEvent = {
 	cleared?: number;
 	/** Created: registration type of the device. */
 	registration?: number;
+	/** Mount event: what the radio module reported (MOUNT_EVENT_* in $lib/genius/status). */
+	mount?: number;
 	/**
 	 * Radio link supervision: serial of the other radio module - the one this detector reports
 	 * as missing, the one that reports it (with `set`) or the one that confirmed it present
@@ -383,7 +385,10 @@ export const PacketTypeNames = {
 	SupervisionRollCall: 'Supervision Roll Call',
 	ModuleMissing: 'Module Missing',
 	ModulePresent: 'Module Present',
-	LineClock: 'Line Clock'
+	LineClock: 'Line Clock',
+	MountEventDismounted: 'Taken Off Base',
+	MountEventMounted: 'Put Back on Base',
+	MountEventRemoved: 'Detector Removed'
 } as const;
 
 /** Names of the packet types that are a status change (alarm start/stop are its alarm-bit cases). */
@@ -532,6 +537,42 @@ export const PacketTypes: PacketType[] = [
 		description:
 			"The line's own clock, sent in a supervision round (bytes 28-30: hour, minute, second; bytes 31-32: day counter).",
 		identifiers: []
+	},
+	{
+		name: PacketTypeNames.MountEventDismounted,
+		cssClass: 'type-mount-dismounted',
+		familyByte: 0x33,
+		typeByte: 0x04,
+		packetLength: 29,
+		description:
+			'Mount event of an old FM Pro: its smoke detector was taken off its base (byte 28 = 0x01). Not forwarded.',
+		identifiers: [
+			{ byteNr: 28, value: 0x01 } // dismounted
+		]
+	},
+	{
+		name: PacketTypeNames.MountEventMounted,
+		cssClass: 'type-mount-mounted',
+		familyByte: 0x33,
+		typeByte: 0x04,
+		packetLength: 29,
+		description:
+			'Mount event of an old FM Pro: its smoke detector was put back on its base (byte 28 = 0x00). Not forwarded.',
+		identifiers: [
+			{ byteNr: 28, value: 0x00 } // mounted
+		]
+	},
+	{
+		name: PacketTypeNames.MountEventRemoved,
+		cssClass: 'type-mount-removed',
+		familyByte: 0x33,
+		typeByte: 0x04,
+		packetLength: 29,
+		description:
+			'Mount event of an old FM Pro: "removed" (byte 28 = 0x02). Not seen on air yet, the meaning beyond the name is not known.',
+		identifiers: [
+			{ byteNr: 28, value: 0x02 } // removed
+		]
 	},
 	{
 		name: PacketTypeNames.StatusChange,

@@ -105,6 +105,7 @@ For each smoke detector the gateway keeps an activity log - one chronology of wh
     | :tabler-access-point: **Status change received** | The detector announced a fault, or that a fault is gone, over the air |
     | :tabler-restore: **Status reset** | The reported faults were [discarded](#resetting-the-status) in the gateway |
     | :tabler-antenna-off: **Radio module missing** / **Reported missing** / **Confirmed present** / **Radio module heard again** | [Radio link supervision](#radio-link-supervision): the detector reports another radio module as missing (repeated reports are counted on the entry: *3 times, last ...*), is reported missing itself (with the module that reported it), is confirmed present by another module that hears it, or its radio module was heard again. Radio modules are named with the location of their detector if they are registered |
+    | :tabler-pinned-off: **Taken off its base** / :tabler-pin: **Put back on its base** | Only detectors with an old FM Pro radio module: the module reported that the detector was taken off its base or put back ([Mount Event](../reverse-engineering/protocol-analysis.md#mount-event)). A log entry only - the *Dismounted* status comes from a status change |
     | :tabler-bell-ringing: **Alarm** | An alarm, with its start and - once it ended - its end and how it ended: no more smoke detected, stopped by a user in the web interface, or cleared during a device configuration import |
 
 ![Activity log of a detector with all entries](../assets/images/software/gg-gateway-devices-activity-log.png)
@@ -296,6 +297,8 @@ There is one current status, fed by two sources - whichever is newest wins, per 
 - **Received over the air** - the flag is set or cleared as announced by the smoke detector.
 - **Acoustic readout** - a readout reports battery, detector fault and radio fault (the dismount flag is only ever announced over the air; old FM Basis / FM Pro modules report no radio status in a readout).
 
+Dismounting is detected by old FM Pro radio modules only - the FM Basis X, FM Pro X and the old FM Basis have no dismount detection of their own. On a line without an old FM Pro the *Dismounted* status therefore stays unknown.
+
 The Device Details dialog shows for every flag whether it is active, OK or unknown, since when, and from which source. Every change is recorded in the [activity log](#viewing-the-activity-log).
 
 ![Current status in the Device Details dialog: battery low reported over the air](../assets/images/software/gg-gateway-devices-details-status.png)
@@ -458,7 +461,7 @@ One page per registered smoke detector:
     - Smoke chamber: drift value, contamination forecast, warranty flags
     - Statistics: alarm count, last alarm date, last self-test date, deinstallation count, storage hours
 - **Radio module**: line ID, direct link signal, the radio state flags of the last readout, interference level, DIP switch configuration
-- **Activity log**: the same entries as in the [Activity Log](#viewing-the-activity-log) dialog, newest first - detector added, readouts, status changes received over the air, status resets and alarms with their end and duration
+- **Activity log**: the same entries as in the [Activity Log](#viewing-the-activity-log) dialog, newest first - detector added, readouts, status changes received over the air, status resets, mount events and alarms with their end and duration
 
 ## Related Documentation
 

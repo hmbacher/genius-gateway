@@ -113,6 +113,9 @@ static inline bool geniusTimeValid(time_t t)
 /// times, about 5 h apart; then the reporting module raises its fault and stops supervising).
 #define GENIUS_MODULE_MISSING_ONGOING_S 86400L
 
+/// Copies of one mount event arrive within a few seconds (about 3 s when taken off its base, observed on air)
+#define GENIUS_MOUNT_EVENT_COPY_S 30L
+
 #ifndef GENIUS_MAX_DEVICE_EVENTS
 #define GENIUS_MAX_DEVICE_EVENTS 50 ///< Entries kept in a device's activity log (ring buffer)
 #endif
@@ -128,6 +131,7 @@ enum genius_device_event_t : uint8_t
     GDE_MODULE_MISSING = 4, ///< Radio link supervision: this device reports a module as missing (value = that module), is reported
                             ///< missing (set, value = the reporter) or is no longer (cleared, value = the module that confirmed it, 0 = heard itself)
     GDE_ALARM = 5,          ///< Alarm (time = start, set = duration in seconds once it ended, value = ending reason)
+    GDE_MOUNT_EVENT = 6,    ///< The radio module (old FM Pro) reports its detector taken off its base or put back (value = GENIUS_MOUNT_EVENT_*)
     GDE_MAX
 };
 
@@ -152,7 +156,8 @@ struct GeniusDeviceEvent
     uint32_t set;     ///< GDE_READOUT / GDE_STATUS_PACKET: flags reported active; GDE_ALARM: duration in seconds
     uint32_t cleared; ///< GDE_READOUT / GDE_STATUS_PACKET: flags reported OK
     uint32_t value;   ///< GDE_CREATED: registration type; GDE_MODULE_MISSING: serial of the other radio module;
-                      ///< GDE_ALARM: ending reason (genius_alarm_ending_t), GENIUS_ALARM_RUNNING while it lasts
+                      ///< GDE_ALARM: ending reason (genius_alarm_ending_t), GENIUS_ALARM_RUNNING while it lasts;
+                      ///< GDE_MOUNT_EVENT: the event (GENIUS_MOUNT_EVENT_*)
     uint16_t count = 1; ///< How often it was reported: a report that is made again while its cause lasts is counted here instead of logged again
     time_t last = 0;    ///< When it was reported last (only with count > 1; time is the first report)
 };
@@ -351,6 +356,30 @@ public:
         }
         addEvent({now, type, 0, 0, value});
         return REPORT_NEW;
+    }
+
+    /**
+     * @brief Log a mount event (detector taken off its base, put back)
+     *
+     * The radio module sends it in many copies within a few seconds; they are one event. A copy
+     * is a report of the same event as the newest mount event in the log, at most
+     * @p copySeconds after it. Without a valid clock such a report always counts as a copy.
+     *
+     * @return true if a new entry was logged
+     */
+    bool logMountEvent(uint32_t mountEvent, time_t now, long copySeconds = GENIUS_MOUNT_EVENT_COPY_S)
+    {
+        for (auto it = events.rbegin(); it != events.rend(); ++it)
+        {
+            if (it->type != GDE_MOUNT_EVENT)
+                continue;
+            if (it->value == mountEvent &&
+                (!geniusTimeValid(now) || !geniusTimeValid(it->time) || (long)(now - it->time) <= copySeconds))
+                return false;
+            break; // only the newest mount event counts
+        }
+        addEvent({now, GDE_MOUNT_EVENT, 0, 0, mountEvent});
+        return true;
     }
 
     /// Drop the oldest entries beyond GENIUS_MAX_DEVICE_EVENTS.
