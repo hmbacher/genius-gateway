@@ -1,5 +1,29 @@
 # Unreleased
 
+## Radio Packets Are No Longer Lost While the Gateway Saves
+Up to v1.6.2 the task that receives the radio packets also wrote the list of smoke detectors to flash - the whole list, after every status change, alarm or activity log entry. Packets sent meanwhile were lost, and with a long list a second event that fell into the write of the first could be lost for good.
+
+- **Receiving and saving are separated**: a task of its own writes, at the latest 5 seconds after a change. Start and end of an alarm are written at once, and a restart writes what is pending first
+- **A file per smoke detector**: a change writes the file of that detector instead of the whole list. A file that cannot be read costs that one detector, not the list - administrators are told in a dialog until one of them confirms it
+- **No task is stopped while the flash is written** on the boards with 8 MB of PSRAM (Genius Gateway hardware, Seeed XIAO ESP32-S3): the code runs from PSRAM there. That takes about 3.2 MB of it; the System Status shows the remaining 5.2 MB as the size of the PSRAM
+- **After a power cut during a write** the list is the old one or the new one, and what the write left behind is removed at the next start
+- **A restart right after an import** no longer cuts the write of the import off - it waits for it
+
+| With 50 smoke detectors | v1.6.2 | Now |
+| --- | --- | --- |
+| Copies of a radio packet received while its change is saved, of 600 sent | 220 | 598 to 600 |
+| Saving the change of one smoke detector | about 4 s | 0.45 s |
+| A file that cannot be read costs | the whole list | one smoke detector |
+| Import of the whole list | about 4 s | about 6 s |
+
+Good to know:
+
+- After a crash or a power cut the changes of the last 5 seconds can be missing - a status flag, an activity log entry. Alarms are not among them, and what was published over MQTT is not affected
+- The list of the older versions stays on the gateway as it was at the upgrade, for going back to an older firmware
+- The boards with 2 MB of PSRAM and without PSRAM write the small files as well, but a write still stops the other tasks for a moment
+
+See **[Saving the Device List](https://hmbacher.github.io/genius-gateway/development/persistence/)** for the concept, the full comparison and the measurements, and **[Going Back to an Older Firmware](https://hmbacher.github.io/genius-gateway/setup/system/#going-back-to-an-older-firmware)**.
+
 ## Old FM Basis / FM Pro Modules: Rotary Position from Radio Packets
 - **The rotary position of an old module is taken from its radio packets**: every packet carries the position of the module's rotary switches at the offsets 3, 8 and 13 - for old FM Basis and FM Pro modules now confirmed by a capture ([#33](https://github.com/hmbacher/genius-gateway/issues/33)). Like the alarm line, the gateway takes it over from the first alarm, status change or line test of the detector, and *Line required* goes away by itself. Until then the position can still be entered by hand
 - **A packet replaces a position entered by hand that does not match**: the module itself knows how it is set, and the gateway sends line test, fire alarm and commissioning for the rotary position of the line's detectors. A matching entry is marked as confirmed. Device Details and the edit dialog say where the position comes from; saving the edit dialog unchanged keeps a position taken from a packet as such
