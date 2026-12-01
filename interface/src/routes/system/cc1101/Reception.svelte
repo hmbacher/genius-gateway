@@ -4,7 +4,7 @@
 	import { user } from '$lib/stores/user';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
-	import IconAntenna from '~icons/tabler/antenna';
+	import IconChart from '~icons/tabler/chart-bar';
 	import IconAlert from '~icons/tabler/alert-triangle';
 
 	// What the reception counted since the start of the gateway (GET /rest/cc1101/statistics)
@@ -119,7 +119,7 @@
 <!-- The explanations open below their icon: they must not be cut off at the edge of the card -->
 <SettingsCard collapsible={false} overflowX="visible" overflowY="visible">
 	{#snippet icon()}
-		<IconAntenna class="h-6 w-6" />
+		<IconChart class="h-6 w-6" />
 	{/snippet}
 	{#snippet title()}
 		<span class="inline-flex items-center gap-1">
