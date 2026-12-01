@@ -84,7 +84,7 @@ bool genius_analyze_packet(const uint8_t *data, size_t length, genius_packet_t *
         }
         break;
 
-    case MSGFAMILY_SUPERVISION: // 0x33  (FM Pro X with the DIP switch "radio link supervision")
+    case MSGFAMILY_SUPERVISION: // 0x33  (FM Pro X with the DIP switch "radio link supervision"; mount event of an old FM Pro)
         if (msgType == MSGTYPE_SUPERVISION_SERIES && length == LEN_SUPERVISION_SERIES_PACKET)
         {
             out->type = HPT_SUPERVISION_SERIES;
@@ -103,6 +103,13 @@ bool genius_analyze_packet(const uint8_t *data, size_t length, genius_packet_t *
             // Not captured on air yet (same layout as "module missing")
             out->type = HPT_MODULE_PRESENT;
             out->present_module_sn = readU32BE(data, DATAPOS_MODULE_PRESENT_SN);
+        }
+        else if (msgType == MSGTYPE_MOUNT_EVENT && length == LEN_MOUNT_EVENT_PACKET &&
+                 data[DATAPOS_MOUNT_EVENT] <= GENIUS_MOUNT_EVENT_REMOVED)
+        {
+            // Old FM Pro: its smoke detector was taken off its base / put back
+            out->type = HPT_MOUNT_EVENT;
+            out->mount_event = data[DATAPOS_MOUNT_EVENT];
         }
         break;
 

@@ -342,7 +342,7 @@ Each smoke detector registered in Genius Gateway is automatically published to H
 | **Battery** (binary_sensor) | Diagnostic | Once known | Battery low |
 | **Smoke Detector State** (binary_sensor) | Diagnostic | Once known | Internal device fault |
 | **Radio Module State** (binary_sensor) | Diagnostic | Once known | Radio link fault, or radio module [reported missing](device-management.md#radio-link-supervision) |
-| **Dismount** (binary_sensor) | Diagnostic | Once known | Detector dismounted from its base (`tamper`) |
+| **Dismount** (binary_sensor) | Diagnostic | Once known | Detector dismounted from its base (`tamper`) - detected by old FM Pro modules only, see [Current Status](device-management.md#current-status) |
 | **Deinstallation Count** | Diagnostic | After readout | Lifetime deinstall count |
 | **Last Service** | Diagnostic | After readout | Timestamp of last acoustic readout |
 | **Radio Module Model** | Diagnostic | After readout | Model name (e.g. FM Basis X) |

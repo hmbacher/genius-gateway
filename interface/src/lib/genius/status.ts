@@ -117,3 +117,10 @@ export const EVENT_STATUS_PACKET = 2;
 export const EVENT_STATUS_RESET = 3;
 export const EVENT_MODULE_MISSING = 4;
 export const EVENT_ALARM = 5;
+export const EVENT_MOUNT = 6;
+
+/** What a mount event reports (`mount` of an EVENT_MOUNT entry, byte 28 of the packet).
+ *  Keep in sync with GENIUS_MOUNT_EVENT_* in src/GeniusPacket.h. */
+export const MOUNT_EVENT_MOUNTED = 0;
+export const MOUNT_EVENT_DISMOUNTED = 1;
+export const MOUNT_EVENT_REMOVED = 2;

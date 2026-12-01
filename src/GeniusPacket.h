@@ -48,6 +48,7 @@
 #define LEN_SUPERVISION_ROLL_CALL_PACKET 28        ///< Roll call of the radio link supervision length
 #define LEN_MODULE_PRESENT_PACKET 32               ///< "Present" answer to a "module missing" report length
 #define LEN_LINE_CLOCK_PACKET 33                   ///< Line clock length
+#define LEN_MOUNT_EVENT_PACKET 29                  ///< Mount event of an old FM Pro length
 #define LEN_CONFIG_CHECK_PROBE_REQUEST_PACKET 28   ///< ConfigCheckProbe request length (same wire length as CommissioningProbe Request; distinguished by the message-type byte)
 #define LEN_CONFIG_CHECK_PROBE_RESPONSE_PACKET 36  ///< ConfigCheckProbe response length (same wire length as a status change; distinguished by the message-type byte)
 
@@ -72,6 +73,7 @@
 #define DATAPOS_LINE_TEST_START_STOP_FLAG 28      ///< Line / network test: test mode byte (GENIUS_TEST_MODE_*)
 #define DATAPOS_MODULE_MISSING_SN 28              ///< "Module missing" report: serial of the missing radio module (uint32, big endian)
 #define DATAPOS_MODULE_PRESENT_SN 28              ///< "Present" answer: serial of the radio module that is there (uint32, big endian)
+#define DATAPOS_MOUNT_EVENT 28                    ///< Mount event: what happened (GENIUS_MOUNT_EVENT_*)
 #define DATAPOS_MSG_FAMILY 26                     ///< Message-family byte: first byte of the message body, groups the message types
 #define DATAPOS_MSG_TYPE 27                       ///< Message-type byte within the family (constant per packet type - how the radio module routes a received frame)
 #define DATAPOS_CONFIG_CHECK_PROBE_STATUS 29      ///< ConfigCheckProbe response: per-device status/capability flag
@@ -83,7 +85,7 @@
 #define MSGFAMILY_STATUS 0x00             ///< Status change (alarm, battery warning, faults)
 #define MSGFAMILY_UNKNOWN_11 0x11         ///< Sent by a supervision round of FM Pro X modules (0x11/0x00 opens it, 0x11/0x01 closes its reports) - meaning beyond that unknown
 #define MSGFAMILY_LINE_CLOCK 0x22         ///< Line clock, distributed in a supervision round of FM Pro X modules
-#define MSGFAMILY_SUPERVISION 0x33        ///< Radio link supervision of FM Pro X modules (daily series, roll call, "module missing", "present")
+#define MSGFAMILY_SUPERVISION 0x33        ///< Radio link supervision of FM Pro X modules (daily series, roll call, "module missing", "present"); mount event of an old FM Pro
 #define MSGFAMILY_CONFIG_CHECK_PROBE 0x55 ///< ConfigCheckProbe (Linienabschlusstest)
 #define MSGFAMILY_COMMISSIONING 0x66      ///< Alarm-line commissioning, CommissioningProbe and line test
 
@@ -97,6 +99,7 @@
 #define MSGTYPE_SUPERVISION_ROLL_CALL 0x01        ///< Family 0x33: roll call - every module that hears it sends its series (28 B)
 #define MSGTYPE_MODULE_MISSING 0x02               ///< Family 0x33: a module reports another radio module as missing (32 B, carries its serial)
 #define MSGTYPE_MODULE_PRESENT 0x03               ///< Family 0x33: answer to a "module missing" report by a module that hears the named one (32 B, carries its serial) - not captured on air yet
+#define MSGTYPE_MOUNT_EVENT 0x04                  ///< Family 0x33: mount event of an old FM Pro (29 B) - its detector was taken off its base or put back
 #define MSGTYPE_LINE_CLOCK 0x00                   ///< Family 0x22: line clock (33 B: hour, minute, second, 16-bit day counter)
 #define MSGTYPE_CONFIG_CHECK_PROBE_05 0x05        ///< Family 0x55: ConfigCheckProbe probe (29 B) - provisional (not yet capture-confirmed)
 #define MSGTYPE_CONFIG_CHECK_PROBE_REQUEST 0x06   ///< Family 0x55: ConfigCheckProbe request (28 B)
@@ -109,6 +112,14 @@
 #define GENIUS_TEST_MODE_STOP 0x00         ///< Stop the running line / network test
 #define GENIUS_TEST_MODE_LINE_TEST 0x04    ///< Start a line test (alarm line, about 15 min)
 #define GENIUS_TEST_MODE_NETWORK_TEST 0x06 ///< Start a network test (whole network, about 30 min)
+
+/* Event byte of a mount event (data[DATAPOS_MOUNT_EVENT]). Seen from old FM Pro modules exactly when their smoke
+ * detector was taken off its base (0x01) and put back (0x00). 0x02 (removed) is known but was not seen on air yet;
+ * other values are not known, such a frame stays unclassified. Not the same as the status flag
+ * GENIUS_STATUS_DISMOUNT, a fault that is announced by a status change of its own. */
+#define GENIUS_MOUNT_EVENT_MOUNTED 0x00    ///< The smoke detector was put back on its base
+#define GENIUS_MOUNT_EVENT_DISMOUNTED 0x01 ///< The smoke detector was taken off its base
+#define GENIUS_MOUNT_EVENT_REMOVED 0x02    ///< Removed - not seen on air yet, meaning beyond the name not known
 
 #define GATEWAY_ID 0xFFFFFFFE ///< Gateway identifier for genius protocol
 
@@ -128,7 +139,8 @@ typedef enum genius_packet_type
   HPT_MODULE_MISSING,               ///< A radio module reports another one as missing (family 0x33, type 0x02)
   HPT_SUPERVISION_ROLL_CALL,        ///< Roll call of the radio link supervision (family 0x33, type 0x01)
   HPT_MODULE_PRESENT,               ///< A radio module answers a "module missing" report: it hears the named module (family 0x33, type 0x03)
-  HPT_LINE_CLOCK                    ///< Line clock, distributed in a supervision round (family 0x22, type 0x00)
+  HPT_LINE_CLOCK,                   ///< Line clock, distributed in a supervision round (family 0x22, type 0x00)
+  HPT_MOUNT_EVENT                   ///< An old FM Pro tells that its smoke detector was taken off its base or put back (family 0x33, type 0x04)
 } genius_packet_type_t;
 
 typedef struct genius_packet_t
@@ -144,6 +156,7 @@ typedef struct genius_packet_t
   uint32_t detector_sn;      ///< HPT_STATUS_CHANGE: serial of the affected smoke detector
   uint32_t missing_module_sn; ///< HPT_MODULE_MISSING: serial of the radio module that is reported as missing
   uint32_t present_module_sn; ///< HPT_MODULE_PRESENT: serial of the radio module that the sender hears
+  uint8_t mount_event;        ///< HPT_MOUNT_EVENT: what happened (GENIUS_MOUNT_EVENT_*)
 } genius_packet_t;
 
 /**

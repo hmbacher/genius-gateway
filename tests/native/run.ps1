@@ -6,7 +6,7 @@ try {
     New-Item -ItemType Directory -Force $out | Out-Null
     $failed = $false
     # test -> the sources of src/ it needs besides the headers
-    $tests = [ordered]@{ 'test_tree' = @(); 'test_packets' = @('GeniusPacket.cpp') }
+    $tests = [ordered]@{ 'test_tree' = @(); 'test_packets' = @('GeniusPacket.cpp'); 'test_status' = @() }
     foreach ($name in $tests.Keys) {
         $sources = @("$name.cpp") + @($tests[$name] | ForEach-Object { "../../src/$_" })
         if (Get-Command g++ -ErrorAction SilentlyContinue) {

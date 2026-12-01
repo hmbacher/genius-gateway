@@ -918,6 +918,7 @@ void GeniusGateway::_rx_packets()
                         case HPT_SUPERVISION_ROLL_CALL:
                         case HPT_MODULE_PRESENT:
                         case HPT_LINE_CLOCK:
+                        case HPT_MOUNT_EVENT:
                             _geniusDevices.learnAlarmLine(packet_details.origin_id, packet_details.sender_id, packet_details.line_id,
                                                           packet_details.origin_line_code);
                             // A line whose detectors do not tell the line setting takes it from the packet. Not
@@ -965,6 +966,11 @@ void GeniusGateway::_rx_packets()
                         {
                             // Radio link supervision: the originator hears a module that was reported missing
                             _geniusDevices.applyModulePresent(packet_details.origin_id, packet_details.present_module_sn);
+                        }
+                        else if (packet_details.type == HPT_MOUNT_EVENT)
+                        {
+                            // Old FM Pro: its detector was taken off its base or put back (activity log only)
+                            _geniusDevices.applyMountEvent(packet_details.origin_id, packet_details.mount_event);
                         }
                         else if (packet_details.type == HPT_CONFIG_CHECK_PROBE_RESPONSE)
                         {

@@ -2,8 +2,8 @@
 // Build and run: tests/native/run.ps1, or with g++:
 //   g++ -std=c++17 -Wall -Wextra -I src tests/native/test_packets.cpp src/GeniusPacket.cpp -o test_packets && ./test_packets
 //
-// The frames are those of a network test on a line of old FM Basis, old FM Pro and FM Pro X modules set to
-// A.1 (issue #33) - header, flags, family, type and payload as captured; serial numbers and alarm line ID
+// The frames are those of line and network tests on a line of old FM Basis, old FM Pro and FM Pro X modules set
+// to A.1 (issue #33) - header, flags, family, type and payload as captured; serial numbers and alarm line ID
 // replaced by made-up ones.
 
 #include <GeniusPacket.h>
@@ -62,7 +62,8 @@ static genius_packet_t analyze(const std::vector<uint8_t> &f)
 
 static void test_network_test_of_an_old_fm_pro()
 {
-    // Start: test mode 0x06, collective bit set (flags 0x58 instead of the 0x48 of a line test)
+    // Start: test mode 0x06. The collective bit (flags 0x58 instead of 0x48) comes from DIP 3 (send collective
+    // alarm) of this module, not from the kind of test - an old FM Basis sends 0x48 for both tests.
     auto start = frame(0xCC18, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x15, 0x58, {0x66, 0x04, 0x06});
     CHECK(start.size() == 29);
     genius_packet_t p = analyze(start);
@@ -101,25 +102,43 @@ static void test_line_test_frames()
     CHECK(p.type == HPT_UNKNOWN);
 }
 
-static void test_unknown_telegram_0x33_0x04()
+static void test_mount_event()
 {
-    // Sent by the old FM Pro before the network test start and after its stop. Family 0x33 is the radio
-    // link supervision, but type 0x04 is not known: it must not be taken for one of its telegrams.
-    auto before = frame(0xCC18, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x14, 0x41, {0x33, 0x04, 0x01});
-    auto after = frame(0x01AB, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x21, 0x20, {0x33, 0x04, 0x00});
-    CHECK(before.size() == 29 && after.size() == 29);
-    for (const auto &f : {before, after})
+    // Sent by an old FM Pro when its detector is taken off its base (01) and put back (00), with or without a test
+    // started off the base. Family 0x33 is the radio link supervision; type 0x04 must not be taken for one of its
+    // known telegrams.
+    auto off = frame(0xCC18, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x14, 0x41, {0x33, 0x04, 0x01});
+    auto on = frame(0x01AB, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x21, 0x20, {0x33, 0x04, 0x00});
+    CHECK(off.size() == 29 && on.size() == 29);
+    genius_packet_t p = analyze(off);
+    CHECK(p.type == HPT_MOUNT_EVENT);
+    CHECK(p.mount_event == GENIUS_MOUNT_EVENT_DISMOUNTED);
+    p = analyze(on);
+    CHECK(p.type == HPT_MOUNT_EVENT);
+    CHECK(p.mount_event == GENIUS_MOUNT_EVENT_MOUNTED);
+    for (const auto &f : {off, on})
     {
-        genius_packet_t p = analyze(f);
-        CHECK(p.type == HPT_UNKNOWN);
-        // the common part is read for an unknown telegram as well
+        p = analyze(f);
+        // the common part names the module and its line, so the alarm line can be learned from it
         CHECK(p.origin_id == OLD_PRO && p.sender_id == OLD_PRO);
         CHECK(p.line_id == LINE);
         CHECK(p.origin_line_code == A1);
+        CHECK(p.hops == 0);
     }
 
+    // "Removed" is known, though not seen on air yet
+    p = analyze(frame(0xCC18, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x15, 0x41, {0x33, 0x04, 0x02}));
+    CHECK(p.type == HPT_MOUNT_EVENT);
+    CHECK(p.mount_event == GENIUS_MOUNT_EVENT_REMOVED);
+
+    // An event byte that is not known, or another length, stays unclassified
+    p = analyze(frame(0xCC18, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x16, 0x41, {0x33, 0x04, 0x03}));
+    CHECK(p.type == HPT_UNKNOWN);
+    p = analyze(frame(0xCC18, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x17, 0x41, {0x33, 0x04, 0x01, 0x00}));
+    CHECK(p.type == HPT_UNKNOWN);
+
     // The supervision series of the same module (28 B) is still recognised
-    genius_packet_t p = analyze(frame(0x01AB, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x22, 0x20, {0x33, 0x00}));
+    p = analyze(frame(0x01AB, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x22, 0x20, {0x33, 0x00}));
     CHECK(p.type == HPT_SUPERVISION_SERIES);
 }
 
@@ -158,7 +177,7 @@ int main()
 {
     test_network_test_of_an_old_fm_pro();
     test_line_test_frames();
-    test_unknown_telegram_0x33_0x04();
+    test_mount_event();
     test_commissioning_probe_in_the_network_test();
     test_short_and_null();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
