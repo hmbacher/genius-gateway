@@ -39,7 +39,7 @@ RX_TASK_FUNCTIONS = {
     "src/AlarmBlocker.cpp": ["AlarmBlocker::blockAlarm", "AlarmBlocker::alarmEnded"],
     "src/WSLogger.cpp": ["WSLogger::logPacket"],
     "src/cc1101.c": ["cc1101_receive_data", "cc1101_read_rx_fifo", "cc1101_read_rx_bytes", "cc1101_read_front_packet",
-                     "cc1101_recover_rx_fifo", "cc1101_flush_rx_fifo", "cc1101_set_rx_state"],
+                     "cc1101_recover_rx_fifo", "cc1101_restart_receiver", "cc1101_flush_rx_fifo", "cc1101_set_rx_state"],
 }
 # Output at a level that is compiled in (CORE_DEBUG_LEVEL=3: info and above), or straight to the port
 PRINTS = re.compile(r"\b(ESP_LOG[IWE]|log_[iwe]|ESP_EARLY_LOG[IWE])\s*\(|\bSerial\.print|\bprintf\s*\(")
