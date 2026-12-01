@@ -142,12 +142,13 @@ Forcing the stack into internal RAM solves the per-access latency on locals. The
 | `cc1101_receive_data(&packet)` | SPI registers + stack-resident `packet` | Internal |
 | `Utils::xorHash()` over packet bytes | Stack only | Internal |
 | `_lastPacketHash` compare (uint32_t member) | `GeniusGateway` object in `.bss` | Internal |
-| `_wsLogger.logPacket(&packet)` | WebSocket client list (small) | PSRAM-backed but tiny - typically 1–5 entries |
-| `cc1101_check_rx_fifo(true)` | SPI status register | Internal |
+| `xQueueSend()` to the handling task - new packets only | A copy of the packet in the queue | PSRAM |
+| `_wsLogger.logPacket(&packet)` | Queue to the task that sends to the logger clients - a copy of the packet, only while a client is connected | PSRAM |
+| `cc1101_recover_rx_fifo()` | SPI status register | Internal |
 
-The only PSRAM touch on every packet is a brief read over the WebSocket client list - a handful of pointer-sized entries, sub-microsecond at PSRAM bandwidth.
+The only PSRAM touch on every packet is the copy of its 80 bytes into the queue of the WebSocket logger - and only while a logger client is connected.
 
-The status-change path is rarer (only on `HPT_STATUS_CHANGE` - alarm start/stop, battery low, faults) but *does* access PSRAM-resident data:
+Handling a packet is done by the handling task, not by the RX task. Its status-change path (only on `HPT_STATUS_CHANGE` - alarm start/stop, battery low, faults) accesses PSRAM-resident data:
 
 - `isSmokeDetectorKnown()` - linear scan of the `devices` vector
 - `setAlarm()` / `resetAlarm()` / `applyStatusChange()` - same scan plus a write to the matched entry
@@ -155,7 +156,7 @@ The status-change path is rarer (only on `HPT_STATUS_CHANGE` - alarm start/stop,
 
 At 50 devices the scan reads ~10 KB from PSRAM. At ~80 MB/s QPI bandwidth that's ~125 µs vs. ~25 µs from internal SRAM - about **100 µs of overhead** per alarm event.
 
-Measured on the hardware, from the wake-up of the task to its return to the radio (11 detectors):
+Measured on the hardware while the RX task still handled the packets itself, from its wake-up to its return to the radio (11 detectors) - today the RX task takes the time of the first row for every packet, and the other rows are the time the handling task takes:
 
 | Packet | Time in the RX task |
 | --- | --- |
@@ -164,7 +165,7 @@ Measured on the hardware, from the wake-up of the task to its return to the radi
 | First copy of a status change, Home Assistant integration on (the state is published) | 3.5 ms |
 | First copy of an alarm start or end | 1.9 - 2.9 ms |
 
-All of it fits between two copies of a frame, which follow each other 10 ms apart.
+The copies of a frame follow each other without a pause: a frame of 36 bytes is on the air for 9.8 ms, and the next copy starts 10 ms after the one before did. Its first byte reaches the receive buffer of the radio chip 1.9 ms after the end of the copy before - sooner than the first copy of a change is handled. That is in order: the task takes the packet at the front of the buffer and leaves what follows it. The buffer holds 64 bytes - a frame and the first 25 bytes of the next one -, which gives the task about 17 ms (calculated) before a copy is lost.
 
 ### Why this is safe at 100 Hz
 
@@ -172,11 +173,17 @@ Genius packets repeat with high redundancy - a single physical event typically r
 
 ### What the RX task must not do
 
-Two things that look harmless cost far more than the whole handler, and both were in the RX task up to v1.6.2.
+Five things that look harmless cost far more than reading a packet, and all five were in the RX task up to v1.6.2. Since then the RX task does one thing: it reads a packet from the radio chip, drops it if it is the repetition of the one before, and hands it on - to the task that handles the packets and to the task that sends to the logger clients, through two queues it never waits for.
 
-**Writing to flash.** Up to v1.6.2 the device list was one file, and the task that receives the packets wrote it itself, after the first copy of every frame that changed something: 0.2 s with two detectors, 0.8 s with eleven, 3.7 s with fifty - and did not listen meanwhile. No event was lost by that: a module repeats a message for about three seconds and its line forwards it, so the gateway had the first copy before it wrote and found later copies of the next message after. But with fifty detectors the write used up that margin. Since then the RX task only marks the list as changed and a writer task of low priority writes it - one small file per detector, and on the boards with 8 MB of PSRAM without stopping any task. [Saving the Device List](persistence.md) has the concept, the comparison with v1.6.2 and the measurements.
+**Writing to flash.** Up to v1.6.2 the device list was one file, and the task that receives the packets wrote it itself, after the first copy of every frame that changed something: 0.3 s with two detectors, 1.3 s with eleven, 5.5 to 6 s with fifty - and did not listen meanwhile. No event was lost by that: a module repeats a message for about three seconds and its line forwards it, so the gateway had the first copy before it wrote and found later copies of the next message after. But with fifty detectors the write used up that margin. Since then the RX task only marks the list as changed and a writer task of low priority writes it - one small file per detector, and on the boards with 8 MB of PSRAM without stopping any task. [Saving the Device List](persistence.md) has the concept, the comparison with v1.6.2 and the measurements.
 
-**Printing a log line.** One line of 200 characters takes 17 ms on the serial port. The status change printed one - while it held the lock of the device list - and the two copies after it were lost every time; handling the first copy took 18.7 ms instead of 1.9 ms. Whatever the RX task executes logs with `DEFER_LOGx` ([`src/DeferredLog.h`](https://github.com/hmbacher/genius-gateway/blob/main/src/DeferredLog.h)): the line goes into a ring of entries and is printed by another task, with the time and the place it was logged at. The regression suite checks the sources of the functions the RX task runs for direct log output.
+**Printing a log line.** One line of 200 characters takes 17 ms on the serial port. The status change printed one - while it held the lock of the device list -, and handling the first copy took 18.7 ms instead of 1.9 ms. Whatever the RX task executes logs with `DEFER_LOGx` ([`src/DeferredLog.h`](https://github.com/hmbacher/genius-gateway/blob/main/src/DeferredLog.h)): the line goes into a ring of entries and is printed by another task, with the time and the place it was logged at. The regression suite checks the sources of the functions the RX task runs for direct log output.
+
+**Emptying the receive buffer because there is something in it.** When a packet was handled, the task looked into the receive buffer of the radio chip and emptied it if it held anything - meant for leftovers. But the copies of a frame follow each other without a pause, and whenever handling a packet took longer than 1.9 ms, what was in the buffer was the next copy coming in. It was cut off. The read at its end found an empty buffer, the receiver was restarted for that, and the restart missed the beginning of the copy after it. So **the second and the third copy of every change were lost**, with nothing else going on - the first copy read at 0 ms, the next one at 29.6 ms, every time. The first copy was never affected: it is the one that was being handled. Since then the task takes the packet at the front of the buffer and leaves what follows it, and the receiver is only restarted after the buffer has overflowed. A packet with a wrong checksum or a false start caused by noise no longer restarts it either - every such restart could cost the copy that followed.
+
+**Sending to a logger client.** While a client of the WebSocket logger was connected - the Packet Visualizer or a logging tool -, the task sent every packet to it itself and waited for the network. That takes 0.2 ms as a rule, but 17 ms and 81 ms were measured within some twenty thousand packets, and the 81 ms cost nine copies: the receive buffer ran over meanwhile. Now `logPacket()` only puts the packet into a queue and a task of its own sends. If the clients do not take the packets as fast as they come, packets are left out for them - the log says how many -, and the reception does not notice.
+
+**Handling the packet.** What a packet means - a module was heard, an alarm line learned, a status changed, an alarm started - takes the locks of the device list and of the alarm lines and, with the Home Assistant integration on, publishes over MQTT. Whoever holds one of those locks held up the RX task: with the whole list of fifty detectors read over REST without a pause - it is locked for about 0.2 s each time -, 6 of 18 events lost 4 to 20 copies after the first one. Now the RX task puts every new packet into a queue (256 packets, in PSRAM), and a task of its own (`genius-handle`, priority 19, right below the RX task) handles them in the order they came. Under the same load no copy was lost. If that queue ever is full, the packet is left out and the next copy of the frame is treated as new, so that the event is handled from a later copy.
 
 ### Measuring it
 

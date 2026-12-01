@@ -12,7 +12,7 @@ How the project fits **50 smoke detectors × 15 Home Assistant entities = 750 su
 
 ### :tabler-device-floppy: [Saving the Device List](persistence.md)
 
-How the list of smoke detectors gets to the flash without costing radio packets: a **writer task** instead of the receiving task, **a file per detector** instead of one file for all, and **code in PSRAM** so that a flash write stops no task. With a before-and-after comparison against v1.6.2 - 220 of 600 copies of a frame received while a list of fifty detectors is written then, 598 to 600 now -, what a power cut leaves behind, and what the new way costs.
+How the list of smoke detectors gets to the flash without costing radio packets: a **writer task** instead of the receiving task, **a file per detector** instead of one file for all, and **code in PSRAM** so that a flash write stops no task. With a before-and-after comparison against v1.6.2 - at most 49 of 600 copies of a frame received while a list of fifty detectors is written then, all 600 now -, what a power cut leaves behind, and what the new way costs.
 
 ### :tabler-layers-subtract: [Frontend Bundle Strategy](frontend-bundles.md)
 

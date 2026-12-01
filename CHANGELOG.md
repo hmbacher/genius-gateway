@@ -3,6 +3,9 @@
 ## Saving the Smoke Detector List: Reception Without Gaps, Minimal Flash Wear
 The radio modules repeat every message a few hundred times and forward it along their line, so the gateway never depended on a single transmission: the first message of an event has reached it at any time, in every version. Up to v1.6.2 the gateway did stop listening while it wrote the list of smoke detectors to flash - the whole list, after every status change, alarm or activity log entry - and so leaned on that redundancy. This release is an optimisation for safety without compromise: the gateway keeps receiving whatever else it is doing, and a change wears the flash as little as possible.
 
+- **Every copy of a message is received, from the second one on as well**: the copies of a message follow each other without a pause, and when the gateway had handled the first copy of a change, it emptied the receive buffer of its radio chip - with the second copy coming in. The second and the third copy of every status change and alarm were lost that way, in every version and whatever else the gateway did. The copy that is coming in is left alone now
+- **The WebSocket logger no longer holds up the reception**: with a client connected - the Packet Visualizer or a logging tool - every packet was sent to it by the task that receives the radio packets, which waited for the network meanwhile (81 ms measured once, nine copies lost). A task of its own sends now; if a client cannot keep up, packets are left out for the client, not for the gateway
+- **Receiving and handling are two tasks**: the task that receives the radio packets only reads them from the radio chip and hands them on. What a packet means for the smoke detectors, the alarm lines and MQTT is worked out by a task of its own, right below it in priority - so no lock and no network connection can hold up the reception. Measured: with the web interface fetching the whole list of fifty smoke detectors without a pause, one event in three used to lose 4 to 20 copies; now none does
 - **Receiving and saving are separated**: a task of its own writes, at the latest 5 seconds after a change. Start and end of an alarm are written at once, and a restart writes what is pending first
 - **A file per smoke detector**: a change writes the file of that detector instead of the whole list. A file that cannot be read costs that one detector, not the list - administrators are told in a dialog until one of them confirms it
 - **Minimal flash wear**: a change writes one or two blocks of flash - the file of the detector it concerns - instead of every block the list fills (46 with fifty smoke detectors, about 10 with eleven), and changes within 5 seconds share one write
@@ -12,11 +15,11 @@ The radio modules repeat every message a few hundred times and forward it along 
 
 | With 50 smoke detectors | v1.6.2 | Now |
 | --- | --- | --- |
-| Copies of a radio message received while its change is saved, of 600 sent | 220 | 598 to 600 |
+| Copies of a radio message received while its change is saved, of 600 sent | 1 to 49 | 600 |
+| Longest time the gateway does not listen after the first copy of a change | 5.5 to 6 s | none - 11 ms between two copies, as they are sent |
 | Blocks of flash written for the change of one smoke detector | 46 | 1 to 2 |
-| Saving the change of one smoke detector | about 4 s | 0.45 s |
+| Saving the change of one smoke detector | 5.5 to 6 s | 0.45 s |
 | A file that cannot be read costs | the whole list | one smoke detector |
-| Import of the whole list | about 4 s | about 6 s |
 
 Good to know:
 
