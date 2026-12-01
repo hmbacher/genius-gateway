@@ -429,12 +429,14 @@ esp_err_t cc1101_receive_data(cc1101_packet_t *packet);
 esp_err_t cc1101_send_data(unsigned char *tx_data, size_t length);
 
 /**
- * @brief Check if RX FIFO has overflowed. If so, flush RX FIFO and set CC1101 to RX state.
- * @param[in] fail_on_any_data If true, the RX FIFO flushing and setting CC1101 to RX state will also be done if there is any data in the RX FIFO.
- * 
- * @return ESP_OK if RX FIFO is empty, ESP_FAIL otherwise
+ * @brief Look after the RX FIFO when a packet has been handled.
+ * @details The copies of a frame follow each other without a pause, so the next packet is coming in by
+ * the time a packet has been handled - it is left alone. Only a FIFO that has overflowed is emptied and
+ * the CC1101 set to RX state again; the packets in it are lost.
+ *
+ * @return true if a complete packet waits in the FIFO (fetch it with cc1101_receive_data())
  */
-esp_err_t cc1101_check_rx_fifo(bool reset_on_any_data);
+bool cc1101_recover_rx_fifo(void);
 
 
 /**

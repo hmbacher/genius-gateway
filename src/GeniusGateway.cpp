@@ -854,8 +854,9 @@ void GeniusGateway::_rx_packets()
         /* Wait (blocking) until being notified (by ISR), that a packet has been received.
            Note: the parameter 'xClearCountOnExit' is pdTRUE, which has the effect of
            clearing the task's notification value back to 0, making the notification
-           value act like a binary semaphore. */
-        if (ulTaskNotifyTakeIndexed(RX_TASK_NOTIFICATION_INDEX, pdTRUE, RX_TASK_MAX_WAITING_TICKS) == 1)
+           value act like a binary semaphore. More than one notification - packets that ended
+           while the last one was handled - means the same as one: look into the FIFO. */
+        if (ulTaskNotifyTakeIndexed(RX_TASK_NOTIFICATION_INDEX, pdTRUE, RX_TASK_MAX_WAITING_TICKS) >= 1)
         {
             // Temprarily disable RX Monitoring
             _cc1101Controller.disableRXMonitoring();
@@ -989,9 +990,15 @@ void GeniusGateway::_rx_packets()
             vTaskDelay(1);
         }
 
-        /* Check for RX overflow or any orphaned data before returning to receive state,
-         * as packet handling might have taken too long to fetch next packet in time. */
-        cc1101_check_rx_fifo(true);
+        /* The copies of a frame follow each other without a pause: the next one reaches the FIFO
+         * 1.9 ms after the end of this one, and handling the first copy of a change takes longer.
+         * So there usually are bytes in the FIFO by now - they are left alone, the end of their
+         * packet is announced as usual. (Up to v1.6.2 the FIFO was emptied on any data: that cut
+         * off the second copy of every change, and the repair after it cost the third.) Only an
+         * overflow empties the FIFO. A packet that came in completely meanwhile is fetched in the
+         * next round. */
+        if (cc1101_recover_rx_fifo())
+            xTaskNotifyGiveIndexed(xTaskGetCurrentTaskHandle(), RX_TASK_NOTIFICATION_INDEX);
     }
 
     // never reach here

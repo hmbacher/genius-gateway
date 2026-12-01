@@ -293,9 +293,31 @@ static esp_err_t cc1101_read_burst_reg(uint8_t *buffer, uint8_t regAddr, uint8_t
 static esp_err_t cc1101_reset(void);
 
 /**
- * @brief Reads the data packet from RX FIFO.
+ * @brief Number of bytes in the RX FIFO, with the overflow flag in bit 7.
+ * @details While a byte is being received the register can be read wrong (CC1101 datasheet, RXBYTES);
+ * it is read until two reads agree.
+ */
+static esp_err_t cc1101_read_rx_bytes(uint8_t *rxBytes);
+
+/**
+ * @brief Reads the packet at the front of the RX FIFO and leaves what follows it.
+ * @details One burst access with CSn low all the time: the length byte first, then the data and the
+ * two status bytes it announces. What follows the packet stays in the FIFO - the first bytes of the next
+ * packet, if the receiver comes late.
  *
- * @return ESP_OK if successful, ESP_FAIL otherwise
+ * @param buffer Takes the length byte, the data and the status bytes
+ * @param available Bytes in the RX FIFO
+ * @return ESP_OK if successful, ESP_ERR_INVALID_SIZE if the length byte does not announce a packet that
+ *         is completely in the FIFO (the length byte is taken from the FIFO then)
+ */
+static esp_err_t cc1101_read_front_packet(uint8_t *buffer, uint8_t available);
+
+/**
+ * @brief Reads the data packet at the front of the RX FIFO.
+ *
+ * @return ESP_OK if successful, ESP_ERR_NOT_FOUND if there is nothing to fetch (yet), ESP_ERR_INVALID_CRC
+ *         for a packet with a wrong checksum - the FIFO is in order in all three cases. Anything else:
+ *         the FIFO is in an unknown state.
  */
 static inline esp_err_t cc1101_read_rx_fifo(cc1101_packet_t *packet);
 
@@ -499,6 +521,67 @@ static esp_err_t cc1101_read_burst_reg(uint8_t *buffer, uint8_t regAddr, uint8_t
     /* Polling transmit is typically faster than interrupt-based,
      * but does not allow for other tasks to run */
     esp_err_t ret = spi_device_polling_transmit(_handle, (spi_transaction_t *)&t);
+
+    CC1101_DESELECT();
+
+    return ret;
+}
+
+static esp_err_t cc1101_read_rx_bytes(uint8_t *rxBytes)
+{
+    uint8_t value = 0, again = 0;
+
+    if (READ_STATUS_REG(CC1101_RXBYTES, &value) != ESP_OK)
+        return ESP_FAIL;
+
+    for (int i = 0; i < 3; i++)
+    {
+        if (READ_STATUS_REG(CC1101_RXBYTES, &again) != ESP_OK)
+            return ESP_FAIL;
+        if (again == value)
+            break;
+        value = again;
+    }
+
+    *rxBytes = value;
+    return ESP_OK;
+}
+
+static esp_err_t cc1101_read_front_packet(uint8_t *buffer, uint8_t available)
+{
+    if (_handle == NULL)
+        return ESP_ERR_INVALID_STATE;
+
+    CC1101_SELECT();
+    if (!wait_miso_low()) {
+        CC1101_DESELECT();
+        return ESP_ERR_TIMEOUT;
+    }
+
+    // The header of the burst access and the length byte
+    spi_transaction_ext_t head;
+    memset(&head, 0, sizeof(head));
+    head.base.flags = SPI_TRANS_VARIABLE_ADDR;
+    head.base.addr = CC1101_RXFIFO | READ_BURST;
+    head.base.length = 8;
+    head.base.rx_buffer = buffer;
+    head.address_bits = 8;
+
+    esp_err_t ret = spi_device_polling_transmit(_handle, (spi_transaction_t *)&head);
+
+    if (ret == ESP_OK && (buffer[0] > CC1101_MAX_PACKET_LEN || buffer[0] + NUM_ADDITIONAL_BYTES > available))
+        ret = ESP_ERR_INVALID_SIZE;
+
+    if (ret == ESP_OK)
+    {
+        // The burst goes on while CSn is low: the data and the two status bytes
+        spi_transaction_t rest;
+        memset(&rest, 0, sizeof(rest));
+        rest.length = 8 * (buffer[0] + NUM_STATUS_BYTES);
+        rest.rx_buffer = &buffer[NUM_LENGTH_BYTES];
+
+        ret = spi_device_polling_transmit(_handle, &rest);
+    }
 
     CC1101_DESELECT();
 
@@ -845,51 +928,52 @@ static inline esp_err_t cc1101_read_rx_fifo(cc1101_packet_t *packet)
     uint8_t status;
     uint8_t rxBytes = 0xFF;
 
-    if (READ_STATUS_REG(CC1101_RXBYTES, &rxBytes) != ESP_OK)
+    if (cc1101_read_rx_bytes(&rxBytes) != ESP_OK)
     {
         ESP_LOGD(TAG, "Could not obtain available data.");
         return ESP_FAIL;
     }
 
-    if ((rxBytes & 0x7F) == 0)
-    {
-        ESP_LOGD(TAG, "No data available.");
-        return ESP_FAIL;
-    }
-
-    if (rxBytes & 0x80)
+    if (rxBytes & RXFIFO_OVERFLOW)
     {
         ESP_LOGD(TAG, "RX FIFO overflow.");
         return ESP_FAIL;
     }
 
-    // Read RX FIFO buffer
-    if (cc1101_read_burst_reg(packet->buffer, CC1101_RXFIFO, rxBytes) != ESP_OK)
+    /* Less than the shortest packet: nothing at all, or the first bytes of a packet that is coming in
+     * right now - its end is announced as usual, nothing to repair. Bytes without a packet behind them
+     * are a leftover. */
+    if (rxBytes <= NUM_ADDITIONAL_BYTES)
+    {
+        if (rxBytes == 0 || gpio_get_level((gpio_num_t)_pins.gdo0) == 1)
+        {
+            ESP_LOGD(TAG, "No packet available.");
+            return ESP_ERR_NOT_FOUND;
+        }
+        ESP_LOGD(TAG, "%d bytes without a packet.", rxBytes);
+        return ESP_FAIL;
+    }
+
+    /* The packet at the front of the FIFO - and only that one. If the receiver comes late, the first
+     * bytes of the next packet are in the FIFO already: they stay there. (Reading them along with this
+     * packet, or emptying the FIFO because of them, would cost the next packet.) */
+    esp_err_t ret = cc1101_read_front_packet(packet->buffer, rxBytes);
+    if (ret == ESP_ERR_INVALID_SIZE)
+    {
+        ESP_LOGD(TAG, "Unexpected packet length: %d (RX FIFO: %d)", packet->buffer[0], rxBytes);
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (ret != ESP_OK)
     {
         ESP_LOGD(TAG, "Could not read RX FIFO buffer.");
         return ESP_FAIL;
     }
 
-    // Read data length
     packet->length = packet->buffer[0];          // First byte is the length
     status = packet->buffer[packet->length + 2]; // Second appended status byte (LQI and CRC_OK)
 
-    /* Is packet length ok? */
-    if (packet->length > CC1101_MAX_PACKET_LEN)
-    {
-        ESP_LOGD(TAG, "Unexpected packet length: %d (Expected <= %d)", packet->length, CC1101_MAX_PACKET_LEN);
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    /* Is packet length consistent? */
-    if (packet->length != rxBytes - NUM_ADDITIONAL_BYTES)
-    {
-        ESP_LOGD(TAG, "Packet length mismatch: %d (packet length) != %d (RX FIFO)", packet->length, rxBytes - 3);
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    /* Is CRC ok? */
-    else if (!(status & 0x80))
+    /* Is CRC ok? The packet is out of the FIFO either way. */
+    if (!(status & 0x80))
     {
         ESP_LOGD(TAG, "CRC missmatch.");
         return ESP_ERR_INVALID_CRC;
@@ -961,7 +1045,11 @@ esp_err_t cc1101_receive_data(cc1101_packet_t *packet)
     cc1101_lock();
     esp_err_t ret = cc1101_read_rx_fifo(packet);
 
-    if (ret != ESP_OK)
+    /* Nothing to fetch, or a packet with a wrong checksum: the FIFO is in order and the radio keeps
+     * receiving - emptying it would stop the receiver, and the packet that is coming in and the one
+     * after it would be lost. Anything else leaves the FIFO in an unknown state: empty it and listen
+     * again. */
+    if (ret != ESP_OK && ret != ESP_ERR_NOT_FOUND && ret != ESP_ERR_INVALID_CRC)
     {
         cc1101_flush_rx_fifo();
         cc1101_set_rx_state();
@@ -991,28 +1079,35 @@ esp_err_t cc1101_send_data(unsigned char *tx_data, size_t length)
     return ret;
 }
 
-esp_err_t cc1101_check_rx_fifo(bool reset_on_any_data)
+bool cc1101_recover_rx_fifo(void)
 {
     cc1101_lock();
-    esp_err_t ret = ESP_OK;
+    bool packet_waiting = false;
     uint8_t rxBytes = 0x00;
     if (_muted)
     {
         // Switched off: nothing is received, nothing to check
     }
-    else if (READ_STATUS_REG(CC1101_RXBYTES, &rxBytes) != ESP_OK)
+    else if (cc1101_read_rx_bytes(&rxBytes) != ESP_OK)
     {
         ESP_LOGD(TAG, "Could not obtain available data.");
-        ret = ESP_FAIL;
     }
-    else if (rxBytes & RXFIFO_OVERFLOW || (reset_on_any_data & rxBytes > 0))
+    else if (rxBytes & RXFIFO_OVERFLOW)
     {
+        // More came in than the FIFO holds. What is in it is lost, and the radio stays in this state
+        // until the FIFO is emptied.
         cc1101_cmd_strobe(CC1101_SFRX);
         cc1101_set_rx_state();
     }
+    else if (rxBytes > 0 && gpio_get_level((gpio_num_t)_pins.gdo0) == 0)
+    {
+        // A packet that came in completely meanwhile. A packet that is still coming in (GDO0 high) is
+        // left alone: its end is announced as usual.
+        packet_waiting = true;
+    }
 
     cc1101_unlock();
-    return ret;
+    return packet_waiting;
 }
 
 cc1101_mode_t cc1101_get_mode(void)
