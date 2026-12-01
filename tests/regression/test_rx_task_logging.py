@@ -4,8 +4,11 @@ One log line of 200 characters takes 17 ms on the serial port; the copies of a f
 10 ms apart, so the two copies after every line were lost (measured on 2026-11-30). Whatever that task
 executes logs with DEFER_LOGx (src/DeferredLog.h), which only queues the line.
 
-The functions below are the ones the reception task runs for a packet. A function that is called from
-there and is missing here is not checked: add it when the reception task gets a new call.
+The functions below are the ones the reception task runs for a packet, and the ones the handling task
+right below it runs for every new packet (receiving and handling are two tasks since the release after
+v1.6.2 - a line printed while a packet is handled no longer costs copies, but it still delays the packets
+that wait behind it). A function that is called from there and is missing here is not checked: add it when
+one of the two tasks gets a new call.
 """
 import os
 import re
@@ -16,7 +19,8 @@ from bench.env import REPO_ROOT
 
 RX_TASK_FUNCTIONS = {
     "src/GeniusGateway.cpp": [
-        "GeniusGateway::_rx_packets", "GeniusGateway::_handleStatusChange", "GeniusGateway::_addAlarmLineFromPacket",
+        "GeniusGateway::_rx_packets", "GeniusGateway::_handlePacket", "GeniusGateway::_handleStatusChange",
+        "GeniusGateway::_addAlarmLineFromPacket",
         "GeniusGateway::_recordProbeResponse", "GeniusGateway::_requestAlarmStateEmit",
         "GeniusGateway::_requestDeviceStatusEmit", "GeniusGateway::_requestHaPublishOfAdded",
     ],
@@ -34,8 +38,8 @@ RX_TASK_FUNCTIONS = {
     ],
     "src/AlarmBlocker.cpp": ["AlarmBlocker::blockAlarm", "AlarmBlocker::alarmEnded"],
     "src/WSLogger.cpp": ["WSLogger::logPacket"],
-    "src/cc1101.c": ["cc1101_receive_data", "cc1101_read_rx_fifo", "cc1101_check_rx_fifo", "cc1101_flush_rx_fifo",
-                     "cc1101_set_rx_state"],
+    "src/cc1101.c": ["cc1101_receive_data", "cc1101_read_rx_fifo", "cc1101_read_rx_bytes", "cc1101_read_front_packet",
+                     "cc1101_recover_rx_fifo", "cc1101_flush_rx_fifo", "cc1101_set_rx_state"],
 }
 # Output at a level that is compiled in (CORE_DEBUG_LEVEL=3: info and above), or straight to the port
 PRINTS = re.compile(r"\b(ESP_LOG[IWE]|log_[iwe]|ESP_EARLY_LOG[IWE])\s*\(|\bSerial\.print|\bprintf\s*\(")

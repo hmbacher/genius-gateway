@@ -250,6 +250,11 @@ class Simulator:
         self._busy_until = started + 2 * repeat * (pause_ms + self.FRAME_MS) / 1000.0 + self.MARGIN_S
         return started
 
+    def is_through(self):
+        """For a test that has waited for its copies itself: the time send() assumes - on the safe side - grows
+        with the number of copies, and after a long series the next test would wait for minutes."""
+        self._busy_until = 0.0
+
     def restore(self):
         self._wait_until_idle()
         if self.found is not None:
