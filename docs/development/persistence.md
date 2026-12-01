@@ -116,7 +116,9 @@ Copies of one frame received out of 600, sent 10 ms apart while the change they 
 | 11 (41 KB) | 513 | 543 | 598 |
 | 50 (188 KB) | 220 | 368 | 598 |
 
-The two copies that are missing in the last column are lost while the first copy is handled, not while the flash is written. With a file per detector on top the picture is the same - 598 to 600 of 600 with fifty detectors, also for an alarm, which is written while its copies still come in.
+The two copies that are missing in the last column were not lost to the flash: at the time of this measurement the receiving task still printed a log line while it handled the first copy. That took 17 ms, the two copies sent meanwhile were dropped, and the fourth one was received again. The line is gone (see [What the RX task must not do](memory.md#what-the-rx-task-must-not-do)).
+
+Measured again without it and with a file per detector, fifty detectors: **600 of 600** for a status change, **598 of 600** for the start and for the end of an alarm, which is written while its copies still come in. Where the two copies of an alarm go has not been looked into yet.
 
 The writer task alone does not make the write harmless (middle column): it turns one long gap into one short gap per block. The file per detector makes the gaps few, the code in PSRAM makes them go away.
 
