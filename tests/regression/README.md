@@ -79,8 +79,11 @@ They are enforced in code (`bench/guard.py`), not left to the person who starts 
 - Browser pages are closed before test data is deleted, and test data is deleted one item at a time.
 - The suite publishes on the broker only below `gg-test/` (and discovery of gateways with made-up MAC
   addresses). Commands to Dev-GG's switches and buttons are sent by Home Assistant, as a user sends them.
+  So are the two messages on Dev-GG's update install topic that must not start an update - one that is
+  not the install command, one retained; the retained one is removed again in any case.
 - The settings that hold passwords are never read by the suite. A made-up user is added on the Users
-  page of the web interface, with a random password, and deleted again.
+  page of the web interface, with a random password, and deleted again. A browser the suite drives is
+  kept from fetching the WiFi settings where a page has no need for them (the PDF report).
 - Requests that must be refused are built to change nothing should they be accepted: settings get a JSON
   array instead of an object. The factory reset and the start of a Signal Probe are never sent.
 - On Windows the PC does not go to sleep while the suite runs.

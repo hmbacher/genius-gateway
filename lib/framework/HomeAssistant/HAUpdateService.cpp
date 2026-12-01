@@ -121,7 +121,7 @@ void HAUpdateService::_publishUpdateEntity()
     config["unique_id"] = _haService->uniqueIdPrefix(_haService->getDeviceId()) + "_firmware_update";
     config["state_topic"] = "~/update/state";
     config["command_topic"] = "~/update/install";
-    config["payload_install"] = "INSTALL";
+    config["payload_install"] = UPDATE_PAYLOAD_INSTALL;
     config["title"] = String(APP_NAME) + " Firmware";
     config["device_class"] = "firmware";
     config["icon"] = "mdi:cloud-download";
@@ -139,11 +139,8 @@ void HAUpdateService::_publishUpdateState()
 
     String stateTopic = _haService->getBaseTopic() + "/update/state";
 
-    String latestVer = !_latestVersion.isEmpty() ? _latestVersion : String(APP_VERSION);
-    String releaseName = _latestReleaseName;
-
     JsonDocument state;
-    _buildUpdateState(state, latestVer, releaseName);
+    _buildUpdateState(state, _latestVersion, _latestReleaseName);
 
     // Always include in_progress field per HA documentation
     state["in_progress"] = false;
@@ -152,10 +149,8 @@ void HAUpdateService::_publishUpdateState()
     {
         ESP_LOGI(TAG, "Update available: %s -> %s", APP_VERSION, _latestVersion.c_str());
     }
-    else
-    {
-        ESP_LOGV(TAG, "No update available (installed: %s, latest: %s)", APP_VERSION, latestVer.c_str());
-    }
+    ESP_LOGI(TAG, "Update state published - installed: %s, latest: %s", APP_VERSION,
+             _latestVersion.isEmpty() ? "not checked yet" : _latestVersion.c_str());
 
     String payload;
     serializeJson(state, payload);
@@ -168,11 +163,9 @@ void HAUpdateService::publishOTAProgress(int progress)
         return;
 
     String stateTopic = _haService->getBaseTopic() + "/update/state";
-    String latestVer = !_latestVersion.isEmpty() ? _latestVersion : String(APP_VERSION);
-    String releaseName = _latestReleaseName;
 
     JsonDocument state;
-    _buildUpdateState(state, latestVer, releaseName);
+    _buildUpdateState(state, _latestVersion, _latestReleaseName);
 
     if (progress >= 0 && progress <= 100)
     {
@@ -199,7 +192,12 @@ void HAUpdateService::publishOTAError()
 void HAUpdateService::_buildUpdateState(JsonDocument &state, const String &latestVersion, const String &releaseName)
 {
     state["installed_version"] = String(APP_VERSION);
-    state["latest_version"] = latestVersion;
+    // Until a check at GitHub succeeded, no latest version is named: Home Assistant then shows the
+    // entity as unknown. Naming the installed version instead would read "up to date" - unchecked.
+    if (latestVersion.isEmpty())
+        state["latest_version"] = nullptr;
+    else
+        state["latest_version"] = latestVersion;
     
     // Use GitHub release name if available, otherwise fall back to generic title
     if (!releaseName.isEmpty()) {
@@ -231,6 +229,19 @@ void HAUpdateService::_subscribeToCommands()
 
 void HAUpdateService::_onUpdateInstallCommand(char *topic, char *payload, int retain, int qos, bool dup)
 {
+    // Only the install command of Home Assistant starts an update - and never a retained one, which
+    // the broker would deliver again at every connect
+    if (retain)
+    {
+        ESP_LOGW(TAG, "Update install command ignored: it is a retained message");
+        return;
+    }
+    if (payload == nullptr || strcmp(payload, UPDATE_PAYLOAD_INSTALL) != 0)
+    {
+        ESP_LOGW(TAG, "Update install command ignored: the payload is not %s", UPDATE_PAYLOAD_INSTALL);
+        return;
+    }
+
     if (!_updateAvailable || _downloadUrl.isEmpty())
     {
         ESP_LOGW(TAG, "Update install requested but no update is available");
