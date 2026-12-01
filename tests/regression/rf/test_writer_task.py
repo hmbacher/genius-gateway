@@ -1,7 +1,8 @@
 """What the packet reception changes is written to flash by the writer task, not by the reception itself.
 
 Up to v1.6.2 the task that receives the radio packets wrote the device list itself, and was deaf meanwhile:
-a second event that fell into the write of the first was lost, with a long list completely. Now it only marks
+a second event that fell into the write of the first was received from its later copies only - a module
+repeats a message for about three seconds, and a long list took longer than that to write. Now it only marks
 the file; the writer task writes - at the latest five seconds after the first change that is not saved, one
 write for all changes until then - and the start and the end of an alarm at once. A restart writes what is
 pending first. A change made over REST is written by its own request, as before. The device list is a file

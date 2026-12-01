@@ -1,7 +1,8 @@
 """What a change costs the reception: next to nothing, since the task that receives the radio packets no
 longer writes to flash itself. Up to v1.6.2 it wrote the device list after the first copy of a frame that
 changed something and was deaf meanwhile - 0.2 s with two detectors, 0.8 s with eleven, 3.7 s with fifty
-full activity logs; every copy sent in that time was lost, and a second event that fell into it as well.
+full activity logs; every copy sent in that time was missed. A module repeats a message for about three
+seconds, so no event was lost by that - but with fifty detectors the write was longer than those repetitions.
 Now the writer task writes: five seconds after the change, when its copies are through, or - for an alarm -
 at once, while they still come in.
 

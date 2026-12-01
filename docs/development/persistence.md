@@ -6,13 +6,18 @@ icon: tabler/device-floppy
 
 The list of smoke detectors is the one piece of data the gateway changes by itself, at any time: every status change, every alarm and every activity log entry that arrives over the radio ends up in it. Up to v1.6.2 the list was one file, written as a whole by the task that receives the radio packets. This page describes how it is saved since then, why, and what that changed - in numbers wherever something was measured.
 
+!!! info "Reception was never at risk"
+    The radio protocol does not rely on a single transmission: a radio module repeats a status change 315 times within about three seconds, and the other modules of its line forward it (see [Repetition](../reverse-engineering/protocol-analysis.md#repetition) and [Forwarding](../reverse-engineering/protocol-analysis.md#forwarding-repeater-function)). The gateway needs one of those copies. The first message of an event has therefore reached the gateway at any time, in every version - what v1.6.2 missed while it wrote were further copies of a message it already had.
+
+    What is described here is an optimisation for safety without compromise: the gateway no longer leans on that redundancy at all and receives practically every copy, whatever else it is doing. And the list is saved with the least flash wear a change can cause.
+
 All numbers were measured on the Genius Gateway hardware (`gg-v1_0`, 8 MB of PSRAM) with made-up smoke detectors that have a full activity log (50 entries each, about 3.7 KB per detector).
 
-## :tabler-target: The problem up to v1.6.2
+## :tabler-target: What was to be improved
 
-- **The receiving task wrote the file itself**, after the first copy of every frame that changed something. Writing took 0.2 s with two detectors, 0.8 s with eleven and 3.7 s with fifty. Every copy sent meanwhile was lost. With fifty detectors the write takes longer than a radio module repeats a frame, so a second event that fell into the write of the first could be lost for good.
+- **The receiving task wrote the file itself**, after the first copy of every frame that changed something, and did not listen meanwhile: 0.2 s with two detectors, 0.8 s with eleven, 3.7 s with fifty. With the lists installations have, that is a fraction of the three seconds a module repeats a message, and a second event that fell into the write was received from its later copies. Only at the design limit - fifty detectors with full activity logs - the write took longer than the repetitions of one module; a second event then depended on the copies the other modules of the line forward. No event is known to have been lost in an installation, but the gateway itself used up the margin the protocol provides.
 - **The flash driver stops every task** while it erases or programs a 4 KB block - about 35 ms each time, on both cores, because the cache the code runs through is switched off meanwhile. The radio chip buffers 64 bytes, so each of those stops costs about five copies of a frame, whoever does the writing.
-- **One file for everything**: a change of one detector wrote all of them, and a file that could not be read cost the whole list.
+- **One file for everything**: a change of one detector wrote all of them - with fifty detectors 46 blocks of flash for one status flag -, and a file that could not be read cost the whole list.
 
 ## :tabler-list-check: Before and after
 
@@ -24,9 +29,11 @@ All numbers were measured on the Genius Gateway hardware (`gg-v1_0`, 8 MB of PSR
 | The same with 11 detectors | 513 | 598 |
 | The same with 2 detectors | 579 | 598 |
 | Time the receiving task is busy with the first copy of a status change | The whole write: 0.2 s to 3.7 s | 1.9 ms |
-| A second event during the write of the first | Can be lost for good with a long list | Is received |
+| The first message of an event | Received | Received |
+| A second event during the write of the first | Received from its later copies; at the design limit of fifty detectors only from the copies other modules forward | Received from its first copy |
 | **Writing** | | |
-| What a change of one detector writes | The whole list - 46 blocks of 4 KB with fifty detectors | The file of that detector - one or two blocks |
+| What a change of one detector writes | The whole list | The file of that detector |
+| Flash wear by a change, in blocks of 4 KB | Grows with the list: 2 with two detectors, about 10 with eleven, 46 with fifty | One or two, whatever the length of the list |
 | Flash work for it, fifty detectors | 3.7 s | 0.07 s; about every seventh time 0.7 s and now and then 3.5 s, when the file system tidies up |
 | The same including building the JSON and finding what changed | About 4 s | 0.45 s |
 | Other tasks while the flash is programmed | All stopped for about 35 ms per block | None stopped on the boards with 8 MB of PSRAM; on the others as before, for one or two blocks instead of 46 |
@@ -73,6 +80,8 @@ The list is kept as a file per detector in `/config/gateway-devices`, next to an
 ```
 
 A status change, an alarm, a renamed detector writes the one file of that detector. Which files changed is found by a checksum of what each file holds: the list is serialized detector by detector and compared. That is most of the 0.45 s a write takes - computing, not flash - and it runs in the writer task or in the request that made the change, without holding the lock of the list.
+
+**Flash wear.** A block of flash survives a limited number of erase cycles, and every write of the list used to erase and program all the blocks the list fills. Now a change writes the least there is to write: the one or two blocks of the detector it concerns - with fifty detectors a twenty-fifth or less of what it was, and no longer growing with the list. The index is written only when the order or the name of a detector changes, changes that come within five seconds share one write, and the file system spreads the blocks it uses over its whole partition.
 
 The single file stays for [going back to an older firmware](../setup/system.md#going-back-to-an-older-firmware): it holds the list of the day it was split. If an older firmware changes it, the gateway takes it over at the next start.
 
