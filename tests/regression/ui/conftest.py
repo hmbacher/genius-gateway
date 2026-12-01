@@ -6,11 +6,17 @@ from bench.webui import WebUi
 
 
 @pytest.fixture(scope="session")
-def browser():
+def playwright_instance():
+    """Playwright itself, for a test that needs a browser of its own (started with other options)."""
     with sync_playwright() as pw:
-        chromium = pw.chromium.launch(headless=True)
-        yield chromium
-        chromium.close()
+        yield pw
+
+
+@pytest.fixture(scope="session")
+def browser(playwright_instance):
+    chromium = playwright_instance.chromium.launch(headless=True)
+    yield chromium
+    chromium.close()
 
 
 @pytest.fixture(scope="module")

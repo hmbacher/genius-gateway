@@ -9,3 +9,4 @@ littlefs-python>=0.12
 pyserial>=3.5
 msgpack>=1.0
 pypdf>=5.0
+cryptography>=42
