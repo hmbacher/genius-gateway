@@ -24,6 +24,7 @@
 	import type { OTAStatus } from '$lib/types/models';
 	import { geniusDevices } from '$lib/stores/geniusDevices.svelte';
 	import { cc1101Status } from '$lib/stores/cc1101.svelte';
+	import { checkUnreadableDevices } from '$lib/genius/unreadableDevices';
 	import { jsonDateReviver } from '$lib/utils/misc';
 	import { activeStatusFlags, statusFlagLabels, STATUS_FAULT_MASK } from '$lib/genius/status';
 	import type {
@@ -55,6 +56,7 @@
 			await getDeviceRuntime();
 			// Fetch initial CC1101 radio status
 			await getCC1101Status();
+			await tellAboutLostDevices();
 		}
 	});
 
@@ -260,10 +262,19 @@
 	/* Handles successful sign-in by initializing the socket connection
 	 * and loading the Genius devices from the backend.
 	 */
+	/* Smoke detectors whose file the gateway could not read at its start: administrators are told */
+	async function tellAboutLostDevices() {
+		if (!$user.admin) return;
+		await checkUnreadableDevices(
+			data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic'
+		);
+	}
+
 	const handleSignIn = async () => {
 		initSocket();
 		await getGeniusDevices();
 		await getCC1101Status();
+		await tellAboutLostDevices();
 	};
 
 	let menuOpen = $state(false);
