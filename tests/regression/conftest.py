@@ -27,11 +27,18 @@ def pytest_addoption(parser):
                                         "then .gg-test.env in the repository root)")
     group.addoption("--expect-version", help="Firmware version Dev-GG must run, e.g. 1.6.1")
     group.addoption("--firmware-bin", help="The firmware file under test; its MD5 goes into the report")
-    group.addoption("--upgrade-from", default="1.5.0,1.6.0",
-                    help="Old releases the upgrade stage starts from, separated by commas (default: 1.5.0,1.6.0)")
-    group.addoption("--release", action="store_true",
-                    help="Release run: a stage that cannot run (radio tests while Prod-GG is on) fails instead of "
-                         "being skipped")
+    group.addoption("--upgrade-from", default="1.4.0,1.5.0,1.6.0",
+                    help="Old releases the upgrade stage starts from, separated by commas "
+                         "(default: 1.4.0,1.5.0,1.6.0)")
+    group.addoption("--github-update-to", default="1.6.2",
+                    help="Release the gateway is told to download from GitHub and install by itself "
+                         "(default: 1.6.2)")
+    group.addoption("--profile", choices=("quick", "full", "release"), default="full",
+                    help="quick: without the radio stage, the upgrade stage and the tests marked slow - for a "
+                         "check during development. full (default): every stage; one that cannot run is "
+                         "skipped. release: every stage; one that cannot run (radio tests while Prod-GG "
+                         "listens, the upgrade stage without firmware file or serial port) fails")
+    group.addoption("--release", action="store_true", help="The same as --profile=release")
 
 
 def _keep_awake(on):
@@ -55,9 +62,28 @@ def pytest_configure(config):
             RUN_INFO["firmware file"] = "%s (md5 %s)" % (os.path.basename(path), hashlib.md5(f.read()).hexdigest())
 
 
-def pytest_collection_modifyitems(items):
-    """The safety rules and the bench checks run first - a run on a bench that is not ready stops early -
-    and the check that nothing was left behind runs last."""
+def release_run(config):
+    """A release run: a stage that cannot run fails instead of being skipped."""
+    return config.getoption("--release") or config.getoption("--profile") == "release"
+
+
+QUICK_LEAVES_OUT = ("rf", "upgrade", "slow")
+
+
+def pytest_collection_modifyitems(config, items):
+    """The quick profile leaves out the radio stage, the upgrade stage and the slow tests. The safety rules
+    and the bench checks run first - a run on a bench that is not ready stops early - and the check that
+    nothing was left behind runs last."""
+    if config.getoption("--profile") == "quick" and not config.getoption("--release"):
+        left_out = [item for item in items if any(item.get_closest_marker(m) for m in QUICK_LEAVES_OUT)]
+        if left_out:
+            config.hook.pytest_deselected(items=left_out)
+            items[:] = [item for item in items if item not in left_out]
+        RUN_INFO["profile"] = "quick - %d tests of the radio stage, the upgrade stage and the slow ones left out" \
+            % len(left_out)
+    else:
+        RUN_INFO["profile"] = "release" if release_run(config) else "full"
+
     def stage(item):
         if item.path.name in ("test_guard.py", "test_snapshot.py"):
             return 0
@@ -242,7 +268,7 @@ def simulator(bench_env, _radio_gate, pytestconfig):
     the check of its first test, and its teardown runs even if that test was skipped."""
     allowed, reason = _radio_gate
     if not allowed:
-        if pytestconfig.getoption("--release"):
+        if release_run(pytestconfig):
             pytest.fail("Radio tests cannot run: " + reason, pytrace=False)
         pytest.skip("Radio tests cannot run: " + reason)
     if not bench_env.get("SIM_URL"):
@@ -286,6 +312,6 @@ def _enforce_radio_gate(request):
             allowed, reason = radio.still_off()
     if allowed:
         return
-    if request.config.getoption("--release"):
+    if release_run(request.config):
         pytest.fail("Radio tests cannot run: " + reason, pytrace=False)
     pytest.skip("Radio tests cannot run: " + reason)

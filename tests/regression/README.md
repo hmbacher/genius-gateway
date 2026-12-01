@@ -13,7 +13,7 @@ Home Assistant and the web interface.
 | `ha` | Entities and states in Home Assistant | Home Assistant on the same broker |
 | `rf` | Radio behaviour end to end, with packets sent by a simulator | Simulator, Prod-GG switched off |
 | `ui` | The web interface in a browser | Dev-GG |
-| `upgrade` | A real upgrade from an old release: configuration migration, MQTT topics, entity IDs in Home Assistant. A factory reset: configuration wiped, defaults written, then the saved flash written back | Dev-GG on a serial port, Home Assistant, `--firmware-bin` |
+| `upgrade` | A real upgrade from an old release: configuration migration, MQTT topics, entity IDs in Home Assistant. An update the gateway downloads from GitHub itself. A factory reset: configuration wiped, defaults written. Each time the saved flash is written back | Dev-GG on a serial port, Home Assistant, `--firmware-bin` |
 
 `test_guard.py`, `test_snapshot.py` and `test_api_reference.py` need no hardware at all; they also run in
 CI. `test_api_reference.py` holds the HTTP reference against the endpoints in the source - every endpoint
@@ -66,7 +66,7 @@ They are enforced in code (`bench/guard.py`), not left to the person who starts 
   that the radio still is off; Prod-GG switches it on again by itself when the time is up, so a run that
   dies does not leave it deaf. The radio status, that request and the MAC address - to make sure the
   address is Prod-GG - are all the suite ever asks of Prod-GG. Otherwise the radio tests are skipped; in
-  a release run (`--release`) that counts as a failure. The check also guards the simulator itself, so
+  a release run (`--profile=release`) that counts as a failure. The check also guards the simulator itself, so
   no fixture can send a frame while Prod-GG listens.
 - A test restores every setting it changes.
 - Tests only use made-up smoke detectors and alarm lines, never the IDs of a real installation. They add,
@@ -118,14 +118,28 @@ rotary position than the one entered by hand.
 Only made-up lines, only line test start and stop, and every start is followed by a stop - fire alarm
 and commissioning are never sent. Without `DEV_GG_SERIAL_PORT` the test is skipped.
 
+## Acoustic Readout
+
+`ui/test_acoustic_readout.py` has the web interface read out smoke detectors over the microphone. The
+browser of the test gets a WAV file as its microphone: the files of `tests/wav`, each a made-up smoke
+detector with other values - healthy, battery low, drift, warranty flags, without a radio module, with an
+old one. The web interface offers the readout only over HTTPS and the gateway speaks plain HTTP, so the
+page is opened through an HTTPS address of the computer that runs the suite (`bench/tls.py`): it takes
+the TLS off and passes everything on. Its certificate is made for the run and is valid for `localhost`
+only.
+
+Nothing is stored. The request that would save the smoke detector is answered by the test, which holds
+what the page sent against what the file contains; any other request that would change something on
+Dev-GG is cut off and counted.
+
 ## The Upgrade Stage
 
 Some faults only show on an installation that has a past - a configuration written by an old release,
 entities Home Assistant remembers. The upgrade stage gives the device under test such a past:
 
 1. The complete flash of Dev-GG is saved over its serial port (`reports/backups/`).
-2. Dev-GG gets the old release (`--upgrade-from`, default `1.5.0,1.6.0`; downloaded from the GitHub release
-   once and kept in `reports/firmware/`) and
+2. Dev-GG gets the old release (`--upgrade-from`, default `1.4.0,1.5.0,1.6.0` - one for each format of the
+   smoke detector file; downloaded from the GitHub release once and kept in `reports/firmware/`) and
    a file system that only knows how to reach WiFi and the broker. Home Assistant discovery is switched
    on below `gg-test/` instead of `homeassistant/`, so Home Assistant never sees Dev-GG as an old release.
 3. Made-up smoke detectors and an alarm line are created over the REST API of the old release, which
@@ -140,6 +154,13 @@ entities Home Assistant remembers. The upgrade stage gives the device under test
 
 v1.6.0 is no longer on GitHub: put `Genius-Gateway_<target>_1-6-0.bin` and its `.md5` into
 `reports/firmware/` (the files are checked against each other).
+
+`upgrade/test_github_update.py` has the firmware under test update itself from GitHub, as the Firmware
+Update page starts it: asked for a file that is not there and for one that is no firmware, it has to say
+so and go on as before; asked for a release (`--github-update-to`, default `1.6.2`), it has to download
+it, report the progress, restart and run it. The release is older than the firmware under test, so this
+is a downgrade - what is tested is the download and the installation. Then the saved flash is written
+back.
 
 Before the first write the suite checks that the chip on the serial port has the MAC address of Dev-GG.
 If writing the flash back fails, the summary of the run names the file to write back by hand
@@ -158,10 +179,19 @@ python -m venv .venv
 cd tests/regression
 python -m pytest test_guard.py test_snapshot.py test_api_reference.py   # no hardware
 python -m pytest -m "bench or device"      # against Dev-GG, no radio transmission
-python -m pytest --release \
+python -m pytest --profile=quick           # during development
+python -m pytest --profile=release \
     --expect-version=1.6.1 --firmware-bin=<path to the .bin> \
     --junitxml=report.xml --html=report.html --self-contained-html
 ```
+
+| Profile | Runs | A stage that cannot run |
+|---|---|---|
+| `quick` | Everything but the radio stage, the upgrade stage and the tests marked `slow` (a restart, a wait of a minute) | - |
+| `full` (default) | Every stage | is skipped |
+| `release` | Every stage | fails: radio tests while Prod-GG listens, the upgrade stage without `--firmware-bin` or serial port |
+
+`--release` is the same as `--profile=release`. The summary of a run names its profile.
 
 Write the options of the suite with `=`: given as a separate word, a path would be taken for a test
 directory.

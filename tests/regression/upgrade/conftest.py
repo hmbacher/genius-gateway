@@ -21,10 +21,15 @@ def upgrade(request, dev_gg, broker, bench_env, pytestconfig, serial_log):
     The device is put back - flash and all - when the tests of the file are through."""
     candidate = pytestconfig.getoption("--firmware-bin")
     port = bench_env.first("DEV_GG_SERIAL_PORT", "GG_SERIAL_PORT")
+    missing = None
     if not candidate:
-        pytest.skip("the upgrade stage needs the firmware under test: --firmware-bin=<file>")
-    if not port:
-        pytest.skip("the upgrade stage needs the serial port of Dev-GG (DEV_GG_SERIAL_PORT)")
+        missing = "the upgrade stage needs the firmware under test: --firmware-bin=<file>"
+    elif not port:
+        missing = "the upgrade stage needs the serial port of Dev-GG (DEV_GG_SERIAL_PORT)"
+    if missing:
+        if pytestconfig.getoption("--release") or pytestconfig.getoption("--profile") == "release":
+            pytest.fail(missing, pytrace=False)
+        pytest.skip(missing)
 
     status = dev_gg.system_status()
     old_binary = release_binary(request.param, status["build_target"], FIRMWARE_DIR)
