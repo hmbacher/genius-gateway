@@ -297,6 +297,7 @@ bool FSSplitStore::load(JsonDocument &document)
     JsonDocument index;
     size_t length = 0;
     char *content = readFile(_indexPath, length);
+    const bool indexThere = content != nullptr;
     bool indexRead = false;
     if (content != nullptr)
     {
@@ -311,8 +312,15 @@ bool FSSplitStore::load(JsonDocument &document)
 
     if (!indexRead)
     {
-        // Not split yet - or the index is lost: then the single file is the better source if
-        // there is one (the split may never have been completed), the directory otherwise
+        // An index that is there but cannot be read: the store was split once - the index is the
+        // last file of the first write -, so the files of the elements are the current state and
+        // the single file, if there is one, is the old one it was split from.
+        if (indexThere && loadFromDirectory(document))
+        {
+            return true;
+        }
+        // No index: not split yet, or the split was never completed - then the single file is the
+        // source if there is one, the directory otherwise
         return _hasSingle ? false : loadFromDirectory(document);
     }
 
@@ -350,6 +358,18 @@ bool FSSplitStore::load(JsonDocument &document)
     {
         addUnreadable(lost["id"] | "", lost["label"] | "");
     }
+
+    // Files the index does not name are what a write left behind that did not get to its end
+    // (power cut, crash): new elements written before the index was, or elements that went and
+    // whose files were not removed yet. Removed now, not with the next write - which may be far
+    // away, and until then they would count as elements should the index ever be lost.
+    std::vector<String> ids;
+    for (JsonVariant id : index["order"].as<JsonArray>())
+    {
+        ids.push_back(id.as<String>());
+    }
+    sweep(ids);
+    _sweep = false;
     return true;
 }
 

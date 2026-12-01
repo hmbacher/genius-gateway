@@ -38,8 +38,12 @@
  *
  * Order of writing, so that a power cut at any point leaves a state that can be read: the
  * files of new and changed elements first, the index after them, the files of removed elements
- * last. A file the index does not name is removed with the first write after the start.
- * Should the index be lost, the elements are collected from the directory.
+ * last. The file system itself keeps a file whole - after a power cut it is the old or the new
+ * one. What such a cut leaves behind is cleaned up when the store is read at the start: a file
+ * the index does not name is removed (an element that was being added, or one whose file was
+ * not removed yet). Should the index be lost or damaged, the elements are collected from the
+ * directory - also when the single file is still there: the index is the last file of the
+ * first write, so an index that is there but unreadable says that the store was split.
  *
  * The single file is not touched: an older firmware finds in it the state of the day the
  * store was split. If that firmware changes it, the store takes it over at the next start
@@ -131,7 +135,7 @@ private:
     Labeler _labeler;
     uint32_t _indexCrc = 0;          ///< Checksum of the index on flash
     bool _hasIndex = false;
-    bool _sweep = true;              ///< Remove the files nobody names with the next save()
+    bool _sweep = true;              ///< Remove the files nobody names with the next save() (load() does it itself when it has an index)
     bool _directoryMade = false;     ///< The directory is there
     int64_t _fileUs = 0;             ///< Time the last save() spent in the file system
     bool _hasSingle = false;         ///< The single file exists, with ...
