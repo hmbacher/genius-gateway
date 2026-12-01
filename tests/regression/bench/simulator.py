@@ -5,7 +5,8 @@ into the first block, switches the other blocks off and starts the simulation. W
 the simulator gets back the blocks it had.
 
 Every frame is checked before it is sent: a made-up alarm line, made-up radio modules, and only status
-changes (alarm, faults), radio link supervision, answers to a Signal Probe (never a probe itself - real
+changes (alarm, faults), radio link supervision and the mount event of an old FM Pro (both family 0x33),
+answers to a Signal Probe (never a probe itself - real
 modules would answer it), line tests and commissioning - the last two of a made-up module on a made-up line,
 for a made-up new line (Hans 2026-11-29: everything may be sent in tests).
 """
@@ -27,6 +28,8 @@ FAMILY_CONFIG_CHECK_PROBE, FAMILY_COMMISSIONING = 0x55, 0x66
 TYPE_PROBE_RESPONSE, TYPE_COMMISSIONING, TYPE_LINE_TEST = 0x08, 0x03, 0x04
 LINE_TEST_START, NETWORK_TEST_START, LINE_TEST_STOP = 0x04, 0x06, 0x00
 NEW_LINE_ID = 28  # commissioning: the line the modules are put on
+TYPE_MOUNT_EVENT = 0x04  # family 0x33: an old FM Pro reports its detector taken off its base or put back
+MOUNT_MOUNTED, MOUNT_DISMOUNTED, MOUNT_REMOVED = 0x00, 0x01, 0x02  # not DISMOUNTED: that is the status flag
 # family -> the message types that may be sent (None: all)
 ALLOWED = {FAMILY_STATUS: None, FAMILY_LINE_CLOCK: None, FAMILY_SUPERVISION: None,
            FAMILY_CONFIG_CHECK_PROBE: (TYPE_PROBE_RESPONSE,), FAMILY_COMMISSIONING: (TYPE_COMMISSIONING, TYPE_LINE_TEST)}
@@ -98,6 +101,17 @@ def module_present(confirmer, heard, line=testdata.TEST_LINE, code=0x03):
     frame = (_supervision_header(confirmer, confirmer, 0x24, line, code) + bytes([FAMILY_SUPERVISION, 0x03])
              + struct.pack(">I", heard))
     assert len(frame) == 32
+    return frame
+
+
+def mount_event(device_id, event, line=testdata.TEST_LINE, code=0x03):
+    """Mount event of a made-up old FM Pro: its detector taken off its base (MOUNT_DISMOUNTED), put back
+    (MOUNT_MOUNTED) or removed (MOUNT_REMOVED) - 29 bytes, flags as captured (0x41 when taken off, 0x20 when put
+    back)."""
+    flags = 0x41 if event == MOUNT_DISMOUNTED else 0x20
+    frame = (_header(module_of(device_id), line, code, flags)
+             + bytes([FAMILY_SUPERVISION, TYPE_MOUNT_EVENT, event]))
+    assert len(frame) == 29
     return frame
 
 

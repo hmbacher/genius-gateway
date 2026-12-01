@@ -131,6 +131,18 @@ def test_module_missing_and_present_name_the_module(visualizer, simulator):
     assert text is not None and LOCATIONS[A] in text and LOCATIONS[B] in text
 
 
+def test_mount_event_is_named(visualizer, simulator):
+    text = received(visualizer, simulator, sim.mount_event(A, sim.MOUNT_DISMOUNTED, line=LINE),
+                    "Regression visualizer: taken off its base", "Taken Off Base")
+    assert text is not None and "29 B" in text and "Off base" in text and LINE_NAME in text
+    text = received(visualizer, simulator, sim.mount_event(A, sim.MOUNT_MOUNTED, line=LINE),
+                    "Regression visualizer: put back", "Put Back on Base")
+    assert text is not None and "On base" in text
+    text = received(visualizer, simulator, sim.mount_event(A, sim.MOUNT_REMOVED, line=LINE),
+                    "Regression visualizer: removed", "Detector Removed")
+    assert text is not None and "Removed" in text
+
+
 def test_copies_of_a_frame_are_shown_once(visualizer, simulator):
     """A module sends a frame many times. The visualizer shows the frame once and counts its copies (in detail,
     without the radio: test_visualizer_copies.py). A detector the gateway does not know, so the frame changes

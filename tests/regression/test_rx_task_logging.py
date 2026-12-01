@@ -28,6 +28,7 @@ RX_TASK_FUNCTIONS = {
         "GeniusDevicesService::moduleHeard", "GeniusDevicesService::learnAlarmLine", "GeniusDevicesService::setAlarm",
         "GeniusDevicesService::resetAlarm", "GeniusDevicesService::applyStatusChange",
         "GeniusDevicesService::applyModuleMissing", "GeniusDevicesService::applyModulePresent",
+        "GeniusDevicesService::applyMountEvent",
         "GeniusDevicesService::AddGeniusDevice", "GeniusDevicesService::isSmokeDetectorKnown",
         "GeniusDevicesService::mqttPublishDeviceState", "GeniusDevicesService::_publishSmokeDetectorAttributes",
         "GeniusDevicesService::_updateAlarmingState", "GeniusDevicesService::_updateStatusSummary",
