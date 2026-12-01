@@ -3293,6 +3293,10 @@ GeniusDevicesService::importCommit(const String &token)
     // task so this handler returns immediately. For a fresh 30-device import the
     // HA publish chain takes ~18 s and would otherwise block the HTTP task, time out
     // the commit response, and starve the WS heartbeat.
+    // The list in memory is the imported one from here on, the files are not yet: noted, so that
+    // a restart right after the answer writes them or waits for the write (it was cut off in
+    // the middle before - list written, files of the detectors that went still there).
+    _fsPersistence.noteChange();
     if (_postCommitTaskHandle)
         xTaskNotifyGive(_postCommitTaskHandle);
     else

@@ -207,6 +207,19 @@ public:
         _writeModeResolver = resolver;
     }
 
+    /**
+     * Note a change of the state that another task is going to announce (callUpdateHandlers())
+     * and write - an import answers its request first and writes afterwards. From here on the
+     * change counts as not written: a restart in between writes it (DeferredWriter::flush())
+     * or waits for the write that is under way, instead of cutting it off.
+     */
+    void noteChange()
+    {
+        DeferredWriter::add(this);
+        _dirtyChange = ++_changes;
+        DeferredWriter::markDirty(this, false);
+    }
+
     /// The write of the writer task (and of DeferredWriter::flush()).
     bool writeDeferred(const char *why) override
     {
