@@ -1,6 +1,6 @@
 """What the reception counted since the start (GET /rest/cc1101/statistics): the counters an administrator
 sees on the radio page. Nothing is transmitted - what the counters do with radio packets is in
-rf/test_radio_statistics.py."""
+rf/test_reception_counters.py."""
 import time
 
 import pytest

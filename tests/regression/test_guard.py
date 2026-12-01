@@ -264,3 +264,15 @@ def test_supervision_report_about_a_real_module_is_refused():
 def test_every_frame_gets_a_new_sequence_number():
     a, b = sim.status_change(900201, set_mask=sim.ALARM), sim.status_change(900201, set_mask=sim.ALARM)
     assert a != b and a[sim.SEQUENCE] != b[sim.SEQUENCE]
+
+
+# -- the suite itself -------------------------------------------------------------------------------------
+
+
+def test_no_two_test_files_have_the_same_name():
+    """The folders of the suite are no packages: two test files of one name cannot be collected in one run,
+    and a run of a single folder does not show it."""
+    import collections
+    import pathlib
+    names = collections.Counter(p.name for p in pathlib.Path(__file__).parent.rglob("test_*.py"))
+    assert [name for name, count in names.items() if count > 1] == []
