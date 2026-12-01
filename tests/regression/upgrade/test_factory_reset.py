@@ -23,6 +23,7 @@ from bench.upgrade import UpgradeRun
 pytestmark = pytest.mark.upgrade
 
 DEVICE, LOCATION = 900222, "Regression Factory Reset"
+DEVICES_INDEX = "/config/gateway-devices/_index.json"
 RESET = "/rest/factoryReset"
 REFUSED = (401, 403)
 
@@ -41,16 +42,19 @@ def summary(image):
 
     wifi, mqtt, security, ha = (load(n) for n in ("wifiSettings.json", "mqttSettings.json", "securitySettings.json",
                                                    "haSettings.json"))
-    devices, lines = load("gateway-devices.json"), load("alarm-lines.json")
+    # the device list is a file per smoke detector, with an index that holds their order
+    index, lines = load("gateway-devices/_index.json"), load("alarm-lines.json")
+    detector_files = [name for name in files if name.startswith("/config/gateway-devices/") and name != DEVICES_INDEX]
     return {
-        "files": sorted(files),
+        "files": sorted(name for name in files if name not in detector_files),
+        "detector files": len(detector_files),
         "wifi networks": len(wifi["wifi_networks"]) if wifi else None,
         "mqtt enabled": mqtt["enabled"] if mqtt else None,
         "mqtt uri is the factory one": mqtt["uri"] == factory("FACTORY_MQTT_URI") if mqtt else None,
         "users": sorted(u["username"] for u in security["users"]) if security else None,
         "jwt secret": security["jwt_secret"] if security else None,  # compared in the fixture, then dropped
         "ha enabled": ha["enabled"] if ha else None,
-        "devices": len(devices["devices"]) if devices else None,
+        "devices": len(index["order"]) if index else None,
         "lines": len(lines["lines"]) if lines else None,
     }
 
@@ -134,12 +138,14 @@ def test_reset_is_accepted_and_the_gateway_leaves_the_network(reset):
 def test_there_was_something_to_wipe(reset):
     before = reset["before"]
     assert before["devices"] >= 1 and before["lines"] >= 1
+    assert before["detector files"] == before["devices"]
     assert before["wifi networks"] >= 1 and before["mqtt uri is the factory one"] is False
 
 
 def test_configuration_is_wiped(reset):
     after = reset["after"]
     assert after["devices"] == 0 and after["lines"] == 0, "smoke detectors and alarm lines are gone"
+    assert after["detector files"] == 0, "and so are the files of the smoke detectors"
     assert after["wifi networks"] == 0, "no WiFi network is known any more"
     assert after["mqtt uri is the factory one"] is True
     assert after["mqtt enabled"] is (factory("FACTORY_MQTT_ENABLED") == "true")
@@ -151,8 +157,9 @@ def test_configuration_is_wiped(reset):
 def test_defaults_are_written_as_files_again(reset):
     """Every settings file the gateway had is there again - with defaults."""
     missing = [name for name in reset["before"]["files"] if name not in reset["after"]["files"]]
-    # the scheme of the gateway entity IDs is only noted once Home Assistant was served
-    assert [name for name in missing if name != "/config/ha-identity.json"] == []
+    # the scheme of the gateway entity IDs is only noted once Home Assistant was served; the device list
+    # as one file is only there for an older firmware, where the list was split from it - not written anew
+    assert [name for name in missing if name not in ("/config/ha-identity.json", "/config/gateway-devices.json")] == []
 
 
 def test_flash_written_back_brings_everything_back(reset, dev_gg):

@@ -4,7 +4,8 @@ Up to v1.6.2 the task that receives the radio packets wrote the device list itse
 a second event that fell into the write of the first was lost, with a long list completely. Now it only marks
 the file; the writer task writes - at the latest five seconds after the first change that is not saved, one
 write for all changes until then - and the start and the end of an alarm at once. A restart writes what is
-pending first. A change made over REST is written by its own request, as before.
+pending first. A change made over REST is written by its own request, as before. The device list is a file
+per smoke detector: a write takes the files of the detectors that changed, not the list.
 
 When the writer task writes it says so in the serial log; without DEV_GG_SERIAL_PORT the tests that look for
 that are skipped.
@@ -81,6 +82,7 @@ def test_changes_are_written_together_when_the_deadline_is_up(dev_gg, simulator,
     assert took is not None, "the writer task wrote the device list"
     assert DEADLINE_S - 1 <= took <= DEADLINE_S + 3, "at the deadline after the FIRST change (%.1f s)" % took
     assert "(deadline, " in writes_since(log, sent)[0]
+    assert ", 2 files in " in writes_since(log, sent)[0], "the files of the two detectors, nothing else"
     time.sleep(DEADLINE_S + 2)
     assert len(writes_since(log, sent)) == 1, "one write for both changes"
 
@@ -91,6 +93,7 @@ def test_alarm_is_written_at_once(dev_gg, simulator, detectors, log):
     took = seconds_until_written(log, sent, timeout=4)
     assert took is not None and took < 3, "the alarm does not wait for the deadline"
     assert "(at once, " in writes_since(log, sent)[0]
+    assert ", 1 files in " in writes_since(log, sent)[0], "the file of the alarming detector, nothing else"
 
 
 def test_end_of_the_alarm_is_written_at_once(dev_gg, simulator, detectors, log):

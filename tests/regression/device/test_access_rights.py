@@ -22,7 +22,8 @@ SIGNED_IN = [
 
 # Administrators only
 ADMIN = [
-    "/rest/cc1101-pins", "/rest/cc1101/valid-pins", "/rest/gateway-settings", "/rest/haSettings",
+    "/rest/cc1101-pins", "/rest/cc1101/valid-pins", "/rest/gateway-devices/unreadable", "/rest/gateway-settings",
+    "/rest/haSettings",
     "/rest/listNetworks", "/rest/ntpSettings", "/rest/packet-visualizer", "/rest/wslogger/clients",
 ]
 
