@@ -66,7 +66,7 @@ def found(webui, admin, dev_gg):
     card = open_settings(webui, admin)
     changed = False
     if NETWORK in networks(admin):
-        admin.locator(ROW, has_text=NETWORK).locator("button").nth(1).click(force=True)  # the drag zone reports its rows as disabled
+        admin.locator(ROW, has_text=NETWORK).locator("button").nth(1).click()
         admin.get_by_role("dialog").get_by_role("button", name="Delete").click()
         admin.wait_for_timeout(500)
         changed = True
@@ -123,7 +123,8 @@ def test_priority_skips_a_network_that_is_not_there(webui, admin, dev_gg, found)
 
 def test_made_up_network_is_removed(webui, admin, dev_gg, found):
     card = open_settings(webui, admin)
-    admin.locator(ROW, has_text=NETWORK).locator("button").nth(1).click(force=True)  # the drag zone reports its rows as disabled
+    assert admin.locator("section[role=list][aria-disabled='true']").count() == 0, "the list is not announced as disabled"
+    admin.locator(ROW, has_text=NETWORK).locator("button").nth(1).click()  # not forced: a user's click
     dialog = admin.get_by_role("dialog")
     assert "Are you sure you want to delete network '%s'?" % NETWORK in dialog.inner_text()
     dialog.get_by_role("button", name="Delete").click()

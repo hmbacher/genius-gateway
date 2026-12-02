@@ -57,9 +57,9 @@ def row(page, location):
 
 
 def press(page, location, button):
-    """Click a button of a row. The drag-and-drop list marks itself aria-disabled while no grip is held,
-    so Playwright takes the buttons in it for disabled - a user can click them."""
-    row(page, location).locator("button[aria-label='%s']" % button).click(force=True)
+    """Click a button of a row - as a user does, without forcing it: the list must not present its rows as
+    disabled (see test_list_is_not_announced_as_disabled)."""
+    row(page, location).locator("button[aria-label='%s']" % button).click()
 
 
 def open_list(webui, page):
@@ -160,6 +160,23 @@ def order(dev_gg):
 def shown_order(page):
     names = [LOCATIONS[i] for i in (A, B, C)]
     return [t.strip() for t in page.locator("div.md\\:grid div.font-bold").all_inner_texts() if t.strip() in names]
+
+
+def test_list_is_not_announced_as_disabled(webui, admin, made_up):
+    """The drag-and-drop library keeps dragging off until a grip is held, and used to mark the whole list
+    aria-disabled meanwhile: a screen reader then announced every button of every row as disabled."""
+    open_list(webui, admin)
+    lists = admin.locator("section[role=list]")
+    assert lists.count() >= 1, "the list of smoke detectors is a list"
+    assert admin.locator("section[role=list][aria-disabled='true']").count() == 0
+    assert admin.locator("[aria-disabled='true'] button[aria-label='Edit smoke detector']").count() == 0
+    button = row(admin, LOCATIONS[A]).locator("button[aria-label='Edit smoke detector']")
+    assert button.is_enabled()
+    button.click()  # not forced
+    dialog = admin.locator(DIALOG)
+    dialog.wait_for(timeout=10000)
+    dialog.get_by_role("button", name="Cancel").click()
+    dialog.wait_for(state="detached")
 
 
 def test_dragging_changes_the_order(webui, admin, dev_gg, made_up):
