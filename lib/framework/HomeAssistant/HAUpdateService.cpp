@@ -334,6 +334,18 @@ bool HAUpdateService::_queryGitHubForLatestRelease()
     String currentVersion = String(APP_VERSION);
     _updateAvailable = GitHubReleaseService::isNewerVersion(currentVersion, _latestVersion);
 
+    // A newer release without a firmware file for this board is nothing that can be installed here.
+    // Home Assistant offers an update whenever the latest version differs from the installed one,
+    // so the installed version is named as the latest - "up to date", as the web interface says.
+    if (_updateAvailable && _downloadUrl.isEmpty())
+    {
+        ESP_LOGW(TAG, "Release %s has no firmware file for this board (%s) - nothing to install",
+                 _latestVersion.c_str(), BUILD_TARGET);
+        _latestVersion = currentVersion;
+        _latestReleaseName = String();
+        _updateAvailable = false;
+    }
+
     ESP_LOGI(TAG, "GitHub check complete - Current: %s, Latest: %s, Update: %s",
              currentVersion.c_str(), _latestVersion.c_str(), _updateAvailable ? "YES" : "NO");
 
