@@ -181,7 +181,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 
 | File | Checks |
 | --- | --- |
-| `test_upgrade.py` | A real upgrade from old releases - one per format of the smoke detector file: configuration migrated, MQTT topics tidied up, entity IDs in Home Assistant as before |
+| `test_upgrade.py` | A real upgrade from old releases - one per format of the smoke detector file, and the release before the one under test: configuration migrated, MQTT topics tidied up, entity IDs in Home Assistant as before |
 | `test_file_per_detector.py` | The smoke detector list as a file per detector: taken over from the single file, states a power cut can leave behind |
 | `test_github_update.py` | The gateway updates itself from GitHub: errors are reported and change nothing, a release is downloaded, installed and runs |
 | `test_factory_reset.py` | A factory reset wipes the configuration and writes the defaults |

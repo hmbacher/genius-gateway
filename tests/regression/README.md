@@ -160,8 +160,9 @@ Some faults only show on an installation that has a past - a configuration writt
 entities Home Assistant remembers. The upgrade stage gives the device under test such a past:
 
 1. The complete flash of Dev-GG is saved over its serial port (`reports/backups/`).
-2. Dev-GG gets the old release (`--upgrade-from`, default `1.4.0,1.5.0,1.6.0` - one for each format of the
-   smoke detector file; downloaded from the GitHub release once and kept in `reports/firmware/`) and
+2. Dev-GG gets the old release (`--upgrade-from`, default `1.4.0,1.5.0,1.6.0,1.6.2` - one for each format
+   of the smoke detector file, v1.6.0 for the entity IDs it left in Home Assistant, and the release before
+   the one under test; downloaded from the GitHub release once and kept in `reports/firmware/`) and
    a file system that only knows how to reach WiFi and the broker. Home Assistant discovery is switched
    on below `gg-test/` instead of `homeassistant/`, so Home Assistant never sees Dev-GG as an old release.
 3. Made-up smoke detectors and an alarm line are created over the REST API of the old release, which

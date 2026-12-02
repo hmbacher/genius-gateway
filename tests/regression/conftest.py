@@ -27,9 +27,9 @@ def pytest_addoption(parser):
                                         "then .gg-test.env in the repository root)")
     group.addoption("--expect-version", help="Firmware version Dev-GG must run, e.g. 1.6.1")
     group.addoption("--firmware-bin", help="The firmware file under test; its MD5 goes into the report")
-    group.addoption("--upgrade-from", default="1.4.0,1.5.0,1.6.0",
+    group.addoption("--upgrade-from", default="1.4.0,1.5.0,1.6.0,1.6.2",
                     help="Old releases the upgrade stage starts from, separated by commas "
-                         "(default: 1.4.0,1.5.0,1.6.0)")
+                         "(default: 1.4.0,1.5.0,1.6.0,1.6.2)")
     group.addoption("--github-update-to", default="1.6.2",
                     help="Release the gateway is told to download from GitHub and install by itself "
                          "(default: 1.6.2)")

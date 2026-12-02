@@ -1,4 +1,4 @@
-# Unreleased
+# v1.7.0
 
 ## Saving the Smoke Detector List: Reception Without Gaps, Minimal Flash Wear
 The radio modules repeat every message a few hundred times and forward it along their line, so the gateway never depended on a single transmission: the first message of an event has reached it at any time, in every version. Up to v1.6.2 the gateway did stop listening while it wrote the list of smoke detectors to flash - the whole list, after every status change, alarm or activity log entry - and so leaned on that redundancy. This release is an optimisation for safety without compromise: the gateway keeps receiving whatever else it is doing, and a change wears the flash as little as possible.
