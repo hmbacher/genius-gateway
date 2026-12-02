@@ -30,6 +30,22 @@ Good to know:
 
 See **[Saving the Device List](https://hmbacher.github.io/genius-gateway/development/persistence/)** for the concept, the full comparison and the measurements, and **[Going Back to an Older Firmware](https://hmbacher.github.io/genius-gateway/setup/system/#going-back-to-an-older-firmware)**.
 
+## Radio Off
+A gateway that must not react to radio traffic for a while - a productive one next to a test set-up that sends made-up packets - had to be unplugged. Its radio can now be switched off for a limited time.
+
+- **Reception and transmission off**: the gateway neither receives nor transmits. Alarm line actions and the Signal Probe are refused meanwhile
+- **It cannot stay off by mistake**: the time is limited (15 minutes to 4 hours in the web interface), the radio comes back by itself when it is up and with every restart - nothing is stored. It is not switched off while a smoke detector is alarming, since the end of the alarm would not be heard
+- **Card *Radio Off* on the radio page**, for administrators, with a confirmation; a refusal of the gateway stays on the card
+- **A red banner on every page** while the radio is off: what it means, the time that is left, and for administrators a button to switch it on again. The radio indicator in the top bar shows a crossed-out ear
+- **What is sent over the radio is not offered meanwhile**: line test, fire alarm and commissioning of an alarm line and the Signal Probe are disabled
+- **Home Assistant**: the gateway device has a diagnostic sensor *Radio* (listening, off, not ready)
+- **API**: `POST /rest/cc1101/radio` (administrators); `GET /rest/cc1101/status` and the `cc1101_status` event carry the mode `off` and the seconds that are left
+
+See **[Radio Off](https://hmbacher.github.io/genius-gateway/setup/system/#radio-off)**.
+
+## Web Interface
+- **The version of the firmware** is shown in the footer of the navigation, and at the bottom of every page where the navigation is hidden (on a phone). The tooltip names the build
+
 ## Old FM Basis / FM Pro Modules: Rotary Position from Radio Packets
 - **The rotary position of an old module is taken from its radio packets**: every packet carries the position of the module's rotary switches at the offsets 3, 8 and 13 - for old FM Basis and FM Pro modules now confirmed by a capture ([#33](https://github.com/hmbacher/genius-gateway/issues/33)). Like the alarm line, the gateway takes it over from the first alarm, status change or line test of the detector, and *Line required* goes away by itself. Until then the position can still be entered by hand
 - **A packet replaces a position entered by hand that does not match**: the module itself knows how it is set, and the gateway sends line test, fire alarm and commissioning for the rotary position of the line's detectors. A matching entry is marked as confirmed. Device Details and the edit dialog say where the position comes from; saving the edit dialog unchanged keeps a position taken from a packet as such
@@ -51,6 +67,25 @@ See **[Saving the Device List](https://hmbacher.github.io/genius-gateway/develop
 - **Lists announced as disabled**: a screen reader announced every button in the list of smoke detectors and in the list of WiFi networks as disabled - the lists were marked disabled as a whole while no drag handle was held
 - **Release check that fails says why**: the header and the Firmware Update page said "Cannot reach GitHub - check your internet connection" for every failure, also when GitHub had answered that its limit of requests (60 an hour per public IP address) was used up. `GET /rest/github-release` now tells the cases apart (`error_code`: `unreachable`, `rate_limited` with `retry_at`, `refused`, `bad_answer`), and the web interface words them accordingly
 
+- **MQTT topics and the discovery prefix are checked by the firmware**, not only by the web interface: a topic with a wildcard, set over the API, made the broker drop the gateway - again after every reconnect, so alarms no longer reached MQTT and Home Assistant. An update with an invalid alarm, fault or value tree topic or discovery prefix now changes nothing (HTTP 400)
+- **The alarm line list is checked by the firmware too**: `POST /rest/alarm-lines` stored the same ID twice, empty names and names of more than 100 characters, and cut a list of more than 100 lines without a word. Such a list is refused now (HTTP 400)
+- **A new discovery prefix cleared nothing**: everything was published under the new prefix, and Home Assistant kept the device of the old one, reading topics nobody wrote any more. What was published under the old prefix is cleared first
+- **A gateway setting that is left out keeps its value**: `POST /rest/gateway-settings` with one option set all others back to their default. The web interface and the Home Assistant switches were not affected
+- **Import with the same device ID twice**: the list then held two smoke detectors with one ID, the second could neither be edited nor deleted. Such an import is refused
+- **A smoke detector registered from its alarm got its alarm line only with its next packet** and stayed in the group of unknown lines until then
+- **End alarms dialog on a phone**: since v1.6.2 the dialog was wider than the screen and cut off on both sides
+- **Endless "Checking for updates..." for non-admin users**: the release check runs for administrators only, every other user saw its spinner for good. The non-admin user also got links to the smoke detector list, which sent them straight back
+- **Packet Visualizer could not copy over http**: "Copy packet data to clipboard" did nothing unless the page was opened over HTTPS. It copies now, and in the format of a saved file, so that a copied log can be loaded again
+- **Report settings cut inside a character**: a text that went over its limit was cut at the byte - a two-byte character on the limit was cut in half
+- **Crash at the start, now and then** ("Stack canary watchpoint triggered (ipc1)"): the gateway came up with the second attempt. A task of the system got a larger stack
+- **System Status read the whole firmware image with every request** to tell its size, and reported a size of 0 when that failed while a file was written. The size is asked once
+
+## Security
+- **A token request without a user name crashed the gateway**: `GET /rest/generateToken` without the `username` parameter - an administrator request - dereferenced the missing parameter. It is answered with HTTP 400
+
+## Memory
+- **Less internal RAM per smoke detector**: every smoke detector held its own copies of the texts of its Home Assistant sensors. With 50 smoke detectors they take 32 KB of internal RAM instead of 89 KB
+
 ## Documentation
 - **Testing**: a new page under *Development Insights* describes how a release is tested - against a real gateway, on the ways a user takes - with the stages, the bench, the safety rules and an overview of what every test file covers
 - **Screenshots**: the System Status (PSRAM that is left with the code in it), the *End alarms* dialog and the alarm blocking counter (as they are since v1.6.2), the radio page; new ones for the question before alarm lines are replaced, the warning when Home Assistant cannot be told, and the editor of a smoke detector with an old radio module
@@ -63,6 +98,7 @@ See **[Saving the Device List](https://hmbacher.github.io/genius-gateway/develop
 - **Captures by contributors**: the five captures from #33
 
 ## Development
+- **Regression suite grown to about 1,200 tests** - every fault fixed in this release has a test that fails without the fix. New: the acoustic readout with recordings as the microphone of the browser, upgrades from v1.4.0 and from the release before, the gateway updating itself from GitHub, a factory reset, the settings pages that hold passwords (changed on the page, never read), profiles for a quick, a full and a release run. A used-up request limit of GitHub is waited out instead of skipping tests. The tests without hardware run in CI
 - **Regression suite**: `rf/test_line_learning.py` checks that an old module takes its rotary position from a packet - also from a forwarded copy -, that a packet replaces a position entered by hand that does not match and confirms one that matches, and that an FM Basis X stays at A.0. `rf/test_gateway_transmits.py` checks end to end that the gateway sends its line test for the position the packets of an old module tell, and `ui/test_old_radio_module.py` the dialogs
 - **Host test of the packet classification** (`tests/native/test_packets.cpp`, also in CI): the frames of the network test from #33 - network test start of a module with DIP 3 on (collective bit), forwarded copy, stop, the mount event `0x33/0x04`, the CommissioningProbe with the broadcast line ID
 - **Host test of the activity log** (`tests/native/test_status.cpp`, also in CI): the copies of a mount event are one entry, without a valid clock as well, and a mount event leaves the status flags alone
