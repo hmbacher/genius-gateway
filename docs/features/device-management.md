@@ -378,6 +378,9 @@ To remove a detector from the system:
 !!! info "Home Assistant"
     With the [Home Assistant integration](../setup/connections.md#home-assistant-integration) enabled, deleting a detector here also removes it from Home Assistant: the gateway clears its discovery configs and its retained states on the broker. Deleting the device in Home Assistant alone does not last - the gateway announces every detector it knows again on its next MQTT connect. The *area* Home Assistant created from the detector's location stays, see [Areas](../setup/connections.md#areas-in-home-assistant).
 
+!!! warning "While the MQTT connection is down"
+    The gateway tells Home Assistant over MQTT that a detector is gone. With the integration enabled and MQTT switched on but the broker not connected it cannot - and it does not make up for it later. The confirmation dialog then carries a warning that names the detector: **Abort** and delete it once MQTT is connected again, or go on and remove the device in Home Assistant by hand afterwards (that lasts, since the gateway no longer knows the detector). The same warning appears for **Delete all** and for an import that drops detectors, each naming the detectors concerned.
+
 ## Deleting All Detectors
 
 To remove every smoke detector from the system in one operation:

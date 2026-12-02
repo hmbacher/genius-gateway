@@ -180,6 +180,8 @@ Authorization: Bearer <token>
 
 **Response:** 200 OK with `{"success": true}`, 400 if `id` is missing or 0, 404 if no device has that `id`
 
+If Home Assistant could not be told - the integration is enabled and MQTT is switched on, but the broker is not connected - the answer is `{"success": true, "haInformed": false}`: the detector is deleted, its device stays in Home Assistant until it is removed there. The gateway does not make up for it on the next connect.
+
 ---
 
 #### `/rest/gateway-devices/device/reset-status`
@@ -258,6 +260,8 @@ Authorization: Bearer <token>
 ```
 
 **Response:** 200 OK with `{"success": true}` as soon as the list is replaced, 410 if the session is unknown or expired. Writing the list to flash and updating Home Assistant follow in the background; their progress is reported with the [`device-import`](websocket-api.md#device-import) WebSocket event.
+
+If the import dropped devices while Home Assistant could not be told (see [`device/delete`](#restgateway-devicesdevicedelete)), the answer is `{"success": true, "haInformed": false}`.
 
 ---
 
@@ -368,7 +372,7 @@ The list is empty when nothing was lost.
 
 **POST Request:** Same format as GET response. The list replaces the stored one. Each `id` may appear once, `name` must have 1 to 100 characters and `acquisition` one of the values above; at most 100 lines. Entries with the reserved IDs 0 and 0xFFFFFFFF are left out
 
-**POST Response:** 200 OK with updated alarm line list; 400 if the list fails one of the checks - nothing is changed then
+**POST Response:** 200 OK with updated alarm line list; 400 if the list fails one of the checks - nothing is changed then. If the request removed lines while Home Assistant could not be told - the integration is enabled and MQTT is switched on, but the broker is not connected - the answer carries `"haInformed": false` next to `lines`: the devices of the removed lines stay in Home Assistant until they are removed there. The field is no part of the list and never appears in a GET
 
 ---
 

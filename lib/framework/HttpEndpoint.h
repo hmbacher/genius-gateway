@@ -25,8 +25,17 @@ protected:
     AuthenticationPredicate _readPredicate;
     PsychicHttpServer *_server;
     const char *_servicePath;
+    std::function<void(JsonObject &)> _postResponseHook;
 
 public:
+    /**
+     * The answer to a POST is the state. A service can add to that answer what only this request
+     * is about - e.g. that a consequence of the change could not be carried out.
+     *
+     * @param hook Called with the answer after the state was written into it
+     */
+    void onPostResponse(std::function<void(JsonObject &)> hook) { _postResponseHook = std::move(hook); }
+
     /**
      * @param authenticationPredicate Who may update the state (POST) - and read it (GET),
      *                                unless readPredicate says otherwise.
@@ -111,6 +120,8 @@ public:
                             jsonObject = response.getRoot();
 
                             _statefulService->read(jsonObject, _stateReader);
+                            if (_postResponseHook)
+                                _postResponseHook(jsonObject);
 
                             return response.send();
                         },

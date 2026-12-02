@@ -33,6 +33,7 @@
 #include <EventSocket.h>
 #include <FSPersistence.h>
 #include <HttpEndpoint.h>
+#include <atomic>
 #include <JsonUtils.h>
 #include <SecurityManager.h>
 #include <PsychicHttp.h>
@@ -606,7 +607,8 @@ private:
      *
      * Called from the state update handler and once from begin().
      */
-    void _syncAlarmLineSubDevices();
+    void _syncAlarmLineSubDevices(bool forHttpRequest = false);
+    std::atomic<bool> _removalNotAnnounced{false}; ///< A line was removed over HTTP while Home Assistant could not be told
 
     /**
      * @brief Publish current transmission state for an alarm line.

@@ -176,6 +176,18 @@ public:
     /** @brief Check if HA integration is enabled and MQTT is connected */
     bool isReady() const;
 
+    /**
+     * @brief The integration is on and MQTT is switched on, but the broker is not connected
+     *
+     * Whatever is removed in that state, Home Assistant is not told: unpublishing needs the
+     * connection, and nothing makes up for it later. The entry stays in Home Assistant until it is
+     * removed there. A caller that removes something can tell its user so.
+     */
+    bool isCutOff() const;
+
+    /** @brief Whether MQTT is switched on at all - with MQTT off nobody waits for Home Assistant (see isCutOff()) */
+    void setMqttEnabledProvider(std::function<bool()> provider) { _mqttEnabledProvider = std::move(provider); }
+
     /** @brief Get the unique device identifier (e.g., "genius-gateway-aabbcc") */
     String getDeviceId() const { return _deviceId; }
 
@@ -522,6 +534,7 @@ public:
 private:
     PsychicMqttClient *_mqttClient;
     std::function<String()> _statusTopicProvider; ///< MQTT status topic (last will), see setStatusTopicProvider()
+    std::function<bool()> _mqttEnabledProvider;   ///< Whether MQTT is switched on, see setMqttEnabledProvider()
 
     // Device identity
     String _deviceId;

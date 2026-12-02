@@ -170,6 +170,13 @@ bool HAService::isReady() const
     return _enabled && _mqttClient != nullptr && _mqttClient->connected();
 }
 
+bool HAService::isCutOff() const
+{
+    if (!_enabled || isReady())
+        return false;
+    return !_mqttEnabledProvider || _mqttEnabledProvider();
+}
+
 String HAService::getBaseTopic() const
 {
     return _discoveryPrefix + _deviceId;

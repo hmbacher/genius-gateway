@@ -194,6 +194,13 @@ AlarmLinesService::AlarmLinesService(ESP32SvelteKit *sveltekit, PsychicMqttClien
 void AlarmLinesService::begin()
 {
     _httpEndpoint.begin();
+    // The answer to a POST is the list of lines. If the request removed lines while Home Assistant
+    // could not be told, the answer carries "haInformed": false next to the list.
+    _httpEndpoint.onPostResponse([this](JsonObject &root)
+                                 {
+                                     if (_removalNotAnnounced.exchange(false))
+                                         root["haInformed"] = false;
+                                 });
     _lineCodeCacheMutex = xSemaphoreCreateMutex();
     _fsPersistence.readFromFS(); // Load the persisted packet sequence number from NVS
     if (loadPcktSeqNum() != ESP_OK)
@@ -274,7 +281,7 @@ void AlarmLinesService::begin()
     this->addUpdateHandler([this](const String &originId)
                           {
                               if (originId != ALARMLINES_ORIGIN_ID_PACKET)
-                                  _syncAlarmLineSubDevices();
+                                  _syncAlarmLineSubDevices(originId == HTTP_ENDPOINT_ORIGIN_ID);
                               refreshLineCodeCache();
                           },
                           false);
@@ -977,12 +984,17 @@ void AlarmLinesService::_removeAlarmLineSubDevice(uint32_t lineId)
     ESP_LOGI(TAG, "Removed HA sub-device for alarm line ID %lu", lineId);
 }
 
-void AlarmLinesService::_syncAlarmLineSubDevices()
+void AlarmLinesService::_syncAlarmLineSubDevices(bool forHttpRequest)
 {
     // Lock order: HA registry lock first, state mutex second - see
     // GeniusDevicesService::_syncSmokeDetectorSubDevices().
     HAService::Lock haLock(_haService);
     beginTransaction();
+
+    // Home Assistant is told about a removed line over MQTT. If it cannot be told now, it keeps
+    // the line - the answer to the request that removed it says so (see begin()).
+    if (forHttpRequest && !_state.deletedLineIds.empty() && _haService->isCutOff())
+        _removalNotAnnounced = true;
 
     // Remove sub-devices for lines deleted via HTTP (populated by AlarmLines::update)
     for (uint32_t id : _state.deletedLineIds)

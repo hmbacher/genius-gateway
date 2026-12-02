@@ -203,6 +203,9 @@ To remove an alarm line from the system:
 !!! warning "Consequences"
     Deleting an alarm line does not affect the physical smoke detector configuration - devices will continue operating on their configured alarm line ID.
 
+!!! warning "While the MQTT connection is down"
+    With the Home Assistant integration enabled, the gateway tells Home Assistant over MQTT that an alarm line is gone. If MQTT is switched on but the broker is not connected, it cannot, and the device of the line stays in Home Assistant. The confirmation dialog then warns and names the line: **Abort** and delete it once MQTT is connected again, or go on and remove the device in Home Assistant by hand. Loading alarm lines from a file warns the same way about the lines it removes.
+
 ## Import and Export
 
 ### Exporting Alarm Lines to File

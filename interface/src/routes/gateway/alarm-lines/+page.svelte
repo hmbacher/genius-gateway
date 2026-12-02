@@ -18,6 +18,7 @@
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import InfoDialog from '$lib/components/InfoDialog.svelte';
 	import { escapeHtml } from '$lib/genius/entityRename';
+	import { homeAssistantCutOff, cutOffWarning, tellNotInformed } from '$lib/genius/haCutOff';
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
 	import EditAlarmLine from './EditAlarmLine.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
@@ -193,9 +194,13 @@
 		return;
 	}
 
+	/**
+	 * `removed`: the lines this change removes, by name - Home Assistant is told over MQTT that they
+	 * are gone. `warned`: the user was told before that it cannot be informed right now.
+	 */
 	async function postAlarmLines(
 		lines: AlarmLines,
-		opts: { suppressNotifications?: boolean } = {}
+		opts: { suppressNotifications?: boolean; removed?: string[]; warned?: boolean } = {}
 	): Promise<boolean> {
 		try {
 			const response = await fetch('/rest/alarm-lines', {
@@ -210,7 +215,16 @@
 			if (response.status == 200) {
 				if (!opts.suppressNotifications)
 					notifications.success('Alarm lines updated.', 3000);
-				alarmLines = JSON.parse(await response.text(), jsonDateReviver);
+				// The answer is the list of lines - plus "haInformed": false if lines were removed
+				// while Home Assistant could not be told. That is no part of the list (it must not
+				// end up in an exported file).
+				const answer = JSON.parse(await response.text(), jsonDateReviver);
+				const informed = answer.haInformed !== false;
+				delete answer.haInformed;
+				alarmLines = answer;
+				if (!informed && !opts.warned && opts.removed?.length) {
+					tellNotInformed('alarm line', opts.removed);
+				}
 				return true;
 			} else {
 				if (!opts.suppressNotifications)
@@ -254,23 +268,27 @@
 		return !failed;
 	}
 
-	function confirmDelete(index: number) {
+	async function confirmDelete(index: number) {
+		const line = alarmLines.lines[index];
+		// Home Assistant is told over MQTT that the line is gone - say so if it cannot be told now
+		const cutOff = await homeAssistantCutOff();
 		modals.open(ConfirmDialog, {
 			title: 'Confirm deletion',
 			message:
 				'Are you sure you want to delete the alarm line "' +
-				alarmLines.lines[index].name +
+				escapeHtml(line.name) +
 				' (' +
-				alarmLines.lines[index].id +
-				')"?',
+				line.id +
+				')"?' +
+				(cutOff ? cutOffWarning('alarm line', [line.name]) : ''),
 			labels: {
 				cancel: { label: 'Abort', icon: Cancel },
 				confirm: { label: 'Yes', icon: Check }
 			},
 			onConfirm: () => {
-				alarmLines.lines.splice(index, 1);
+				alarmLines.lines = alarmLines.lines.filter((l) => l.id !== line.id);
 				modals.close();
-				postAlarmLines(alarmLines);
+				postAlarmLines(alarmLines, { removed: [line.name], warned: cutOff });
 			}
 		});
 	}
@@ -424,8 +442,8 @@
 	}
 
 	/** Replace the alarm lines of the gateway by those of a file. */
-	async function importAlarmLines(fromFile: AlarmLines) {
-		const ok = await postAlarmLines(fromFile, { suppressNotifications: true });
+	async function importAlarmLines(fromFile: AlarmLines, removed: string[] = [], warned = false) {
+		const ok = await postAlarmLines(fromFile, { suppressNotifications: true, removed, warned });
 		if (ok) {
 			notifications.success('Alarm lines imported.', 3000);
 		} else {
@@ -444,9 +462,11 @@
 	 * gateway has alarm lines - a wrong file would remove every one of them, and with it its
 	 * device in Home Assistant.
 	 */
-	function confirmImport(fromFile: AlarmLines) {
+	async function confirmImport(fromFile: AlarmLines) {
 		const inFile = new Map(fromFile.lines.map((l) => [l.id >>> 0, l]));
 		const removed = alarmLines.lines.filter((l) => !inFile.has(l.id >>> 0));
+		// Home Assistant is told over MQTT that a line is gone - say so if it cannot be told now
+		const cutOff = removed.length > 0 && (await homeAssistantCutOff());
 		const renamed = alarmLines.lines.filter(
 			(l) => inFile.has(l.id >>> 0) && inFile.get(l.id >>> 0)!.name !== l.name
 		);
@@ -475,6 +495,12 @@
 		if (removed.length === 0 && renamed.length === 0) {
 			message += '<br><br>No alarm line of the gateway is removed or renamed.';
 		}
+		if (cutOff) {
+			message += cutOffWarning(
+				'alarm line',
+				removed.map((l) => l.name)
+			);
+		}
 
 		modals.open(ConfirmDialog, {
 			title: 'Replace alarm lines?',
@@ -485,7 +511,11 @@
 			},
 			onConfirm: async () => {
 				modals.close();
-				await importAlarmLines(fromFile);
+				await importAlarmLines(
+					fromFile,
+					removed.map((l) => l.name),
+					cutOff
+				);
 			}
 		});
 	}
@@ -508,7 +538,7 @@
 				if (!isValidAlarmLines(parsedData)) {
 					notifications.error('Invalid alarm lines format.', 3000);
 				} else if (alarmLines.lines.length > 0) {
-					confirmImport(parsedData);
+					await confirmImport(parsedData);
 				} else {
 					await importAlarmLines(parsedData);
 				}

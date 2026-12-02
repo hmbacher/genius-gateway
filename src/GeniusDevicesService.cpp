@@ -74,6 +74,10 @@ GeniusDevicesService::GeniusDevicesService(ESP32SvelteKit *sveltekit, PsychicMqt
 // Public Methods - Lifecycle
 // ============================================================================
 
+// The answer to a request that removed smoke detectors while Home Assistant could not be told
+// (integration on, MQTT on, broker not connected): done, but Home Assistant keeps them.
+static const char *const REPLY_OK_HA_NOT_INFORMED = "{\"success\":true,\"haInformed\":false}";
+
 // Small helper to write a JSON {success, reason} reply with an HTTP status code.
 static esp_err_t replyJson(PsychicRequest *request, int status, const char *body)
 {
@@ -171,10 +175,13 @@ void GeniusDevicesService::begin()
                 if (!json.is<JsonObject>() || !json["id"].is<uint32_t>())
                     return replyJson(request, 400, "{\"success\":false,\"reason\":\"Missing id\"}");
                 uint32_t id = json["id"].as<uint32_t>();
+                // Home Assistant is told about the removal over MQTT - if it cannot be told now, it
+                // keeps the detector, and the answer says so
+                const bool haCutOff = _haService != nullptr && _haService->isCutOff();
                 switch (this->removeDevice(id))
                 {
                 case DeviceOpResult::OK:
-                    return replyJson(request, 200, "{\"success\":true}");
+                    return replyJson(request, 200, haCutOff ? REPLY_OK_HA_NOT_INFORMED : "{\"success\":true}");
                 case DeviceOpResult::NOT_FOUND:
                     return replyJson(request, 404, "{\"success\":false,\"reason\":\"Device not found\"}");
                 case DeviceOpResult::INVALID_BODY:
@@ -331,10 +338,14 @@ void GeniusDevicesService::begin()
                 if (!json.is<JsonObject>() || !json["sessionId"].is<const char *>())
                     return replyJson(request, 400, "{\"success\":false,\"reason\":\"Missing sessionId\"}");
                 String token = json["sessionId"].as<String>();
-                switch (this->importCommit(token))
+                // detectors the import drops are removed from Home Assistant over MQTT - see above
+                const bool haCutOff = _haService != nullptr && _haService->isCutOff();
+                size_t dropped = 0;
+                switch (this->importCommit(token, &dropped))
                 {
                 case ImportResult::OK:
-                    return replyJson(request, 200, "{\"success\":true}");
+                    return replyJson(request, 200,
+                                     haCutOff && dropped > 0 ? REPLY_OK_HA_NOT_INFORMED : "{\"success\":true}");
                 case ImportResult::BAD_SESSION:
                     return replyJson(request, 410, "{\"success\":false,\"reason\":\"Unknown or expired session\"}");
                 default:
@@ -3280,8 +3291,10 @@ GeniusDevicesService::importChunk(const String &token, JsonArray devices)
 }
 
 GeniusDevicesService::ImportResult
-GeniusDevicesService::importCommit(const String &token)
+GeniusDevicesService::importCommit(const String &token, size_t *dropped)
 {
+    if (dropped != nullptr)
+        *dropped = 0;
     xSemaphoreTakeRecursive(_importMutex, portMAX_DELAY);
     _expireImportSessionIfStale();
     if (!_importSession.active || _importSession.token != token || token.length() == 0)
@@ -3323,6 +3336,8 @@ GeniusDevicesService::importCommit(const String &token)
              _importSession.token.c_str(),
              (unsigned)_state.devices.size(),
              (unsigned)_state.deletedDeviceIds.size());
+    if (dropped != nullptr)
+        *dropped = _state.deletedDeviceIds.size();
 
     _importSession.active = false;
     _importSession.token = String();

@@ -741,7 +741,7 @@ public:
 
     /// Atomically replace the live device list with the staging buffer and persist.
     /// Triggers HA sub-device sync exactly once.
-    ImportResult importCommit(const String &token);
+    ImportResult importCommit(const String &token, size_t *dropped = nullptr);
 
     /// Discard an in-flight import session.
     ImportResult importAbort(const String &token);
