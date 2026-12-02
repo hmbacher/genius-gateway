@@ -346,8 +346,8 @@ Each smoke detector registered in Genius Gateway is automatically published to H
 | **Deinstallation Count** | Diagnostic | After readout | Lifetime deinstall count |
 | **Last Service** | Diagnostic | After readout | Timestamp of last acoustic readout |
 | **Radio Module Model** | Diagnostic | After readout | Model name (e.g. FM Basis X) |
-| **Alarm Line ID** | Diagnostic | After readout | FM line identifier |
-| **Alarm Line** | Diagnostic | After readout | Line character + number (e.g. A.0) |
+| **Alarm Line ID** | Diagnostic | When known - from a readout or the radio packets of the module | FM line identifier |
+| **Alarm Line** | Diagnostic | When known - from a readout or the radio packets of the module | Line character + number (e.g. A.0) |
 | **Production Date** | Diagnostic | After readout | Smoke detector manufacturing date |
 | **Radio Module Serial** | Diagnostic | After readout | Radio module serial number |
 | **Alarms (Total)** | Diagnostic | After readout | Lifetime alarm count |

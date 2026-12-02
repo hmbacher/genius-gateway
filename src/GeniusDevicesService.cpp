@@ -2266,6 +2266,12 @@ void GeniusDevicesService::_addSmokeDetectorSubDevice(const GeniusDevice &device
             else if (known & GENIUS_STATUS_RADIO) state["radio_fault"] = false;
             if (known & GENIUS_STATUS_DISMOUNT) state["dismounted"]   = (flags & GENIUS_STATUS_DISMOUNT) != 0;
 
+            // The alarm line: known from a readout or from the radio packets of the module - each of
+            // the two values as soon as the gateway has it
+            if (d->radioModule.lineId) state["alarm_line_id"] = d->radioModule.lineId;
+            if (d->radioModule.lineCharacter)
+                state["alarm_line"] = String(d->radioModule.lineCharacter) + "." + String(d->radioModule.lineNumber);
+
             // Readout entities
             if (d->readoutTime == 0) {
                 state["available"] = false;
@@ -2278,9 +2284,6 @@ void GeniusDevicesService::_addSmokeDetectorSubDevice(const GeniusDevice &device
             state["last_readout"]        = Utils::time_t_to_iso8601(d->readoutTime);
             const char *rmName = radioModuleModelName(d->radioModule.model);
             if (rmName) state["radio_module_model"] = rmName;
-            if (d->radioModule.lineId) state["alarm_line_id"] = d->radioModule.lineId;
-            if (d->radioModule.lineCharacter)
-                state["alarm_line"] = String(d->radioModule.lineCharacter) + "." + String(d->radioModule.lineNumber);
             if (d->smokeDetector.productionDate > 0) {
                 char buf[9];
                 struct tm *pt = gmtime(&d->smokeDetector.productionDate);
@@ -2352,15 +2355,17 @@ void GeniusDevicesService::_addSmokeDetectorSubDevice(const GeniusDevice &device
             c["value_template"] = "{{ value_json.radio_module_model | default('') }}";
             availConfig(c);
         })
+    // The two values of the alarm line are available as soon as they are known - from a readout
+    // or from a radio packet -, not only after a readout
     .addSensor("sensor", "alarm_line_id", "Alarm Line ID", "mdi:identifier", HACategory::Diagnostic,
-        [availConfig](JsonObject &c) {
+        [statusAvailConfig](JsonObject &c) {
             c["value_template"] = "{{ value_json.alarm_line_id | default('None') }}";
-            availConfig(c);
+            statusAvailConfig(c, "alarm_line_id");
         })
     .addSensor("sensor", "alarm_line", "Alarm Line", "mdi:alarm-light-outline", HACategory::Diagnostic,
-        [availConfig](JsonObject &c) {
+        [statusAvailConfig](JsonObject &c) {
             c["value_template"] = "{{ value_json.alarm_line | default('None') }}";
-            availConfig(c);
+            statusAvailConfig(c, "alarm_line");
         })
     .addSensor("sensor", "production_date", "Production Date", "mdi:calendar-badge", HACategory::Diagnostic,
         [availConfig](JsonObject &c) {

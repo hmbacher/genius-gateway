@@ -827,6 +827,8 @@ Each entity's discovery config uses `availability_template` on this same topic, 
     availability_template: "{{ 'online' if value_json.battery_low is defined else 'offline' }}"
     ```
 
+- **Alarm line** - `alarm_line_id` and `alarm_line` are present as soon as the gateway knows the value, from an acoustic readout or from the radio packets of the module - each on its own. Their entities are available while their own field is defined, like the status entities
+
 - **Readout entities** - `available` is `false` (and the readout fields absent) until the first successful acoustic readout:
 
     ```yaml
@@ -871,7 +873,7 @@ An acoustic readout reports battery, smoke detector fault and radio module fault
 
 - Configs published on MQTT (re)connect alongside the main smoke sensor config
 - State published immediately after a received status change, a manual status reset and a successful acoustic readout
-- State re-published on MQTT (re)connect; status fields absent until known, `available: false` until first readout
+- State re-published on MQTT (re)connect; status and alarm line fields absent until known, `available: false` until first readout
 
 !!! note "Migration from pre-1.x firmware"
     Firmware upgrading from a version that used per-entity state topics will automatically clear the 13 stale retained state topics and the old `readout/avail` topic on the first MQTT connect after upgrade. Entity history and customizations in Home Assistant are preserved because all object IDs remain unchanged.
