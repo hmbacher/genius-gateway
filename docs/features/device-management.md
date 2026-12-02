@@ -6,7 +6,6 @@ icon: tabler/alarm-smoke
 
 The Device Management page provides a centralized interface for configuring and monitoring all Genius smoke detector devices connected to your gateway. This page allows you to add, edit, and delete smoke detectors, view their alarm history, organize them through drag-and-drop, and manage device configurations via export/import functionality.
 
-<!-- TODO: retake screenshot – trash-x delete-all button (btn-error, rightmost in toolbar) added to the actions area -->
 ![Device Management](../assets/images/software/gg-gateway-devices.png)
 
 !!! info "Access Requirements"
@@ -218,6 +217,9 @@ Old-generation radio modules (**FM Basis** / **FM Pro**, the ones with rotary sw
 - **Alarm line** - until the first packet the detector has no alarm line; afterwards it appears in its [group](#grouping-by-alarm-line) and on the [Alarm Lines](alarm-lines-management.md) page like every other detector.
 - **Rotary switches** - the position (for example `A.1`) is the line the module is set to. Together with the alarm line ID it decides which modules work together (see [Line Addressing](../reverse-engineering/protocol-analysis.md#line-addressing-fm-basis-x-vs-old-fm-basis)). Every packet of the module carries it. As long as no packet came, the detector is marked **Line required**: you can enter the position as it is set on the module, in the editor of the detector, or leave it open until the first packet brings it. The editor starts with *Not known* and stores no position that was not chosen. A packet of the module replaces an entry that does not match - the module itself knows how it is set - and confirms one that matches.
 
+![Editor of a smoke detector with an old radio module](../assets/images/software/gg-gateway-devices-edit-old-module.png){ .off-glb }
+*The rotary position of an old radio module is optional - the editor starts with "Not known"*
+
 An old module reports no radio status, so the radio module column of such a detector shows *Status not available* - unless a radio fault is announced over the air.
 
 For every other radio module the packets do the same job in the background: after a new commissioning the detector follows to its new alarm line by itself. A known alarm line is only replaced by a packet the module transmitted itself, not by a copy another module forwarded. The packets of an *FM Pro X* also tell its rotary position; the detector takes it over when it was not read out acoustically or has changed.
@@ -380,6 +382,8 @@ To remove a detector from the system:
 
 !!! warning "While the MQTT connection is down"
     The gateway tells Home Assistant over MQTT that a detector is gone. With the integration enabled and MQTT switched on but the broker not connected it cannot - and it does not make up for it later. The confirmation dialog then carries a warning that names the detector: **Abort** and delete it once MQTT is connected again, or go on and remove the device in Home Assistant by hand afterwards (that lasts, since the gateway no longer knows the detector). The same warning appears for **Delete all** and for an import that drops detectors, each naming the detectors concerned.
+
+    ![Warning that Home Assistant cannot be told](../assets/images/software/gg-gateway-devices-delete-ha-warning.png){ .off-glb }
 
 ## Deleting All Detectors
 

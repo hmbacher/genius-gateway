@@ -227,6 +227,9 @@ To restore alarm lines from a previously exported file:
 1. Click the :tabler-folder-open: **Load alarm lines from file** button in the top-right corner
 2. Select a valid alarm lines file from your computer
 3. If the gateway already has alarm lines, a dialog asks before anything is replaced. It tells how many alarm lines the file holds and lists the alarm lines of the gateway that would be **removed** (not in the file) or **renamed**. **Abort** leaves everything as it is
+
+    ![Question before the alarm lines are replaced](../assets/images/software/gg-gateway-alarm-lines-replace.png){ .off-glb }
+
 4. The gateway validates and imports the configuration
 5. All existing alarm lines are replaced with the imported ones
 
