@@ -12,7 +12,7 @@ import pytest
 from bench import testdata
 from bench.events import EventStream
 
-pytestmark = pytest.mark.device
+pytestmark = [pytest.mark.device, pytest.mark.slow]
 
 IMPORT = "/rest/gateway-devices/import/"
 IDS = (900231, 900232, 900233)

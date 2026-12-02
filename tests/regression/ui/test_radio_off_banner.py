@@ -95,6 +95,11 @@ def test_banner_stays_on_top_when_the_page_is_scrolled(webui, admin, dev_gg):
 def test_time_from_an_hour_on_shows_hours(webui, admin, dev_gg):
     dev_gg.post(RADIO, {"on": False, "seconds": 7200})
     webui.goto(admin, "/", BANNER, settle=1500)
+    # right after switching off the banner may still read 2:00:00 - the status the gateway announces sets
+    # the countdown once more
+    end = time.time() + 8
+    while time.time() < end and not re.fullmatch(r"1:59:\d\d", admin.locator(REMAINING).inner_text().strip()):
+        admin.wait_for_timeout(250)
     assert re.fullmatch(r"1:59:\d\d", admin.locator(REMAINING).inner_text().strip())
 
 

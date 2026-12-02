@@ -10,7 +10,7 @@ import pytest
 from bench.env import Secret
 from bench.gateway import Gateway
 
-pytestmark = pytest.mark.ui
+pytestmark = [pytest.mark.ui, pytest.mark.slow]
 
 CHECK = "/rest/verifyAuthorization"
 

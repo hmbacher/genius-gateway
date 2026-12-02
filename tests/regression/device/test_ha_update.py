@@ -13,7 +13,7 @@ import pytest
 
 from bench import github
 
-pytestmark = pytest.mark.device
+pytestmark = [pytest.mark.device, pytest.mark.slow]
 
 
 @pytest.fixture(scope="module")

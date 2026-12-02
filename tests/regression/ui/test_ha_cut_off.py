@@ -20,7 +20,7 @@ from bench.cleanup import leftovers_of_made_up_devices, remove_test_data
 from bench.env import Secret
 from bench.webui import CLICK_IN_ROW, DIALOG, ROWS
 
-pytestmark = pytest.mark.ui
+pytestmark = [pytest.mark.ui, pytest.mark.slow]
 
 LIST, LINES = "/gateway/smoke-detectors", "/gateway/alarm-lines"
 ONE, TWO, THREE, FOUR, FIVE = 900271, 900272, 900273, 900274, 900275

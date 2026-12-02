@@ -11,7 +11,7 @@ import pytest
 from bench import testdata
 from bench.cleanup import remove_test_data
 
-pytestmark = pytest.mark.device
+pytestmark = [pytest.mark.device, pytest.mark.slow]
 
 CUSTOM_ROOT = "gg-test/tree"
 DEVICE_ID = 900201

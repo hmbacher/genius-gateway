@@ -8,7 +8,7 @@ import pytest
 
 from bench.env import Secret
 
-pytestmark = pytest.mark.ui
+pytestmark = [pytest.mark.ui, pytest.mark.slow]
 
 UNREACHABLE = "192.0.2.1"  # TEST-NET-1: nobody answers there
 HOST = "#mqtt-uri"  # the address is three fields: protocol, host (this one) and port

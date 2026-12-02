@@ -33,7 +33,7 @@ The suite is written with [pytest](https://docs.pytest.org) and [Playwright](htt
 | **Radio** | Behaviour end to end, with frames a simulator sends: alarms, faults, supervision, line tests, what the gateway transmits itself | Radio simulator, productive gateway not listening | about 130 |
 | **Upgrade** | A real upgrade from old releases, an update the gateway fetches itself, a factory reset - each time the saved flash is written back | Device under test on a serial port, firmware file under test | about 100 |
 
-About 1,180 tests in 80 files at the time of writing (December 2026).
+About 1,200 tests in 80 files at the time of writing (December 2026). A release run takes about two hours, 45 minutes of it for the upgrades from four old releases.
 
 ## :tabler-devices: The bench
 
@@ -61,8 +61,8 @@ Three profiles decide how much of the suite runs:
 
 | Profile | Runs | A stage that cannot run |
 | --- | --- | --- |
-| `quick` | Everything but the radio stage, the upgrade stage and the tests marked slow - for a check during development | - |
-| `full` | Every stage | is skipped |
+| `quick` | Everything but the radio stage, the upgrade stage and the test files marked slow - for a check during development, about 25 minutes | - |
+| `full` | Every stage, about two hours | is skipped |
 | `release` | Every stage | fails |
 
 A release run names the firmware file under test. The upgrade stage installs that file over old releases by an OTA upload, as a user does it, and the summary of the run carries its checksum - the file that is released is exactly the one that was tested.

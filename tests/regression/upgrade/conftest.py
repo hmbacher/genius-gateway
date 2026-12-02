@@ -6,7 +6,26 @@ import pytest
 from bench.flash import SerialFlash
 from bench.replay import History
 from bench.run import BACKUP_DIR, FIRMWARE_DIR, RUN_INFO
-from bench.upgrade import DISCOVERY_PREFIX, UpgradeRun, release_binary
+from bench.upgrade import DISCOVERY_PREFIX, UpgradeRun, release_binary, version_tuple
+
+
+def pytest_collection_modifyitems(config, items):
+    """An upgrade test that applies to some start versions only says so - @pytest.mark.starts(before="1.6.0")
+    or (since="1.6.0") - and is left out for the others. Not skipped: a skipped test in the report of a run is
+    a test that should have run."""
+    left_out = []
+    for item in items:
+        marker = item.get_closest_marker("starts")
+        start = getattr(item, "callspec", None) and item.callspec.params.get("upgrade")
+        if marker is None or not start:
+            continue
+        before, since = marker.kwargs.get("before"), marker.kwargs.get("since")
+        if (before and not version_tuple(start) < version_tuple(before)) or \
+                (since and version_tuple(start) < version_tuple(since)):
+            left_out.append(item)
+    if left_out:
+        config.hook.pytest_deselected(items=left_out)
+        items[:] = [item for item in items if item not in left_out]
 
 
 def pytest_generate_tests(metafunc):

@@ -26,15 +26,17 @@ def publishing(dev_gg):
 # -- MQTT topics -------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("key", ["alarmTopic", "faultTopic", "treeBaseTopic"])
-@pytest.mark.parametrize("topic", INVALID_TOPICS, ids=["empty", "hash", "hash-level", "plus", "leading-slash",
-                                                     "trailing-slash", "double-slash", "space", "umlaut", "65-chars"])
+INVALID_TOPIC_IDS = ["empty", "hash", "hash-level", "plus", "leading-slash", "trailing-slash", "double-slash", "space",
+                     "umlaut", "65-chars"]
+
+
+@pytest.mark.parametrize("key, topic", [
+    pytest.param(key, topic, id="%s-%s" % (name, key))
+    for topic, name in zip(INVALID_TOPICS, INVALID_TOPIC_IDS) for key in ("alarmTopic", "faultTopic", "treeBaseTopic")
+    if not (key == "treeBaseTopic" and topic == "")])  # empty is the default root of the value tree: valid there
 def test_invalid_topic_is_refused(dev_gg, publishing, key, topic):
     """A wildcard topic would cost the MQTT connection: the broker drops a client that publishes to one (seen
-    on Dev-GG up to v1.6.2: the connection went down every few seconds). Empty is the default root of the
-    value tree, so it is valid there."""
-    if key == "treeBaseTopic" and topic == "":
-        pytest.skip("empty is the default root of the value tree")
+    on Dev-GG up to v1.6.2: the connection went down every few seconds)."""
     r = dev_gg.request("POST", PUBLISHING, json=dict(publishing, **{key: topic}))
     assert r.status_code == 400
     assert dev_gg.get(PUBLISHING) == publishing, "nothing changed"

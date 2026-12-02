@@ -10,7 +10,7 @@ import pytest
 
 from bench.broker import TEST_PREFIX
 
-pytestmark = [pytest.mark.device, pytest.mark.ha]
+pytestmark = [pytest.mark.device, pytest.mark.ha, pytest.mark.slow]
 
 HA_SETTINGS = "/rest/haSettings"
 OTHER_PREFIX = TEST_PREFIX + "discovery/"

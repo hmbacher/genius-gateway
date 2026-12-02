@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-pytestmark = pytest.mark.ui
+pytestmark = [pytest.mark.ui, pytest.mark.slow]
 
 STATUS = "/rest/apStatus"
 ACTIVE, INACTIVE, LINGERING = 0, 1, 2   # status of the access point

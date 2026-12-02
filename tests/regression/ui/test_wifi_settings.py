@@ -8,7 +8,7 @@ import time
 import pytest
 import requests
 
-pytestmark = pytest.mark.ui
+pytestmark = [pytest.mark.ui, pytest.mark.slow]
 
 NETWORK, PASSWORD = "gg-regression-net", "gg-regression-pw-1"   # made up: no such network anywhere
 CONNECTED = 3

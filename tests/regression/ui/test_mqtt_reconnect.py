@@ -11,7 +11,7 @@ from bench import testdata
 from bench.broker import TEST_PREFIX
 from bench.cleanup import remove_test_data
 
-pytestmark = [pytest.mark.ui, pytest.mark.ha]
+pytestmark = [pytest.mark.ui, pytest.mark.ha, pytest.mark.slow]
 
 DEVICE, LOCATION = 900238, "Regression Reconnect"
 ALARM_TOPIC = TEST_PREFIX + "reconnect/alarm"

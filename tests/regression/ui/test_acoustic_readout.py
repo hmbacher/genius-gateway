@@ -22,7 +22,7 @@ from bench.env import REPO_ROOT
 from bench.tls import TlsFront
 from bench.webui import made_up_release_check, redact
 
-pytestmark = pytest.mark.ui
+pytestmark = [pytest.mark.ui, pytest.mark.slow]
 
 WAV_DIR = os.path.join(REPO_ROOT, "tests", "wav")
 LOCATION = "Regression Readout"

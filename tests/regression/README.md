@@ -211,9 +211,13 @@ python -m pytest --profile=release \
 
 | Profile | Runs | A stage that cannot run |
 |---|---|---|
-| `quick` | Everything but the radio stage, the upgrade stage and the tests marked `slow` (a restart, a wait of a minute) | - |
-| `full` (default) | Every stage | is skipped |
+| `quick` | Everything but the radio stage, the upgrade stage and the test files marked `slow` - those that restart the gateway, change how it is connected, or simply take long. About 25 minutes | - |
+| `full` (default) | Every stage. About two hours with the four start versions of the upgrade stage | is skipped |
 | `release` | Every stage | fails: radio tests while Prod-GG listens, the upgrade stage without `--firmware-bin` or serial port |
+
+No test is skipped because it does not apply: an upgrade test that holds for some start versions only says
+so (`@pytest.mark.starts`) and is left out for the others. A skipped test in the report of a run is a test
+that should have run.
 
 `--release` is the same as `--profile=release`. The summary of a run names its profile.
 

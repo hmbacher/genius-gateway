@@ -24,7 +24,7 @@ from bench.flash import PARTITION_TABLE_OFFSET, PARTITION_TABLE_SIZE, FileSystem
 from bench.run import BACKUP_DIR
 from bench.testdata import RM_FM_BASIS, RM_FM_BASIS_X, RM_FM_PRO, RM_FM_PRO_X, TEST_LINE
 
-pytestmark = pytest.mark.device
+pytestmark = [pytest.mark.device, pytest.mark.slow]
 
 DEVICES = "/rest/gateway-devices"
 UNREADABLE = DEVICES + "/unreadable"

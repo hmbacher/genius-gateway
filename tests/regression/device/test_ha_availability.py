@@ -13,7 +13,7 @@ import pytest
 from bench import testdata
 from bench.cleanup import remove_test_data
 
-pytestmark = [pytest.mark.device, pytest.mark.ha]
+pytestmark = [pytest.mark.device, pytest.mark.ha, pytest.mark.slow]
 
 DEVICE = 900271
 LINE = 0x7E57A1B8
