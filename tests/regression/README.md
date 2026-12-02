@@ -4,6 +4,10 @@ Tests that run against a real Genius Gateway before a release. They are written 
 [pytest](https://docs.pytest.org) and talk to the gateway the way its users do: REST, WebSocket, MQTT,
 Home Assistant and the web interface.
 
+The concept behind the tests and an overview of what they cover are in the documentation:
+[Testing](https://hmbacher.github.io/genius-gateway/development/testing/). This file is about the bench
+and about running them.
+
 ## Stages
 
 | Marker | What it checks | Needs |

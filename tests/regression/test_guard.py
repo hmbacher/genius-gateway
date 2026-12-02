@@ -276,3 +276,18 @@ def test_no_two_test_files_have_the_same_name():
     import pathlib
     names = collections.Counter(p.name for p in pathlib.Path(__file__).parent.rglob("test_*.py"))
     assert [name for name, count in names.items() if count > 1] == []
+
+
+def test_docs_name_every_test_file():
+    """docs/development/testing.md gives an overview of the tests: every test file of the suite and every host
+    test is named there, and nothing is named that does not exist."""
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).parent
+    repo = root.parent.parent
+    page = (repo / "docs" / "development" / "testing.md").read_text(encoding="utf-8")
+    named = set(re.findall(r"`((?:tests/native/)?test_\w+\.(?:py|cpp))`", page))
+    there = {p.name for p in root.rglob("test_*.py")} | {"tests/native/" + p.name
+                                                       for p in (repo / "tests" / "native").glob("test_*.cpp")}
+    assert sorted(there - named) == [], "test files the overview does not name"
+    assert sorted(named - there) == [], "the overview names test files that are not there"
