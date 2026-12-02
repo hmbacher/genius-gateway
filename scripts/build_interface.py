@@ -62,11 +62,30 @@ def output_file_has_app():
         return False
 
 
+def embedded_app_version():
+    # AppVersion.h is written by the interface build: "<version>-<time of the build>". It names the
+    # version the interface in WWWData.h was built for.
+    try:
+        text = Path(project_dir + "/lib/framework/AppVersion.h").read_text(errors="ignore")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if "APP_VERSION_FULL" in line and '"' in line:
+            return line.split('"')[1].split("-")[0]
+    return None
+
+
 def should_regenerate_output_file():
     if not flag_exists("EMBED_WWW") or not exists(output_file):
         return True
     if not output_file_has_app():
         print("WWWData.h contains no embedded interface (previous interface build failed?), regenerating")
+        return True
+    # A new version number changes no source file of the interface, so the timestamp check below
+    # would keep the old build: the firmware then says the new version, its web interface and the
+    # app_version event the old one.
+    if embedded_app_version() != get_app_version():
+        print(f"Interface was built for version {embedded_app_version()}, the firmware is {get_app_version()}: regenerating")
         return True
     last_source_change = find_latest_timestamp_for_app()
     last_build = getmtime(output_file)
