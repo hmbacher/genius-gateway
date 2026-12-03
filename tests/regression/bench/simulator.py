@@ -5,7 +5,10 @@ into the first block, switches the other blocks off and starts the simulation. W
 the simulator gets back the blocks it had.
 
 Every frame is checked before it is sent: a made-up alarm line, made-up radio modules, and only status
-changes (alarm, faults) and radio link supervision. Commissioning and line tests are never sent.
+changes (alarm, faults), radio link supervision and the mount event of an old FM Pro (both family 0x33),
+answers to a Signal Probe (never a probe itself - real
+modules would answer it), line tests and commissioning - the last two of a made-up module on a made-up line,
+for a made-up new line (Hans 2026-11-29: everything may be sent in tests).
 """
 import copy
 import itertools
@@ -21,7 +24,15 @@ DEST_LINE_CODE, ORIGIN_LINE_CODE, ORIGIN_ID, SENDER_LINE_CODE, SENDER_ID, LINE_I
 SEQUENCE, FAMILY, TYPE = 23, 26, 27
 
 FAMILY_STATUS, FAMILY_LINE_CLOCK, FAMILY_SUPERVISION = 0x00, 0x22, 0x33
-ALLOWED_FAMILIES = (FAMILY_STATUS, FAMILY_LINE_CLOCK, FAMILY_SUPERVISION)
+FAMILY_CONFIG_CHECK_PROBE, FAMILY_COMMISSIONING = 0x55, 0x66
+TYPE_PROBE_RESPONSE, TYPE_COMMISSIONING, TYPE_LINE_TEST = 0x08, 0x03, 0x04
+LINE_TEST_START, NETWORK_TEST_START, LINE_TEST_STOP = 0x04, 0x06, 0x00
+NEW_LINE_ID = 28  # commissioning: the line the modules are put on
+TYPE_MOUNT_EVENT = 0x04  # family 0x33: an old FM Pro reports its detector taken off its base or put back
+MOUNT_MOUNTED, MOUNT_DISMOUNTED, MOUNT_REMOVED = 0x00, 0x01, 0x02  # not DISMOUNTED: that is the status flag
+# family -> the message types that may be sent (None: all)
+ALLOWED = {FAMILY_STATUS: None, FAMILY_LINE_CLOCK: None, FAMILY_SUPERVISION: None,
+           FAMILY_CONFIG_CHECK_PROBE: (TYPE_PROBE_RESPONSE,), FAMILY_COMMISSIONING: (TYPE_COMMISSIONING, TYPE_LINE_TEST)}
 
 # Status flags of a status change frame (src/GeniusDeviceStatus.h)
 ALARM, DEVICE_FAULT, BATTERY_LOW, RADIO_FAULT, MUTED, DISMOUNTED = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20
@@ -93,6 +104,48 @@ def module_present(confirmer, heard, line=testdata.TEST_LINE, code=0x03):
     return frame
 
 
+def mount_event(device_id, event, line=testdata.TEST_LINE, code=0x03):
+    """Mount event of a made-up old FM Pro: its detector taken off its base (MOUNT_DISMOUNTED), put back
+    (MOUNT_MOUNTED) or removed (MOUNT_REMOVED) - 29 bytes, flags as captured (0x41 when taken off, 0x20 when put
+    back)."""
+    flags = 0x41 if event == MOUNT_DISMOUNTED else 0x20
+    frame = (_header(module_of(device_id), line, code, flags)
+             + bytes([FAMILY_SUPERVISION, TYPE_MOUNT_EVENT, event]))
+    assert len(frame) == 29
+    return frame
+
+
+def _header(module, line, code, flags, sender=None):
+    """Bytes 0-25 of a frame a made-up radio module originates (and `sender` forwards)."""
+    return (bytes([0x02, 0xCC, 0x18, code]) + b"\xff\xff\xff\xff" + bytes([code]) + struct.pack(">I", module)
+            + bytes([code]) + struct.pack(">I", sender or module) + struct.pack(">I", line)
+            + bytes([0x0F, _next_sequence(), flags, 0x00]))
+
+
+def probe_response(device_id, line=testdata.TEST_LINE, code=0x03, status=0x00):
+    """The answer of a made-up radio module to a Signal Probe (ConfigCheckProbe, 36 bytes)."""
+    frame = (_header(module_of(device_id), line, code, 0x40)
+             + bytes([FAMILY_CONFIG_CHECK_PROBE, TYPE_PROBE_RESPONSE, 0x00, status, code]) + bytes(5))
+    assert len(frame) == 36
+    return frame
+
+
+def line_test(device_id, line, mode=LINE_TEST_START, code=0x03):
+    """Line test (start, network test or stop) started at a made-up radio module (29 bytes)."""
+    frame = _header(module_of(device_id), line, code, 0x48) + bytes([FAMILY_COMMISSIONING, TYPE_LINE_TEST, mode])
+    assert len(frame) == 29
+    return frame
+
+
+def commissioning(device_id, line, new_line, code=0x03):
+    """Commissioning of the made-up line `new_line`, started at a made-up radio module (37 bytes)."""
+    now = time.localtime()
+    frame = (_header(module_of(device_id), line, code, 0x45) + bytes([FAMILY_COMMISSIONING, TYPE_COMMISSIONING])
+             + struct.pack(">I", new_line) + bytes([now.tm_hour, now.tm_min, now.tm_sec, 0x00, 0x00]))
+    assert len(frame) == 37
+    return frame
+
+
 def check_frame(frame):
     """Raise unless the frame may be sent from the bench."""
     line = struct.unpack(">I", frame[LINE_ID:LINE_ID + 4])[0]
@@ -102,8 +155,12 @@ def check_frame(frame):
         raise ValueError("frame for alarm line %d - only made-up lines are sent" % line)
     if not (is_made_up_module(origin) and is_made_up_module(sender)):
         raise ValueError("frame of radio module %d / %d - only made-up modules are sent" % (origin, sender))
-    if frame[FAMILY] not in ALLOWED_FAMILIES:
-        raise ValueError("message family 0x%02x - only status changes and radio link supervision are sent" % frame[FAMILY])
+    if frame[FAMILY] not in ALLOWED or (ALLOWED[frame[FAMILY]] is not None and frame[TYPE] not in ALLOWED[frame[FAMILY]]):
+        raise ValueError("message family/type 0x%02x/0x%02x - not one the bench sends" % (frame[FAMILY], frame[TYPE]))
+    if frame[FAMILY] == FAMILY_COMMISSIONING and frame[TYPE] == TYPE_COMMISSIONING:
+        new_line = struct.unpack(">I", frame[NEW_LINE_ID:NEW_LINE_ID + 4])[0]
+        if not testdata.is_test_line(new_line):
+            raise ValueError("commissioning for alarm line %d - only made-up lines" % new_line)
     if frame[FAMILY] == FAMILY_SUPERVISION and frame[TYPE] in (0x02, 0x03):
         if len(frame) < 32:
             raise ValueError("supervision report without the radio module it names")
@@ -114,7 +171,9 @@ def check_frame(frame):
 
 class Simulator:
     # The simulator refuses a start while it still sends ("Simulation already running.") and has no way to
-    # ask whether it does. A run takes about `repeat` x (pause after a frame + the frame itself).
+    # ask whether it does. The copies of a block follow each other 10 ms apart (measured 2026-11-30, as real
+    # modules send them) and `pause_after` comes once after the block: 30 copies take 0.3 s. The time
+    # assumed below - `repeat` x (pause + frame) - is far on the safe side.
     FRAME_MS = 15
     MARGIN_S = 0.5
     BUSY_TIMEOUT_S = 30
@@ -130,15 +189,19 @@ class Simulator:
             time.sleep(left)
 
     def _start(self):
-        """Start the simulation; while the simulator still sends, try again."""
+        """Start the simulation; while the simulator still sends, try again. Returns the time just before the
+        request that started it: the simulator sends before it answers, and the gateway can have reacted
+        (and published) by the time the answer is here - a test that looks for messages since a later time
+        would miss them (seen on 2026-11-30: the alarm topic after an alarm end)."""
         end = time.time() + self.BUSY_TIMEOUT_S
         while True:
+            asked = time.time()
             r = requests.post(self.base + "/rest/simulation/start", timeout=30)
             if r.status_code == 400 and "already running" in r.text and time.time() < end:
                 time.sleep(0.5)
                 continue
             r.raise_for_status()
-            return time.time()
+            return asked
 
     def config(self):
         r = requests.get(self.base + "/rest/simulation", timeout=10)
@@ -178,6 +241,33 @@ class Simulator:
         if settle:
             time.sleep(settle)
         return started
+
+    def send_two(self, first, second, title, repeat=30, pause_ms=100):
+        """Send `first` `repeat` times and - `pause_ms` later - `second` `repeat` times: two events in quick
+        succession, as two radio modules report them. Both frames are checked first. Returns the time the
+        simulation started."""
+        for frame in (first, second):
+            check_frame(frame)
+        config = copy.deepcopy(self.found or self.remember())
+        if len(config["blocks"]) < 2:
+            raise RuntimeError("the simulator has only one block - two frames need two")
+        for block, frame in zip(config["blocks"][:2], (first, second)):
+            block.update(packet_data=list(frame), active=True, repeat=repeat, pause_after=pause_ms, title=title[:60],
+                         description="Regression suite, made-up radio modules and alarm line")
+        for other in config["blocks"][2:]:
+            other["active"] = False
+        self._wait_until_idle()
+        self._store(config)
+        if [b["packet_data"] for b in self.config()["blocks"][:2]] != [list(first), list(second)]:
+            raise RuntimeError("the simulator did not take the frames")
+        started = self._start()
+        self._busy_until = started + 2 * repeat * (pause_ms + self.FRAME_MS) / 1000.0 + self.MARGIN_S
+        return started
+
+    def is_through(self):
+        """For a test that has waited for its copies itself: the time send() assumes - on the safe side - grows
+        with the number of copies, and after a long series the next test would wait for minutes."""
+        self._busy_until = 0.0
 
     def restore(self):
         self._wait_until_idle()

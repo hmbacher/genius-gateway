@@ -10,9 +10,11 @@
 		EVENT_ALARM,
 		EVENT_CREATED,
 		EVENT_MODULE_MISSING,
+		EVENT_MOUNT,
 		EVENT_READOUT,
 		EVENT_STATUS_PACKET,
-		EVENT_STATUS_RESET
+		EVENT_STATUS_RESET,
+		MOUNT_EVENT_MOUNTED
 	} from '$lib/genius/status';
 	import { GeniusAlarmEnding } from '$lib/types/enums';
 	import Cancel from '~icons/tabler/x';
@@ -24,6 +26,8 @@
 	import IconStatus from '~icons/tabler/access-point';
 	import IconReset from '~icons/tabler/restore';
 	import IconMissing from '~icons/tabler/access-point-off';
+	import IconMounted from '~icons/tabler/pin';
+	import IconDismounted from '~icons/tabler/pinned-off';
 	import IconOther from '~icons/tabler/point';
 
 	// provided by <Modals />
@@ -125,7 +129,12 @@
 						<tbody>
 							{#each entries as entry}
 								{@const info = describeEvent(entry, moduleName)}
-								{@const Icon = ICONS[entry.type] ?? IconOther}
+								{@const Icon =
+									entry.type === EVENT_MOUNT
+										? entry.mount === MOUNT_EVENT_MOUNTED
+											? IconMounted
+											: IconDismounted
+										: (ICONS[entry.type] ?? IconOther)}
 								{@const running =
 									entry.type === EVENT_ALARM &&
 									(entry.endingReason ?? GeniusAlarmEnding.AlarmActive) ===

@@ -10,6 +10,8 @@ import json
 
 import pytest
 
+from bench.env import Secret
+
 pytestmark = pytest.mark.device
 
 REFUSED = (401, 403)
@@ -23,7 +25,8 @@ ADMIN_WRITES = [
     ("POST", "/rest/gateway-devices/import/commit"), ("POST", "/rest/gateway-devices/import/abort"),
     ("POST", "/rest/alarm-lines"), ("POST", "/rest/alarm-lines/do"), ("POST", "/rest/end-alarms"),
     ("POST", "/rest/gateway-settings"), ("POST", "/rest/packet-visualizer"), ("POST", "/rest/cc1101-pins"),
-    ("POST", "/rest/cc1101/probe"), ("POST", "/rest/haSettings"), ("POST", "/rest/apSettings"),
+    ("POST", "/rest/cc1101/probe"), ("POST", "/rest/cc1101/radio"), ("POST", "/rest/haSettings"),
+    ("POST", "/rest/apSettings"),
     ("POST", "/rest/mqttSettings"), ("POST", "/rest/ntpSettings"), ("POST", "/rest/securitySettings"),
     ("POST", "/rest/wifiSettings"), ("POST", "/rest/time"), ("POST", "/rest/downloadUpdate"),
     # every signed-in user may read these, up to v1.6.1 also change them
@@ -31,7 +34,7 @@ ADMIN_WRITES = [
 ]
 # Administrators only, without a body: harmless should one be wrongly accepted (nothing runs, nothing is open)
 ADMIN_ACTIONS = ["/rest/end-alarmblocking", "/rest/config-check-probe/stop", "/rest/config-check-probe/cancel",
-                 "/rest/cc1101/rx", "/rest/migrations/retry"]
+                 "/rest/cc1101/rx", "/rest/migrations/retry", "/rest/gateway-devices/unreadable/acknowledge"]
 # Sent on their own below
 OWN_TESTS = ["/rest/gateway-devices/import/begin", "/rest/restart", "/rest/uploadFirmware"]
 # Never sent: why
@@ -60,6 +63,36 @@ def test_wrong_password_is_refused(dev_gg, admin_credentials):
 def test_unknown_user_is_refused(dev_gg):
     r = dev_gg.anonymous().request("POST", "/rest/signIn", json={"username": "gg-test-nobody", "password": "x"})
     assert r.status_code == 401
+
+
+def test_administrator_generates_a_token_for_a_user(dev_gg, guest_credentials):
+    """/rest/generateToken: a token for the non-admin user, without that user's password. It is what a
+    sign-in of that user returns - it works, and it is no administrator's token."""
+    r = dev_gg.request("GET", "/rest/generateToken", params={"username": guest_credentials[0]})
+    assert r.status_code == 200
+    token = Secret(r.json()["token"])  # a Secret: a failing assertion below must not print it
+    assert _payload(token) == {"username": guest_credentials[0], "admin": False}
+    as_guest = _with_token(dev_gg, token)
+    assert as_guest.request("GET", "/rest/verifyAuthorization").status_code == 200
+    assert as_guest.request("GET", "/rest/alarm-lines").status_code == 200, "a signed-in user's read"
+    assert as_guest.request("GET", "/rest/gateway-settings").status_code in REFUSED, "no administrator's read"
+    assert as_guest.request("GET", "/rest/generateToken",
+                            params={"username": guest_credentials[0]}).status_code in REFUSED
+
+
+def test_no_token_for_an_unknown_user(dev_gg):
+    r = dev_gg.request("GET", "/rest/generateToken", params={"username": "gg-test-nobody"})
+    assert r.status_code == 401
+    assert "token" not in r.text
+
+
+def test_token_request_without_a_user_is_refused(dev_gg):
+    """Up to v1.6.2 this request crashed the gateway (the missing parameter was dereferenced)."""
+    uptime = dev_gg.system_status()["uptime"]
+    r = dev_gg.request("GET", "/rest/generateToken")
+    assert r.status_code == 400
+    assert "token" not in r.text
+    assert dev_gg.system_status()["uptime"] >= uptime, "the gateway did not restart"
 
 
 def _with_token(gateway, token):
@@ -103,12 +136,17 @@ def test_unsigned_token_is_refused(guest_gg):
     assert gateway.request("GET", "/rest/gateway-settings").status_code in REFUSED
 
 
+def _status_with_query_token(gateway, token):
+    return gateway.request("GET", "/rest/systemStatus?access_token=" + token).status_code
+
+
 def test_token_in_the_query_is_checked_too(guest_gg):
-    """The web interface signs its WebSocket connections in with ?access_token=."""
-    token = guest_gg.session.headers["Authorization"].split(" ", 1)[1]
+    """The web interface signs its WebSocket connections in with ?access_token=. The tokens are Secrets: a
+    failing assertion shows the arguments of the call."""
+    token = Secret(guest_gg.session.headers["Authorization"].split(" ", 1)[1])
     anonymous = guest_gg.anonymous()
-    assert anonymous.request("GET", "/rest/systemStatus?access_token=" + token).status_code == 200
-    assert anonymous.request("GET", "/rest/systemStatus?access_token=" + token[:-2] + "AA").status_code in REFUSED
+    assert _status_with_query_token(anonymous, token) == 200
+    assert _status_with_query_token(anonymous, Secret(token[:-2] + "AA")) in REFUSED
 
 
 # -- writing endpoints ----------------------------------------------------------------------------

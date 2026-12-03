@@ -67,6 +67,10 @@
 #define GATEWAY_DEVICES_RUNTIME_PATH        "/rest/gateway-devices/runtime"         ///< GET: what was heard of the supervised radio modules since the gateway started
 
 // Chunked import endpoints (let arbitrarily large device lists land without holding the whole payload in heap)
+/// GET: the smoke detectors whose file could not be read at start, until that is acknowledged
+#define GATEWAY_DEVICES_UNREADABLE_PATH     "/rest/gateway-devices/unreadable"
+/// POST: the loss has been seen - forget those smoke detectors
+#define GATEWAY_DEVICES_UNREADABLE_ACK_PATH "/rest/gateway-devices/unreadable/acknowledge"
 #define GATEWAY_DEVICES_IMPORT_BEGIN_PATH   "/rest/gateway-devices/import/begin"
 #define GATEWAY_DEVICES_IMPORT_CHUNK_PATH   "/rest/gateway-devices/import/chunk"
 #define GATEWAY_DEVICES_IMPORT_COMMIT_PATH  "/rest/gateway-devices/import/commit"
@@ -135,7 +139,8 @@ static inline bool isOldFmModule(GeniusRadioModule model)
     return model == GRM_FM_BASIS || model == GRM_FM_PRO;
 }
 
-/// True iff the alarm line for this module must be entered by hand (old FM modules).
+/// True iff an acoustic readout does not tell the rotary position of this module (old FM modules):
+/// entered by hand until a radio packet of the module tells it.
 static inline bool isManualLineEntryRequired(GeniusRadioModule model)
 {
     return isOldFmModule(model);
@@ -236,7 +241,7 @@ struct GeniusRadioModuleInfo
     uint8_t radioSwitchMask;  ///< Radio switch flags bitmask
     float radioInterference;  ///< Radio interference level (0.0-100.0%)
     bool radioNetworkFault;   ///< Radio network fault flag - readout input only, see GeniusDevice::applyReadoutStatus()
-    bool lineManual;          ///< True if the alarm line was entered by hand (old FM modules)
+    bool lineManual;          ///< True if the rotary position was entered by hand (old FM modules) - until a packet of the module tells it
 
     // --- Direct-link signal (populated by the ConfigCheckProbe range test) ---
     // lastRangeTest is stamped for EVERY known module each survey (reached or not); rssi carries the
@@ -454,6 +459,12 @@ public:
     /// Check if any device is currently alarming
     bool isAlarming();
 
+    /// Who writes a change of the device list to flash - see FSPersistence::setWriteModeResolver()
+    void setPersistenceWriteMode(FSPersistence<GeniusDevices>::WriteModeResolver resolver, uint32_t maxDelayMs)
+    {
+        _fsPersistence.setWriteModeResolver(resolver, maxDelayMs);
+    }
+
     /// Get the number of devices currently alarming
     uint32_t numAlarmingDevices();
 
@@ -499,6 +510,19 @@ public:
      * @param presentModuleSN    Serial of the radio module it hears
      */
     void applyModulePresent(uint32_t confirmingModuleSN, uint32_t presentModuleSN);
+
+    /**
+     * @brief A radio module reports that its detector was taken off its base or put back
+     *
+     * Sent by old FM Pro modules (mount event, family 0x33 / type 0x04). The detector of that
+     * module gets an activity log entry; the copies of one event are one entry. The status flags
+     * are left alone: the dismount fault (GENIUS_STATUS_DISMOUNT) is announced by a status change
+     * of its own.
+     *
+     * @param moduleSN   Serial of the radio module that sent the event
+     * @param mountEvent What happened (GENIUS_MOUNT_EVENT_*)
+     */
+    void applyMountEvent(uint32_t moduleSN, uint8_t mountEvent);
 
     /**
      * @brief A frame of these radio modules was received
@@ -582,7 +606,9 @@ public:
      *
      * The packet also tells the line setting (rotary position) of the module: @p originLineCode,
      * which forwarding does not change. It is taken over unless the module is an FM Basis X
-     * (fixed to A.0) or an old FM Basis / FM Pro (entered by hand).
+     * (fixed to A.0) - also from an old FM Basis / FM Pro, whose readout does not tell it, and
+     * also over a position entered by hand: the module itself knows better. An entry by hand that
+     * matches is marked as confirmed (lineManual cleared).
      *
      * Cheap for the reception task: the comparison runs on a RAM table, the devices are only
      * touched when the alarm line or the line setting really changes.
@@ -715,7 +741,7 @@ public:
 
     /// Atomically replace the live device list with the staging buffer and persist.
     /// Triggers HA sub-device sync exactly once.
-    ImportResult importCommit(const String &token);
+    ImportResult importCommit(const String &token, size_t *dropped = nullptr);
 
     /// Discard an in-flight import session.
     ImportResult importAbort(const String &token);
@@ -767,6 +793,7 @@ private:
         uint32_t lineId;
         uint8_t lineCode;   ///< GENIUS_LINE_CODE_ANY while not known
         bool codeLearnable; ///< A packet may set the line code (see lineCodeLearnable())
+        bool codeManual;    ///< The line code was entered by hand - a packet confirms or replaces it
     };
     std::vector<ModuleLine> _moduleLines; ///< Rebuilt with the runtime table; guarded by _runtimeMutex
 

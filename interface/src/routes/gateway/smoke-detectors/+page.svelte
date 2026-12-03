@@ -17,7 +17,7 @@
 		AlarmLine,
 		ReportSettings,
 		StaticSystemInformation,
-		WifiSettings,
+		WifiStatus,
 		ConfigCheckProbeEvent,
 		ConfigCheckResponder
 	} from '$lib/types/models';
@@ -39,6 +39,7 @@
 	import { EVENT_ALARM } from '$lib/genius/status';
 	import { deviceAlarms } from '$lib/genius/activity';
 	import { geniusDevices } from '$lib/stores/geniusDevices.svelte';
+	import { cc1101Status } from '$lib/stores/cc1101.svelte';
 	import { socket } from '$lib/stores/socket';
 	import { watchHaEntityRename } from '$lib/stores/haEntityRename.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
@@ -66,6 +67,7 @@
 		openDeviceEditor
 	} from './deviceSave.svelte';
 	import { escapeHtml } from '$lib/genius/entityRename';
+	import { homeAssistantCutOff, cutOffWarning, tellNotInformed } from '$lib/genius/haCutOff';
 	import {
 		authHeaders,
 		fetchAlarmLines,
@@ -136,7 +138,8 @@
 		}
 	}
 
-	async function apiDeleteDevice(id: number): Promise<boolean> {
+	/** `warned`: the user was told before that Home Assistant cannot be informed right now. */
+	async function apiDeleteDevice(id: number, warned = false): Promise<boolean> {
 		try {
 			const response = await fetch('/rest/gateway-devices/device/delete', {
 				method: 'POST',
@@ -144,8 +147,14 @@
 				body: JSON.stringify({ id })
 			});
 			if (response.status === 200) {
+				const answer = await response.json().catch(() => ({}));
+				const gone = geniusDevices.devices.find((d) => d.id === id);
 				geniusDevices.devices = geniusDevices.devices.filter((d) => d.id !== id);
 				notifications.success('Smoke detector deleted.', 3000);
+				// the MQTT connection went down between the question and the deletion
+				if (answer.haInformed === false && !warned && gone) {
+					tellNotInformed('smoke detector', [gone.location]);
+				}
 				return true;
 			}
 			notifications.error('Deleting smoke detector failed.', 3000);
@@ -209,7 +218,7 @@
 		devices: GeniusDevice[],
 		onProgress?: (p: import('./DeviceImportDialog.svelte').ImportProgress) => void,
 		signal?: AbortSignal
-	): Promise<{ ok: boolean; error?: string; aborted?: boolean }> {
+	): Promise<{ ok: boolean; error?: string; aborted?: boolean; haInformed?: boolean }> {
 		let sessionId = '';
 		// Cleanup uses a fresh fetch (no signal) so it completes even after the caller
 		// aborted the controller - otherwise we'd leave the server-side session slot held.
@@ -287,10 +296,11 @@
 				return { ok: false, error: 'Commit failed.' };
 			}
 			sessionId = ''; // committed - no abort needed
+			const committed = await commitRes.json().catch(() => ({}));
 
 			// Server is now authoritative - adopt the submitted list locally.
 			geniusDevices.devices = devices;
-			return { ok: true };
+			return { ok: true, haInformed: committed.haInformed !== false };
 		} catch (error) {
 			// AbortController.abort() causes fetch to throw a DOMException with name 'AbortError'.
 			const aborted = isAborted() || (error instanceof DOMException && error.name === 'AbortError');
@@ -308,14 +318,18 @@
 		return result.ok;
 	}
 
-	function confirmDeleteAll() {
+	async function confirmDeleteAll() {
 		const count = geniusDevices.devices.length;
+		const names = geniusDevices.devices.map((d) => d.location);
+		// Home Assistant is told over MQTT that the detectors are gone - say so if it cannot be told now
+		const cutOff = count > 0 && (await homeAssistantCutOff());
 		modals.open(ConfirmDialog, {
 			title: 'Delete all smoke detectors',
 			message:
 				`You are about to permanently delete all <strong>${count} smoke detector${count !== 1 ? 's' : ''}</strong> ` +
 				`including their complete alarm history.<br><br>` +
-				`<strong>This action cannot be undone.</strong> Export a backup using the save button before proceeding.`,
+				`<strong>This action cannot be undone.</strong> Export a backup using the save button before proceeding.` +
+				(cutOff ? cutOffWarning('smoke detector', names) : ''),
 			labels: {
 				cancel: { label: 'Cancel', icon: Cancel },
 				confirm: { label: 'Delete all', icon: DeleteAll }
@@ -323,28 +337,32 @@
 			confirmClass: 'btn-error',
 			onConfirm: async () => {
 				modals.close();
-				await replaceAllDevicesQuiet([]);
+				const result = await replaceAllDevices([]);
+				if (!result.ok) notifications.error(result.error ?? 'Import failed.', 4000);
+				else if (result.haInformed === false && !cutOff) tellNotInformed('smoke detector', names);
 			}
 		});
 	}
 
-	function confirmDelete(index: number) {
+	async function confirmDelete(index: number) {
+		const device = geniusDevices.devices[index];
+		const cutOff = await homeAssistantCutOff();
 		modals.open(ConfirmDialog, {
 			title: 'Confirm to delete Genius device',
 			message:
 				'Are you sure you want to delete the Genius device "' +
-				geniusDevices.devices[index].smokeDetector.sn +
+				device.smokeDetector.sn +
 				' (' +
-				geniusDevices.devices[index].location +
-				')"?',
+				escapeHtml(device.location) +
+				')"?' +
+				(cutOff ? cutOffWarning('smoke detector', [device.location]) : ''),
 			labels: {
 				cancel: { label: 'Abort', icon: Cancel },
 				confirm: { label: 'Yes', icon: Check }
 			},
 			onConfirm: async () => {
-				const id = geniusDevices.devices[index].id;
 				modals.close();
-				await apiDeleteDevice(id);
+				await apiDeleteDevice(device.id, cutOff);
 			}
 		});
 	}
@@ -583,8 +601,8 @@
 		};
 		// Old FM modules (FM.Basis / FM.Pro) transmit lineId == 0 and an unreliable
 		// line byte over SmartSonic, so the readout's line fields are not used for them
-		// (see lib/genius/line.ts). The alarm line ID comes from their radio packets, the
-		// rotary position is entered by hand.
+		// (see lib/genius/line.ts). The alarm line ID and the rotary position come from their
+		// radio packets; the rotary position can also be entered by hand.
 		const oldModule = isOldFmModule(data.radioProductType);
 		const rm: GeniusRadioModuleInfo = {
 			model: data.radioProductType,
@@ -646,15 +664,15 @@
 	}
 
 	/**
-	 * Carry the alarm line from `source` onto `target`'s old FM module - the ID the gateway
-	 * learned from the module's radio packets (a readout does not know it) and a manually
-	 * entered rotary position - but only when `source`'s radio module serial confirms it's the SAME
+	 * Carry the alarm line from `source` onto `target`'s old FM module - the ID and the rotary
+	 * position the gateway learned from the module's radio packets (a readout knows neither) or
+	 * that was entered by hand - but only when `source`'s radio module serial confirms it's the SAME
 	 * physical hardware. The rotary switch position is a property of the radio module,
 	 * not the smoke detector - it should follow the module (e.g. when it's matched on a
 	 * different / new device base), but must never leak onto an unrelated module just
 	 * because the serial didn't match (e.g. the module was swapped on this base).
 	 */
-	function preserveManualLineIfSameModule(target: GeniusDevice, source: GeniusDevice) {
+	function preserveLineIfSameModule(target: GeniusDevice, source: GeniusDevice) {
 		if (
 			!isOldFmModule(target.radioModule.model) ||
 			(source.radioModule.sn ?? 0) <= 0 ||
@@ -665,7 +683,7 @@
 		if (!target.radioModule.lineId && source.radioModule.lineId) {
 			target.radioModule.lineId = source.radioModule.lineId;
 		}
-		if (source.radioModule.lineManual) {
+		if (source.radioModule.lineCharacter) {
 			target.radioModule.lineCharacter = source.radioModule.lineCharacter;
 			target.radioModule.lineNumber = source.radioModule.lineNumber;
 			target.radioModule.lineManual = source.radioModule.lineManual;
@@ -679,7 +697,7 @@
 		newDevice.id = existing.id;
 		newDevice.location = existing.location;
 		newDevice.isAlarming = existing.isAlarming;
-		preserveManualLineIfSameModule(newDevice, existing);
+		preserveLineIfSameModule(newDevice, existing);
 		const ok = await apiPutDevice(newDevice);
 		if (ok) notifications.success('Readout data updated successfully.', 3000);
 		afterDeviceSaved(newDevice);
@@ -734,7 +752,7 @@
 						// Same RM serial confirms this is the same physical module, just
 						// moved to a different smoke-detector base - pre-fill its known
 						// rotary line so the installer doesn't have to recall/re-enter it.
-						preserveManualLineIfSameModule(newDevice, existing);
+						preserveLineIfSameModule(newDevice, existing);
 						modals.close();
 						openDeviceEditor(newDevice, {
 							title: 'Replace smoke detector',
@@ -764,7 +782,7 @@
 					onConfirm: () => {
 						// Same RM serial confirms deviceB's module is the one in this
 						// reading - carry its known rotary line into the new device.
-						preserveManualLineIfSameModule(newDevice, deviceB);
+						preserveLineIfSameModule(newDevice, deviceB);
 						modals.close();
 						acousticAddNew(newDevice, 'Delete previous & add device', idsToDelete);
 					}
@@ -960,16 +978,17 @@
 					const [reportRes, systemRes, wifiRes] = await Promise.all([
 						fetch('/rest/report-settings', { headers }),
 						fetch('/rest/systemStatus', { headers }),
-						fetch('/rest/wifiSettings', { headers })
+						fetch('/rest/wifiStatus', { headers })
 					]);
 					const reportSettings: ReportSettings = await reportRes.json();
 					const systemInfo: StaticSystemInformation = await systemRes.json();
-					const wifiSettings: WifiSettings = await wifiRes.json();
+					// only the host name is needed: the WiFi status has it, without the WiFi passwords
+					const wifiStatus: WifiStatus = await wifiRes.json();
 					const { generateSmokeDetectorReport } = await import('./pdfReport');
 					await generateSmokeDetectorReport(
 						devices,
 						reportSettings,
-						{ hostname: wifiSettings.hostname, firmwareVersion: systemInfo.firmware_version },
+						{ hostname: wifiStatus.hostname ?? '', firmwareVersion: systemInfo.firmware_version },
 						onProgress
 					);
 				} finally {
@@ -1126,6 +1145,34 @@
 						});
 					};
 
+					// An import replaces the list: detectors of the gateway that are not in the file are
+					// removed - also from Home Assistant, which the gateway tells over MQTT. If it
+					// cannot be told right now, ask first and name the detectors that would stay there.
+					const confirmHaThenImport = async () => {
+						const dropped = geniusDevices.devices
+							.filter((d) => !importedGeniusDevices.devices.some((i) => i.id === d.id))
+							.map((d) => d.location);
+						if (dropped.length === 0 || !(await homeAssistantCutOff())) {
+							void confirmLocationsThenImport();
+							return;
+						}
+						modals.open(ConfirmDialog, {
+							title: 'Import Removes Smoke Detectors',
+							message:
+								`The import removes <strong>${dropped.length}</strong> smoke detector${dropped.length === 1 ? '' : 's'} ` +
+								`of the gateway that ${dropped.length === 1 ? 'is' : 'are'} not in the file.` +
+								cutOffWarning('smoke detector', dropped),
+							labels: {
+								cancel: { label: 'Cancel', icon: Cancel },
+								confirm: { label: 'Import', icon: Load }
+							},
+							onConfirm: () => {
+								modals.close();
+								void confirmLocationsThenImport();
+							}
+						});
+					};
+
 					const alarmingCount = importedGeniusDevices.devices.filter((d) => d.isAlarming).length;
 					if (alarmingCount > 0) {
 						modals.open(ConfirmDialog, {
@@ -1139,16 +1186,16 @@
 							cancelClass: 'btn-warning',
 							onCancel: () => {
 								modals.close();
-								void confirmLocationsThenImport();
+								void confirmHaThenImport();
 							},
 							onConfirm: () => {
 								modals.close();
 								clearAlarmingDevices(importedGeniusDevices.devices);
-								void confirmLocationsThenImport();
+								void confirmHaThenImport();
 							}
 						});
 					} else {
-						void confirmLocationsThenImport();
+						void confirmHaThenImport();
 					}
 				}
 			} catch (error) {
@@ -1237,7 +1284,7 @@
 					<button
 						class="btn btn-primary btn-md"
 						aria-label="Probe signal strength of reachable modules"
-						disabled={!geniusDevices.isLoaded || probing}
+						disabled={!geniusDevices.isLoaded || probing || cc1101Status.off}
 						onclick={handleProbeSignal}
 					>
 						{#if probing}

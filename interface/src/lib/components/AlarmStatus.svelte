@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { geniusDevices } from '$lib/stores/geniusDevices.svelte';
+	import { user } from '$lib/stores/user';
 	import { deviceCondition } from '$lib/utils/deviceStatus';
 	import IconOK from '~icons/tabler/heart';
 	import IconEmpty from '~icons/tabler/heart-off';
@@ -12,6 +13,8 @@
 	let loading = $derived(!geniusDevices.isLoaded);
 
 	let isEmpty = $derived(geniusDevices.isLoaded && geniusDevices.devices.length === 0);
+	// Without detectors the heart leads to their configuration - which only administrators can open
+	let toConfiguration = $derived(isEmpty && $user.admin);
 
 	// Same four conditions as the overview cards. A reported fault is the only thing that turns
 	// the heart yellow; detectors whose status is unknown (no current readout, or reset) get a
@@ -44,8 +47,8 @@
 
 <div class="tooltip tooltip-left" data-tip={tooltip}>
 	<a
-		href={isEmpty ? '/gateway/smoke-detectors' : '/'}
-		aria-label={isEmpty ? 'Go to smoke detector configuration' : 'Go to overview'}
+		href={toConfiguration ? '/gateway/smoke-detectors' : '/'}
+		aria-label={toConfiguration ? 'Go to smoke detector configuration' : 'Go to overview'}
 		class="flex-none block hover:scale-110 active:scale-95 transition-transform"
 	>
 		{#if loading}

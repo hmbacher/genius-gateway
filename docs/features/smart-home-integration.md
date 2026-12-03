@@ -197,6 +197,7 @@ This integration enables proactive monitoring, remote maintenance, and dynamic c
 | **Sensor** | Free Heap | Memory usage monitoring (percentage) | Every 60 seconds | diagnostic |
 | **Sensor** | Core Temperature | Internal temperature monitoring (°C) | Every 60 seconds | diagnostic |
 | **Sensor** | Last Reset Reason | Why the gateway last restarted (power-on, software restart, watchdog, brownout, ...) | Every 60 seconds | diagnostic |
+| **Sensor** | Radio | Whether the gateway listens: `listening`, `off` ([switched off](../setup/system.md#radio-off) for a limited time) or `not ready` (not set up) | On change | diagnostic |
 | **Button** | Restart | Trigger gateway restart remotely | On demand | - |
 | **Switch** | Alert on Unknown Detectors | Enable/disable processing of unknown detectors | On change | config |
 | **Switch** | Add Line from Commissioning | Auto-add lines from commissioning packets | On change | config |
@@ -255,10 +256,10 @@ Four switches provide remote control of key gateway settings. For detailed expla
 
 The gateway includes automatic firmware update capability with Home Assistant integration:
 
-- **Automatic Version Checking** - Gateway checks for new releases
-- **Update Notification** - Home Assistant shows "Update Available" badge when new version is released
+- **Automatic Version Checking** - Gateway checks for new releases. Until the first check after a start has succeeded, the entity is *unknown* - it does not read "up to date" before GitHub was asked
+- **Update Notification** - Home Assistant shows "Update Available" badge when new version is released. A release without a firmware file for the board of the gateway is not offered - there is nothing to install
 - **Release Notes** - Direct link to GitHub releases for changelog details
-- **One-Click Installation** - Install updates directly from Home Assistant
+- **One-Click Installation** - Install updates directly from Home Assistant. The gateway only acts on the install command Home Assistant sends (`INSTALL`); any other message on the install topic and a retained one are ignored
 - **Progress Tracking** - Monitor installation progress via Home Assistant
 - **Automatic Restart** - Gateway restarts automatically after successful installation
 
@@ -341,12 +342,12 @@ Each smoke detector registered in Genius Gateway is automatically published to H
 | **Battery** (binary_sensor) | Diagnostic | Once known | Battery low |
 | **Smoke Detector State** (binary_sensor) | Diagnostic | Once known | Internal device fault |
 | **Radio Module State** (binary_sensor) | Diagnostic | Once known | Radio link fault, or radio module [reported missing](device-management.md#radio-link-supervision) |
-| **Dismount** (binary_sensor) | Diagnostic | Once known | Detector dismounted from its base (`tamper`) |
+| **Dismount** (binary_sensor) | Diagnostic | Once known | Detector dismounted from its base (`tamper`) - detected by old FM Pro modules only, see [Current Status](device-management.md#current-status) |
 | **Deinstallation Count** | Diagnostic | After readout | Lifetime deinstall count |
 | **Last Service** | Diagnostic | After readout | Timestamp of last acoustic readout |
 | **Radio Module Model** | Diagnostic | After readout | Model name (e.g. FM Basis X) |
-| **Alarm Line ID** | Diagnostic | After readout | FM line identifier |
-| **Alarm Line** | Diagnostic | After readout | Line character + number (e.g. A.0) |
+| **Alarm Line ID** | Diagnostic | When known - from a readout or the radio packets of the module | FM line identifier |
+| **Alarm Line** | Diagnostic | When known - from a readout or the radio packets of the module | Line character + number (e.g. A.0) |
 | **Production Date** | Diagnostic | After readout | Smoke detector manufacturing date |
 | **Radio Module Serial** | Diagnostic | After readout | Radio module serial number |
 | **Alarms (Total)** | Diagnostic | After readout | Lifetime alarm count |

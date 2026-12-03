@@ -20,15 +20,45 @@
 #include <ArduinoJson.h>
 
 /**
+ * @brief Why a query of GitHub failed
+ *
+ * "Not reachable" and "request limit used up" call for different things - check the internet
+ * connection, or wait - so they are told apart: without a connection there is no HTTP status at all,
+ * and GitHub marks a used-up limit in its answer.
+ */
+enum class GitHubFailure : uint8_t
+{
+    NONE,         ///< The query succeeded
+    UNREACHABLE,  ///< No connection to GitHub: no internet, DNS, firewall, TLS
+    RATE_LIMITED, ///< GitHub answered: the limit of requests (60 an hour per public address) is used up
+    REFUSED,      ///< GitHub answered with another HTTP error
+    BAD_ANSWER    ///< GitHub answered, but the answer was cut off or could not be read
+};
+
+/**
+ * @brief What went wrong in a query of GitHub
+ */
+struct GitHubQueryError
+{
+    GitHubFailure failure = GitHubFailure::NONE;
+    int httpCode = 0;     ///< HTTP status of GitHub's answer, 0 if there was none
+    uint32_t retryAt = 0; ///< RATE_LIMITED: Unix time from which GitHub answers again, 0 if it did not say
+
+    const char *code() const; ///< For the API: "unreachable", "rate_limited", "refused", "bad_answer"
+    String message() const;   ///< A sentence for the user
+};
+
+/**
  * @brief Structure to hold GitHub release information
  */
 struct GitHubReleaseInfo
 {
-    String version;     ///< Release version (without 'v' prefix)
-    String name;        ///< Release name from GitHub
-    String downloadUrl; ///< URL to download the .bin file
-    bool valid;         ///< Whether the release info is valid
-    
+    String version;         ///< Release version (without 'v' prefix)
+    String name;            ///< Release name from GitHub
+    String downloadUrl;     ///< URL to download the .bin file
+    bool valid;             ///< Whether the release info is valid
+    GitHubQueryError error; ///< Why it is not valid
+
     GitHubReleaseInfo() : valid(false) {}
 };
 
@@ -70,6 +100,7 @@ public:
      * @param userAgent User agent string for the request
      * @param useInsecure If true, skip SSL certificate verification (default: false)
      * @param jsonResponse Output parameter for the JSON response string
+     * @param error If given: why the query failed
      * @return true if query was successful, false otherwise
      */
     static bool queryAllReleases(
@@ -77,7 +108,8 @@ public:
         const String &repoName,
         const String &userAgent,
         bool useInsecure,
-        String &jsonResponse);
+        String &jsonResponse,
+        GitHubQueryError *error = nullptr);
 
     /**
      * @brief Compare two semantic versions

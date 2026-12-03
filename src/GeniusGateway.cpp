@@ -27,12 +27,14 @@
  * See https://github.com/hmbacher/genius-gateway/blob/main/LICENSE for details.
  */
 
+#include <DeferredLog.h>
 #include <GeniusGateway.h>
 #include <GatewaySettingsService.h>
 #include <IPUtils.h>
 #include <Utils.hpp>
 
 TaskHandle_t GeniusGateway::xRxTaskHandle = nullptr;
+TaskHandle_t GeniusGateway::xHandleTaskHandle = nullptr;
 
 static void nofifyReceivedPacket() // !!! This function is called from ISR !!!
 {
@@ -71,7 +73,24 @@ GeniusGateway::GeniusGateway(ESP32SvelteKit *sveltekit) : _server(sveltekit->get
 
 void GeniusGateway::begin()
 {
-    /* Create packet handling task - stack forced to internal DRAM so ISR-driven
+    /* Log lines of the packet reception task are printed by a task of their own - before that
+     * task is created. */
+    DeferredLog::begin();
+
+    /* Receiving and handling are two tasks. The reception task reads the radio chip, drops the
+     * repetitions and hands every new packet over through this queue - it never waits for a lock,
+     * for MQTT or for a web client. The queue is put into PSRAM by name (FreeRTOS would take it
+     * from the internal RAM); without PSRAM it stays small. */
+    _handleQueue = psramFound()
+                       ? xQueueCreateWithCaps(HANDLE_QUEUE_LENGTH, sizeof(cc1101_packet_t), MALLOC_CAP_SPIRAM)
+                       : xQueueCreate(HANDLE_QUEUE_LENGTH_NO_PSRAM, sizeof(cc1101_packet_t));
+    if (_handleQueue == nullptr ||
+        xTaskCreatePinnedToCoreWithCaps(this->_handle_packetsImpl, HANDLE_TASK_NAME, HANDLE_TASK_STACK_SIZE, this,
+                                        HANDLE_TASK_PRIORITY, &GeniusGateway::xHandleTaskHandle, RX_TASK_CORE_AFFINITY,
+                                        MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) != pdPASS)
+        ESP_LOGE(TAG, "No queue or no task to handle the radio packets - they are received but not handled.");
+
+    /* Create packet reception task - stack forced to internal DRAM so ISR-driven
      * task notifications and real-time CC1101 reads are not slowed by PSRAM latency.
      * CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=128 would otherwise route this stack to PSRAM. */
     BaseType_t xReturned;
@@ -126,8 +145,22 @@ void GeniusGateway::begin()
     _reportSettingsService.begin();
     /* Initialize Gateway Settings Service - must be before Gateway Device MQTT Service */
     _gatewaySettings.begin();
-    /* Initialize Gateway Device MQTT Service */
+    /* Initialize Gateway Device MQTT Service. Its "Radio" sensor follows the radio controller. */
+    _gatewayDeviceMqttService.setRadioStateSource([this]() -> const char *
+                                                  {
+                                                      if (_cc1101Controller.isRadioOff())
+                                                          return GatewayDeviceMqttService::RADIO_OFF;
+                                                      return _cc1101Controller.getRadioState() == CC1101_RADIO_OK
+                                                                 ? GatewayDeviceMqttService::RADIO_LISTENING
+                                                                 : GatewayDeviceMqttService::RADIO_NOT_READY;
+                                                  });
     _gatewayDeviceMqttService.begin();
+    _cc1101Controller.onRadioChange([this]()
+                                    { _gatewayDeviceMqttService.publishRadioState(); });
+    /* The radio is not switched off while a smoke detector is alarming: the end of the alarm
+     * would not be heard, and it would stay in the gateway and in Home Assistant. */
+    _cc1101Controller.setRadioOffGuard([this]() -> const char *
+                                       { return _geniusDevices.isAlarming() ? "A smoke detector is alarming." : nullptr; });
     /* Initialize Gateway Devices Service */
     _geniusDevices.begin();
     /* Tell the front end whenever a smoke detector's status changes - received over the air or
@@ -168,6 +201,33 @@ void GeniusGateway::begin()
 
     /* Bring up the radio from the persisted pin configuration (must follow _cc1101PinsService.begin()).
      * Stays UNCONFIGURED if no valid pins are set; RX monitoring is enabled only on success. */
+    /* The task that handles the radio packets has no time to write to flash: a device list of
+     * 40 KB takes a second, and the packets that come meanwhile wait behind it. (Up to v1.6.2
+     * the task that receives the packets handled and wrote itself - every copy of a frame that
+     * arrived meanwhile was lost.) What that task changes in the
+     * device list or the alarm lines is only marked; the writer task writes it, at the latest
+     * GATEWAY_PERSISTENCE_MAX_DELAY_MS after the first unsaved change. The start and the end of an
+     * alarm - and a detector registered from its alarm - are written at once: a restart right after
+     * must not make the gateway forget an alarm that still lasts. Every other task (a change made
+     * in the web interface, an import) writes as before, and answers when it is on flash. */
+    _geniusDevices.setPersistenceWriteMode(
+        [](const String &originId)
+        {
+            if (xTaskGetCurrentTaskHandle() != GeniusGateway::xHandleTaskHandle)
+                return FSWriteMode::NOW;
+            return (originId == ALARM_STATE_CHANGE || originId == GENIUS_DEVICE_ADDED_FROM_PACKET)
+                       ? FSWriteMode::DEFERRED_AT_ONCE
+                       : FSWriteMode::DEFERRED;
+        },
+        GATEWAY_PERSISTENCE_MAX_DELAY_MS);
+    _alarmLines.setPersistenceWriteMode(
+        [](const String &originId)
+        {
+            return xTaskGetCurrentTaskHandle() == GeniusGateway::xHandleTaskHandle ? FSWriteMode::DEFERRED
+                                                                                     : FSWriteMode::NOW;
+        },
+        GATEWAY_PERSISTENCE_MAX_DELAY_MS);
+
     if (GeniusGateway::xRxTaskHandle != nullptr)
     {
         _cc1101Controller.bringUp(&_cc1101PinsService, nofifyReceivedPacket);
@@ -255,6 +315,12 @@ void GeniusGateway::begin()
                 HTTP_GET,
                 _securityManager->wrapRequest(std::bind(&GeniusGateway::_handleGetDiscovered, this, std::placeholders::_1),
                                               AuthenticationPredicates::IS_AUTHENTICATED));
+
+    /* Register endpoint to read the counters of the reception */
+    _server->on(GATEWAY_SERVICE_PATH_RADIO_STATISTICS,
+                HTTP_GET,
+                _securityManager->wrapRequest(std::bind(&GeniusGateway::_handleGetRadioStatistics, this, std::placeholders::_1),
+                                              AuthenticationPredicates::IS_ADMIN));
 }
 
 esp_err_t GeniusGateway::_handleEndAlarming(PsychicRequest *request, JsonVariant &json)
@@ -381,6 +447,8 @@ esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
     // Radio must be up to transmit the request and collect the responses.
     if (_cc1101Controller.getRadioState() != CC1101_RADIO_OK)
         return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio not ready.\"}");
+    if (_cc1101Controller.isRadioOff())
+        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio is switched off.\"}");
 
     uint32_t sweepId = 0;
     bool started = false;
@@ -673,6 +741,26 @@ esp_err_t GeniusGateway::_handleGetDiscovered(PsychicRequest *request)
     return response.send();
 }
 
+esp_err_t GeniusGateway::_handleGetRadioStatistics(PsychicRequest *request)
+{
+    PsychicJsonResponse response = PsychicJsonResponse(request, false);
+    JsonObject root = response.getRoot();
+
+    cc1101_rx_statistics_t radio;
+    cc1101_get_rx_statistics(&radio);
+
+    root["uptime"] = (uint32_t)(esp_timer_get_time() / 1000000ULL); // the counters start with the gateway
+    root["packets"] = radio.packets;
+    root["repetitions"] = _repetitions.load();
+    root["checksumErrors"] = radio.checksum_errors;
+    root["fifoOverflows"] = radio.fifo_overflows;
+    root["receiverRestarts"] = radio.receiver_restarts;
+    root["notHandled"] = _handleLeftOut.load();
+    root["notLogged"] = _wsLogger.leftOut();
+
+    return response.send();
+}
+
 void GeniusGateway::_mqttPublishTask()
 {
     ESP_LOGI(TAG, "HA publish task started, waiting for MQTT connect notifications.");
@@ -742,6 +830,10 @@ void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
         {
             deviceAdded = _geniusDevices.AddGeniusDevice(details.origin_id, detectorSN);
             isDetectorKnown = true; // Now we know the detector, as it was intentionally added
+            // The alarm line of this very packet: it was looked for before the detector existed
+            if (deviceAdded)
+                _geniusDevices.learnAlarmLine(details.origin_id, details.sender_id, details.line_id,
+                                              details.origin_line_code);
         }
 
         if (isDetectorKnown)
@@ -782,7 +874,7 @@ void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
     // Only registered detectors get a status - unknown ones are never added from a status change.
     if (!_geniusDevices.isSmokeDetectorKnown(detectorSN))
     {
-        ESP_LOGW(TAG, "Status change (set 0x%04X, cleared 0x%04X) of unknown smoke detector %lu ignored.",
+        DEFER_LOGW(TAG, "Status change (set 0x%04X, cleared 0x%04X) of unknown smoke detector %lu ignored.",
                  statusSet, statusCleared, detectorSN);
         return;
     }
@@ -791,20 +883,140 @@ void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
     _geniusDevices.applyStatusChange(detectorSN, statusSet, statusCleared);
 }
 
+void GeniusGateway::_handle_packets()
+{
+    cc1101_packet_t packet;
+
+    while (1)
+    {
+        if (xQueueReceive(_handleQueue, &packet, portMAX_DELAY) != pdTRUE)
+            continue;
+
+        packet.data = &packet.buffer[1]; // the copy has a buffer of its own
+        _handlePacket(packet);
+
+        // Caught up again: say how many packets were not handled
+        const uint32_t leftOut = _handleLeftOut;
+        if (leftOut != _handleLeftOutReported && uxQueueMessagesWaiting(_handleQueue) == 0)
+        {
+            ESP_LOGW(TAG, "%lu radio packets were received but not handled - the queue to the handling task was full.",
+                     (unsigned long)(leftOut - _handleLeftOutReported));
+            _handleLeftOutReported = leftOut;
+        }
+    }
+}
+
+void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
+{
+    genius_packet_t packet_details;
+    if (genius_analyze_packet(packet.data, packet.length, &packet_details))
+    {
+        // Whatever the frame says: its originator and its sender are there.
+        // Ends "reported missing" for their detectors (no-op otherwise).
+        // For supervised modules the time and the signal are kept as well; the
+        // web clients are told by the event task, not from here.
+        if (packet_details.origin_id != 0 &&
+            _geniusDevices.moduleHeard(packet_details.origin_id, packet_details.sender_id,
+                                       cc1101_packet_rssi_dbm(&packet)) &&
+            _alarmEventTaskHandle != nullptr)
+        {
+            xTaskNotify(_alarmEventTaskHandle, EVENT_TASK_DEVICE_RUNTIME, eSetBits);
+        }
+
+        // A packet names the alarm line of the module it comes from; a registered
+        // detector takes it over. Left out: the frames whose line field is not the
+        // originator's own line - commissioning (the line is being assigned) and
+        // the probe requests and commissioning probes (addressed to every line).
+        switch (packet_details.type)
+        {
+        case HPT_STATUS_CHANGE:
+        case HPT_LINE_TEST_START:
+        case HPT_LINE_TEST_STOP:
+        case HPT_NETWORK_TEST_START:
+        case HPT_CONFIG_CHECK_PROBE_RESPONSE:
+        case HPT_SUPERVISION_SERIES:
+        case HPT_MODULE_MISSING:
+        case HPT_SUPERVISION_ROLL_CALL:
+        case HPT_MODULE_PRESENT:
+        case HPT_LINE_CLOCK:
+        case HPT_MOUNT_EVENT:
+            _geniusDevices.learnAlarmLine(packet_details.origin_id, packet_details.sender_id, packet_details.line_id,
+                                          packet_details.origin_line_code);
+            // A line whose detectors do not tell the line setting takes it from the packet. Not
+            // from a gateway: it does not know the rotary position (A.0 up to v1.6.0).
+            if (packet_details.origin_id != GATEWAY_ID)
+                _alarmLines.learnLineCode(packet_details.line_id, packet_details.origin_line_code);
+            break;
+        default:
+            break;
+        }
+
+        if (packet_details.type == HPT_COMMISSIONING)
+        {
+            /* Store new alarm line id */
+            if (_gatewaySettings.isAddAlarmLineFromCommissioningPacketEnabled())
+            {
+                uint32_t newLineID = EXTRACT32(packet.data, DATAPOS_COMISSIONING_NEW_LINE_ID);
+                _addAlarmLineFromPacket(newLineID, packet_details.origin_id != GATEWAY_ID
+                                                       ? packet_details.origin_line_code
+                                                       : -1);
+            }
+        }
+        else if (packet_details.type == HPT_STATUS_CHANGE)
+        {
+            _handleStatusChange(packet_details);
+        }
+        else if (packet_details.type == HPT_LINE_TEST_START ||
+                 packet_details.type == HPT_NETWORK_TEST_START ||
+                 packet_details.type == HPT_LINE_TEST_STOP)
+        {
+            if (_gatewaySettings.isAddAlarmLineFromLineTestPacketEnabled())
+            {
+                uint32_t lineID = EXTRACT32(packet.data, DATAPOS_GENERAL_LINE_ID);
+                _addAlarmLineFromPacket(lineID, packet_details.origin_id != GATEWAY_ID
+                                                    ? packet_details.origin_line_code
+                                                    : -1);
+            }
+        }
+        else if (packet_details.type == HPT_MODULE_MISSING)
+        {
+            // Radio link supervision: the originator misses another radio module
+            _geniusDevices.applyModuleMissing(packet_details.origin_id, packet_details.missing_module_sn);
+        }
+        else if (packet_details.type == HPT_MODULE_PRESENT)
+        {
+            // Radio link supervision: the originator hears a module that was reported missing
+            _geniusDevices.applyModulePresent(packet_details.origin_id, packet_details.present_module_sn);
+        }
+        else if (packet_details.type == HPT_MOUNT_EVENT)
+        {
+            // Old FM Pro: its detector was taken off its base or put back (activity log only)
+            _geniusDevices.applyMountEvent(packet_details.origin_id, packet_details.mount_event);
+        }
+        else if (packet_details.type == HPT_CONFIG_CHECK_PROBE_RESPONSE)
+        {
+            // Collect the responder into the active ConfigCheckProbe survey (no-op if
+            // no survey is running). RSSI comes from this frame's appended status byte.
+            _recordProbeResponse(&packet_details, &packet);
+        }
+    }
+}
+
 void GeniusGateway::_rx_packets()
 {
     cc1101_packet_t packet;
     // Buffer for alarm line names - sized for reasonable line name lengths
 
-    ESP_LOGI(pcTaskGetName(0), "Started.");
+    DEFER_LOGI(pcTaskGetName(0), "Started.");
 
     while (1)
     {
         /* Wait (blocking) until being notified (by ISR), that a packet has been received.
            Note: the parameter 'xClearCountOnExit' is pdTRUE, which has the effect of
            clearing the task's notification value back to 0, making the notification
-           value act like a binary semaphore. */
-        if (ulTaskNotifyTakeIndexed(RX_TASK_NOTIFICATION_INDEX, pdTRUE, RX_TASK_MAX_WAITING_TICKS) == 1)
+           value act like a binary semaphore. More than one notification - packets that ended
+           while the last one was handled - means the same as one: look into the FIFO. */
+        if (ulTaskNotifyTakeIndexed(RX_TASK_NOTIFICATION_INDEX, pdTRUE, RX_TASK_MAX_WAITING_TICKS) >= 1)
         {
             // Temprarily disable RX Monitoring
             _cc1101Controller.disableRXMonitoring();
@@ -823,6 +1035,7 @@ void GeniusGateway::_rx_packets()
                     if (_hasLastPacketHash && currentHash == _lastPacketHash)
                     {
                         isDuplicate = true;
+                        _repetitions++;
                         ESP_LOGD(TAG, "Duplicate packet detected (hash: 0x%08X)", currentHash);
                     }
                     else
@@ -833,96 +1046,17 @@ void GeniusGateway::_rx_packets()
                     }
                 }
 
-                // Only process packet if it's not a duplicate, i.e. repeated packet
-                if (!isDuplicate)
+                // A packet that is new - not the repetition of the one before - goes to the task that
+                // handles it. Nothing is handled here: handling takes the locks of the device list and
+                // of the alarm lines and publishes over MQTT, and whoever holds one of those locks
+                // would hold up the reception (the whole device list read over REST: 200 ms).
+                if (!isDuplicate && (_handleQueue == nullptr || xQueueSend(_handleQueue, &packet, 0) != pdTRUE))
                 {
-                    genius_packet_t packet_details;
-                    if (genius_analyze_packet(packet.data, packet.length, &packet_details))
-                    {
-                        // Whatever the frame says: its originator and its sender are there.
-                        // Ends "reported missing" for their detectors (no-op otherwise).
-                        // For supervised modules the time and the signal are kept as well; the
-                        // web clients are told by the event task, not from here.
-                        if (packet_details.origin_id != 0 &&
-                            _geniusDevices.moduleHeard(packet_details.origin_id, packet_details.sender_id,
-                                                       cc1101_packet_rssi_dbm(&packet)) &&
-                            _alarmEventTaskHandle != nullptr)
-                        {
-                            xTaskNotify(_alarmEventTaskHandle, EVENT_TASK_DEVICE_RUNTIME, eSetBits);
-                        }
-
-                        // A packet names the alarm line of the module it comes from; a registered
-                        // detector takes it over. Left out: the frames whose line field is not the
-                        // originator's own line - commissioning (the line is being assigned) and
-                        // the probe requests and commissioning probes (addressed to every line).
-                        switch (packet_details.type)
-                        {
-                        case HPT_STATUS_CHANGE:
-                        case HPT_LINE_TEST_START:
-                        case HPT_LINE_TEST_STOP:
-                        case HPT_NETWORK_TEST_START:
-                        case HPT_CONFIG_CHECK_PROBE_RESPONSE:
-                        case HPT_SUPERVISION_SERIES:
-                        case HPT_MODULE_MISSING:
-                        case HPT_SUPERVISION_ROLL_CALL:
-                        case HPT_MODULE_PRESENT:
-                        case HPT_LINE_CLOCK:
-                            _geniusDevices.learnAlarmLine(packet_details.origin_id, packet_details.sender_id, packet_details.line_id,
-                                                          packet_details.origin_line_code);
-                            // A line whose detectors do not tell the line setting takes it from the packet. Not
-                            // from a gateway: it does not know the rotary position (A.0 up to v1.6.0).
-                            if (packet_details.origin_id != GATEWAY_ID)
-                                _alarmLines.learnLineCode(packet_details.line_id, packet_details.origin_line_code);
-                            break;
-                        default:
-                            break;
-                        }
-
-                        if (packet_details.type == HPT_COMMISSIONING)
-                        {
-                            /* Store new alarm line id */
-                            if (_gatewaySettings.isAddAlarmLineFromCommissioningPacketEnabled())
-                            {
-                                uint32_t newLineID = EXTRACT32(packet.data, DATAPOS_COMISSIONING_NEW_LINE_ID);
-                                _addAlarmLineFromPacket(newLineID, packet_details.origin_id != GATEWAY_ID
-                                                                       ? packet_details.origin_line_code
-                                                                       : -1);
-                            }
-                        }
-                        else if (packet_details.type == HPT_STATUS_CHANGE)
-                        {
-                            _handleStatusChange(packet_details);
-                        }
-                        else if (packet_details.type == HPT_LINE_TEST_START ||
-                                 packet_details.type == HPT_NETWORK_TEST_START ||
-                                 packet_details.type == HPT_LINE_TEST_STOP)
-                        {
-                            if (_gatewaySettings.isAddAlarmLineFromLineTestPacketEnabled())
-                            {
-                                uint32_t lineID = EXTRACT32(packet.data, DATAPOS_GENERAL_LINE_ID);
-                                _addAlarmLineFromPacket(lineID, packet_details.origin_id != GATEWAY_ID
-                                                                    ? packet_details.origin_line_code
-                                                                    : -1);
-                            }
-                        }
-                        else if (packet_details.type == HPT_MODULE_MISSING)
-                        {
-                            // Radio link supervision: the originator misses another radio module
-                            _geniusDevices.applyModuleMissing(packet_details.origin_id, packet_details.missing_module_sn);
-                        }
-                        else if (packet_details.type == HPT_MODULE_PRESENT)
-                        {
-                            // Radio link supervision: the originator hears a module that was reported missing
-                            _geniusDevices.applyModulePresent(packet_details.origin_id, packet_details.present_module_sn);
-                        }
-                        else if (packet_details.type == HPT_CONFIG_CHECK_PROBE_RESPONSE)
-                        {
-                            // Collect the responder into the active ConfigCheckProbe survey (no-op if
-                            // no survey is running). RSSI comes from this frame's appended status byte.
-                            _recordProbeResponse(&packet_details, &packet);
-                        }
-                    }
-                } // End of !isDuplicate check
+                    // Not taken: the next copy must not pass for a repetition of a packet that was
+                    // never handled
+                    _hasLastPacketHash = false;
+                    _handleLeftOut++;
+                }
 
                 /* Send data to WebSocket logger - log ALL packets including duplicates */
                 _wsLogger.logPacket(&packet);
@@ -938,9 +1072,15 @@ void GeniusGateway::_rx_packets()
             vTaskDelay(1);
         }
 
-        /* Check for RX overflow or any orphaned data before returning to receive state,
-         * as packet handling might have taken too long to fetch next packet in time. */
-        cc1101_check_rx_fifo(true);
+        /* The copies of a frame follow each other without a pause: the next one reaches the FIFO
+         * 1.9 ms after the end of this one, and handling the first copy of a change takes longer.
+         * So there usually are bytes in the FIFO by now - they are left alone, the end of their
+         * packet is announced as usual. (Up to v1.6.2 the FIFO was emptied on any data: that cut
+         * off the second copy of every change, and the repair after it cost the third.) Only an
+         * overflow empties the FIFO. A packet that came in completely meanwhile is fetched in the
+         * next round. */
+        if (cc1101_recover_rx_fifo())
+            xTaskNotifyGiveIndexed(xTaskGetCurrentTaskHandle(), RX_TASK_NOTIFICATION_INDEX);
     }
 
     // never reach here

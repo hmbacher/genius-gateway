@@ -27,6 +27,7 @@
  * See https://github.com/hmbacher/genius-gateway/blob/main/LICENSE for details.
  */
 
+#include <DeferredLog.h>
 #include <AlarmLinesService.h>
 #include <cc1101.h>
 #include <GeniusGateway.h>
@@ -193,6 +194,13 @@ AlarmLinesService::AlarmLinesService(ESP32SvelteKit *sveltekit, PsychicMqttClien
 void AlarmLinesService::begin()
 {
     _httpEndpoint.begin();
+    // The answer to a POST is the list of lines. If the request removed lines while Home Assistant
+    // could not be told, the answer carries "haInformed": false next to the list.
+    _httpEndpoint.onPostResponse([this](JsonObject &root)
+                                 {
+                                     if (_removalNotAnnounced.exchange(false))
+                                         root["haInformed"] = false;
+                                 });
     _lineCodeCacheMutex = xSemaphoreCreateMutex();
     _fsPersistence.readFromFS(); // Load the persisted packet sequence number from NVS
     if (loadPcktSeqNum() != ESP_OK)
@@ -273,7 +281,7 @@ void AlarmLinesService::begin()
     this->addUpdateHandler([this](const String &originId)
                           {
                               if (originId != ALARMLINES_ORIGIN_ID_PACKET)
-                                  _syncAlarmLineSubDevices();
+                                  _syncAlarmLineSubDevices(originId == HTTP_ENDPOINT_ORIGIN_ID);
                               refreshLineCodeCache();
                           },
                           false);
@@ -379,7 +387,16 @@ void AlarmLinesService::_txLoop()
 
                 // Write Remaining-TX-Time = remaining window time (2048 Hz), then transmit.
                 *(uint16_t *)&_txBuffer[1] = remTxFromRemainingUs((uint32_t)remainingUs);
-                if (cc1101_send_data(_txBuffer, _txDataLength) != ESP_OK) // blocks until end-of-packet (airtime)
+                esp_err_t sent = cc1101_send_data(_txBuffer, _txDataLength); // blocks until end-of-packet (airtime)
+                if (sent == ESP_ERR_INVALID_STATE)
+                {
+                    // Radio switched off or taken down while the burst ran: nothing more can go out
+                    ESP_LOGW(pcTaskGetName(0), "Radio not available @ iteration %d. Transmission cancelled.", i + 1);
+                    if (_txTimingMode == TxTimingMode::ConstantPeriod)
+                        esp_timer_stop(_timerHandle);
+                    break;
+                }
+                if (sent != ESP_OK)
                     ESP_LOGE(pcTaskGetName(0), "Failed to send packet @ iteration %d.", i + 1);
 
                 _lastTXLoop = millis();
@@ -453,6 +470,8 @@ esp_err_t AlarmLinesService::_performAction(PsychicRequest *request, JsonVariant
     {
         if (ret == ESP_ERR_INVALID_STATE)
             return request->reply(503, "application/json", "{\"success\": false, \"reason\": \"Previous action is still performed.\"}");
+        if (ret == ESP_ERR_NOT_ALLOWED)
+            return request->reply(409, "application/json", "{\"success\": false, \"reason\": \"Radio is switched off.\"}");
         return request->reply(500, "application/json", "{\"success\": false, \"reason\": \"Failed to trigger action.\"}");
     }
 
@@ -490,19 +509,19 @@ esp_err_t AlarmLinesService::addAlarmLine(uint32_t id, String name, alarm_line_a
 {
     if (id == ALARMLINES_ID_NONE)
     {
-        ESP_LOGE(TAG, "Cannot add a line with ID %lu. This ID is reserved.", id);
+        DEFER_LOGE(TAG, "Cannot add a line with ID %lu. This ID is reserved.", id);
         return ESP_ERR_INVALID_ARG;
     }
 
     if (name.length() > ALARMLINES_NAME_MAX_LENGTH)
     {
-        ESP_LOGE(TAG, "Alarm line name is too long. Maximum length is %d.", ALARMLINES_NAME_MAX_LENGTH);
+        DEFER_LOGE(TAG, "Alarm line name is too long. Maximum length is %d.", ALARMLINES_NAME_MAX_LENGTH);
         return ESP_ERR_INVALID_ARG;
     }
 
     if (acquisition <= ALA_MIN || acquisition >= ALA_MAX)
     {
-        ESP_LOGE(TAG, "Invalid acquisition type provided: %d.", acquisition);
+        DEFER_LOGE(TAG, "Invalid acquisition type provided: %d.", acquisition);
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -533,7 +552,7 @@ esp_err_t AlarmLinesService::addAlarmLine(uint32_t id, String name, alarm_line_a
         _state.lines.push_back(newLine);
     endTransaction();
 
-    ESP_LOGI(TAG, "Added alarm line '%s' with id %lu", newLine.name.c_str(), newLine.id);
+    DEFER_LOGI(TAG, "Added alarm line '%s' with id %lu", newLine.name.c_str(), newLine.id);
 
     // A line from a packet is added by the packet reception task (see addAlarmLineFromPacket())
     callUpdateHandlers(acquisition == ALA_GENIUS_PACKET ? ALARMLINES_ORIGIN_ID_PACKET : ALARMLINES_ORIGIN_ID);
@@ -627,7 +646,7 @@ bool AlarmLinesService::learnLineCode(uint32_t lineId, uint8_t lineCode)
     if (!changed)
         return false;
 
-    ESP_LOGI(TAG, "Line setting of alarm line %lu taken from a radio packet: %c.%u.", (unsigned long)lineId,
+    DEFER_LOGI(TAG, "Line setting of alarm line %lu taken from a radio packet: %c.%u.", (unsigned long)lineId,
              genius_line_code_letter(lineCode), genius_line_code_number(lineCode));
     // Persist, refresh the list. Called by the packet reception task; the line setting is
     // not part of the Home Assistant entities, so nothing is to be published.
@@ -686,6 +705,12 @@ void AlarmLinesService::_emitActionFinishedEvent(bool timedOut)
 
 esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const String &action)
 {
+    if (_cc1101Ctrl != nullptr && _cc1101Ctrl->isRadioOff())
+    {
+        ESP_LOGW(TAG, "Radio is switched off: action '%s' not sent.", action.c_str());
+        return ESP_ERR_NOT_ALLOWED;
+    }
+
     if (_isTransmitting)
     {
         ESP_LOGW(TAG, "Previous action is still performed. Wait until it finishes to start another action.");
@@ -836,6 +861,12 @@ esp_err_t AlarmLinesService::transmitConfigCheckProbe()
 {
     // Best-effort guard against overlapping a running TX (the semaphore is the real serializer;
     // this mirrors the codebase's existing _isTransmitting checks).
+    if (_cc1101Ctrl != nullptr && _cc1101Ctrl->isRadioOff())
+    {
+        ESP_LOGW(TAG, "Radio is switched off: ConfigCheckProbe sweep rejected.");
+        return ESP_ERR_NOT_ALLOWED;
+    }
+
     if (_isTransmitting)
     {
         ESP_LOGW(TAG, "TX already in progress; ConfigCheckProbe sweep rejected.");
@@ -953,12 +984,17 @@ void AlarmLinesService::_removeAlarmLineSubDevice(uint32_t lineId)
     ESP_LOGI(TAG, "Removed HA sub-device for alarm line ID %lu", lineId);
 }
 
-void AlarmLinesService::_syncAlarmLineSubDevices()
+void AlarmLinesService::_syncAlarmLineSubDevices(bool forHttpRequest)
 {
     // Lock order: HA registry lock first, state mutex second - see
     // GeniusDevicesService::_syncSmokeDetectorSubDevices().
     HAService::Lock haLock(_haService);
     beginTransaction();
+
+    // Home Assistant is told about a removed line over MQTT. If it cannot be told now, it keeps
+    // the line - the answer to the request that removed it says so (see begin()).
+    if (forHttpRequest && !_state.deletedLineIds.empty() && _haService->isCutOff())
+        _removalNotAnnounced = true;
 
     // Remove sub-devices for lines deleted via HTTP (populated by AlarmLines::update)
     for (uint32_t id : _state.deletedLineIds)

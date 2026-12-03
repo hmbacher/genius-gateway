@@ -17,6 +17,7 @@
 #include <HttpEndpoint.h>
 #include <FSPersistence.h>
 #include <HomeAssistant/HAService.h>
+#include <MqttTopic.h>
 #include <SettingValue.h>
 
 #ifndef FACTORY_HA_ENABLED
@@ -68,6 +69,15 @@ public:
 
     static StateUpdateResult update(JsonObject &root, HASettings &settings, const String &originId)
     {
+        // Checked before anything is applied: a prefix with a wildcard would cost the MQTT connection
+        // (see MqttTopic.h). From the settings file an invalid prefix is replaced by the default.
+        if (root["discovery_prefix"].is<String>() && !MqttTopic::isDiscoveryPrefix(root["discovery_prefix"].as<String>()))
+        {
+            if (!MqttTopic::fromSettingsFile(originId))
+                return StateUpdateResult::ERROR;
+            root["discovery_prefix"] = FACTORY_HA_DISCOVERY_PREFIX;
+        }
+
         settings.enabled = root["enabled"] | FACTORY_HA_ENABLED;
         settings.discoveryPrefix = root["discovery_prefix"] | FACTORY_HA_DISCOVERY_PREFIX;
         settings.deviceName = root["device_name"] | SettingValue::format(FACTORY_HA_DEVICE_NAME);

@@ -328,7 +328,8 @@ def _quiet(call):
 
 def test_unknown_detector_is_registered_by_its_alarm(bench, dev_gg, simulator, broker):
     """Last in this file: up to v1.6.1 the gateway crashed here (the receive task published the Home Assistant
-    configs of the new detector and overflowed its stack) and restarted."""
+    configs of the new detector and overflowed its stack) and restarted. The detector takes its alarm line
+    from the packet."""
     set_gateway(dev_gg, alert_on_unknown_detectors=True)
     uptime = dev_gg.system_status()["uptime"]
     simulator.send(sim.status_change(UNKNOWN_ON, set_mask=sim.ALARM), "Alarm of an unknown detector")
@@ -348,6 +349,10 @@ def test_unknown_detector_is_registered_by_its_alarm(bench, dev_gg, simulator, b
         smoke = json.loads(next(iter(configs.values())))
         topic = smoke["state_topic"].replace("~", smoke.get("~", ""), 1)
         assert broker.retained(topic).get(topic) == "ON", "with its alarm"
+        # The alarm line of this very packet (up to v1.6.2 only of its next one). In Home Assistant "Alarm Line
+        # ID" is a readout entity: unavailable until an acoustic readout, so not checked here.
+        assert by_serial(dev_gg, sim.detector_of(UNKNOWN_ON))["radioModule"]["lineId"] == testdata.TEST_LINE, \
+            "its alarm line, taken from the packet"
     finally:
         dev_gg.wait_until_answering(timeout=120)
         time.sleep(3)

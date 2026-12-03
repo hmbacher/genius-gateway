@@ -74,11 +74,13 @@ public:
 
     static StateUpdateResult update(JsonObject &root, GatewaySettings &gwSettings, const String &originId)
     {
+        // A field that is left out keeps its value (up to v1.6.2 it fell back to its default, so a POST of
+        // one setting switched the others on again). Loading the file starts from the defaults anyway.
         bool updated = false;
         bool newBoolValue;
 
         /* alert_on_unknown_detectors */
-        newBoolValue = root[GATEWAY_SETTINGS_STR_ALERT_ON_UNKNOWN_DETECTORS] | GATEWAY_SETTINGS_DEFAULT_ALERT_ON_UNKNOWN_DETECTORS;
+        newBoolValue = root[GATEWAY_SETTINGS_STR_ALERT_ON_UNKNOWN_DETECTORS] | gwSettings.alertOnUnknownDetectors;
         if (gwSettings.alertOnUnknownDetectors != newBoolValue)
         {
             gwSettings.alertOnUnknownDetectors = newBoolValue;
@@ -86,7 +88,7 @@ public:
         }
 
         /* add_alarm_line_from_commissioning_packet */
-        newBoolValue = root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_COMMISSIONING_PACKET] | GATEWAY_SETTINGS_DEFAULT_ADD_ALARM_LINE_FROM_COMMISSIONING_PACKET;
+        newBoolValue = root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_COMMISSIONING_PACKET] | gwSettings.addALarmLineFromCommissioningPacket;
         if (gwSettings.addALarmLineFromCommissioningPacket != newBoolValue)
         {
             gwSettings.addALarmLineFromCommissioningPacket = newBoolValue;
@@ -94,7 +96,7 @@ public:
         }
 
         /* add_alarm_line_from_alarm_packet */
-        newBoolValue = root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_ALARM_PACKET] | GATEWAY_SETTINGS_DEFAULT_ADD_ALARM_LINE_FROM_ALARM_PACKET;
+        newBoolValue = root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_ALARM_PACKET] | gwSettings.addAlarmLineFromAlarmPacket;
         if (gwSettings.addAlarmLineFromAlarmPacket != newBoolValue)
         {
             gwSettings.addAlarmLineFromAlarmPacket = newBoolValue;
@@ -102,7 +104,7 @@ public:
         }
 
         /* add_alarm_line_from_line_test_packet */
-        newBoolValue = root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_LINE_TEST_PACKET] | GATEWAY_SETTINGS_DEFAULT_ADD_ALARM_LINE_FROM_LINE_TEST_PACKET;
+        newBoolValue = root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_LINE_TEST_PACKET] | gwSettings.addAlarmLineFromLineTestPacket;
         if (gwSettings.addAlarmLineFromLineTestPacket != newBoolValue)
         {
             gwSettings.addAlarmLineFromLineTestPacket = newBoolValue;

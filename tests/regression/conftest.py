@@ -12,9 +12,9 @@ from bench.broker import Broker
 from bench.cleanup import leftovers_of_made_up_devices, remove_test_data
 from bench.env import REPO_ROOT, BenchEnv, find_env_file
 from bench.gateway import Gateway
-from bench.guard import BenchError, check_device_under_test, radio_tests_allowed
+from bench.guard import BenchError, ProdRadio, check_device_under_test, radio_tests_allowed
 from bench.homeassistant import HomeAssistant
-from bench.run import BACKUP_DIR, REPORTS_DIR, RUN_INFO
+from bench.run import BACKUP_DIR, REPORTS_DIR, RUN_INFO, shown_at_once
 from bench.seriallog import NoSerialLog, SerialLog
 from bench.simulator import Simulator
 from bench.snapshot import backup, gateway_configuration, restore
@@ -27,11 +27,18 @@ def pytest_addoption(parser):
                                         "then .gg-test.env in the repository root)")
     group.addoption("--expect-version", help="Firmware version Dev-GG must run, e.g. 1.6.1")
     group.addoption("--firmware-bin", help="The firmware file under test; its MD5 goes into the report")
-    group.addoption("--upgrade-from", default="1.5.0,1.6.0",
-                    help="Old releases the upgrade stage starts from, separated by commas (default: 1.5.0,1.6.0)")
-    group.addoption("--release", action="store_true",
-                    help="Release run: a stage that cannot run (radio tests while Prod-GG is on) fails instead of "
-                         "being skipped")
+    group.addoption("--upgrade-from", default="1.4.0,1.5.0,1.6.0,1.6.2",
+                    help="Old releases the upgrade stage starts from, separated by commas "
+                         "(default: 1.4.0,1.5.0,1.6.0,1.6.2)")
+    group.addoption("--github-update-to", default="1.6.2",
+                    help="Release the gateway is told to download from GitHub and install by itself "
+                         "(default: 1.6.2)")
+    group.addoption("--profile", choices=("quick", "full", "release"), default="full",
+                    help="quick: without the radio stage, the upgrade stage and the tests marked slow - for a "
+                         "check during development. full (default): every stage; one that cannot run is "
+                         "skipped. release: every stage; one that cannot run (radio tests while Prod-GG "
+                         "listens, the upgrade stage without firmware file or serial port) fails")
+    group.addoption("--release", action="store_true", help="The same as --profile=release")
 
 
 def _keep_awake(on):
@@ -49,15 +56,35 @@ def pytest_unconfigure(config):
 
 def pytest_configure(config):
     _keep_awake(True)
+    shown_at_once(config.pluginmanager.getplugin("capturemanager"))
     path = config.getoption("--firmware-bin")
     if path:
         with open(path, "rb") as f:
             RUN_INFO["firmware file"] = "%s (md5 %s)" % (os.path.basename(path), hashlib.md5(f.read()).hexdigest())
 
 
-def pytest_collection_modifyitems(items):
-    """The safety rules and the bench checks run first - a run on a bench that is not ready stops early -
-    and the check that nothing was left behind runs last."""
+def release_run(config):
+    """A release run: a stage that cannot run fails instead of being skipped."""
+    return config.getoption("--release") or config.getoption("--profile") == "release"
+
+
+QUICK_LEAVES_OUT = ("rf", "upgrade", "slow")
+
+
+def pytest_collection_modifyitems(config, items):
+    """The quick profile leaves out the radio stage, the upgrade stage and the slow tests. The safety rules
+    and the bench checks run first - a run on a bench that is not ready stops early - and the check that
+    nothing was left behind runs last."""
+    if config.getoption("--profile") == "quick" and not config.getoption("--release"):
+        left_out = [item for item in items if any(item.get_closest_marker(m) for m in QUICK_LEAVES_OUT)]
+        if left_out:
+            config.hook.pytest_deselected(items=left_out)
+            items[:] = [item for item in items if item not in left_out]
+        RUN_INFO["profile"] = "quick - %d tests of the radio stage, the upgrade stage and the slow ones left out" \
+            % len(left_out)
+    else:
+        RUN_INFO["profile"] = "release" if release_run(config) else "full"
+
     def stage(item):
         if item.path.name in ("test_guard.py", "test_snapshot.py"):
             return 0
@@ -232,7 +259,7 @@ def test_detectors(dev_gg, ha_or_none):
     remove_test_data(dev_gg, ha_or_none, [d["location"] for d in added])
 
 
-# -- radio tests need Prod-GG off --------------------------------------------------------------------
+# -- radio tests need a Prod-GG that does not listen ------------------------------------------------
 
 
 @pytest.fixture(scope="session")
@@ -242,7 +269,7 @@ def simulator(bench_env, _radio_gate, pytestconfig):
     the check of its first test, and its teardown runs even if that test was skipped."""
     allowed, reason = _radio_gate
     if not allowed:
-        if pytestconfig.getoption("--release"):
+        if release_run(pytestconfig):
             pytest.fail("Radio tests cannot run: " + reason, pytrace=False)
         pytest.skip("Radio tests cannot run: " + reason)
     if not bench_env.get("SIM_URL"):
@@ -254,8 +281,23 @@ def simulator(bench_env, _radio_gate, pytestconfig):
 
 
 @pytest.fixture(scope="session")
-def _radio_gate(bench_env, broker):
-    allowed, reason = radio_tests_allowed(broker, bench_env.get("PROD_GG_MAC"))
+def _prod_radio(bench_env):
+    """Prod-GG's radio switch, if the bench file names Prod-GG's address and an administrator. It is only
+    used when a radio test runs while Prod-GG is on, and switched on again after the last test."""
+    if not (bench_env.get("PROD_GG_URL") and bench_env.get("PROD_GG_USER")):
+        yield None
+        return
+    radio = ProdRadio(lambda: Gateway(bench_env.url("PROD_GG_URL"), bench_env.first("PROD_GG_USER"),
+                                      bench_env.first("PROD_GG_PASSWORD")), bench_env.get("PROD_GG_MAC"))
+    yield radio
+    problem = radio.switch_on()
+    if problem:
+        RUN_INFO["PROD-GG RADIO"] = problem
+
+
+@pytest.fixture(scope="session")
+def _radio_gate(bench_env, broker, _prod_radio):
+    allowed, reason = radio_tests_allowed(broker, bench_env.get("PROD_GG_MAC"), _prod_radio)
     RUN_INFO["radio tests"] = "allowed - " + reason if allowed else "NOT RUN - " + reason
     return allowed, reason
 
@@ -266,7 +308,11 @@ def _enforce_radio_gate(request):
         return
     allowed, reason = request.getfixturevalue("_radio_gate")
     if allowed:
+        radio = request.getfixturevalue("_prod_radio")
+        if radio is not None:
+            allowed, reason = radio.still_off()
+    if allowed:
         return
-    if request.config.getoption("--release"):
+    if release_run(request.config):
         pytest.fail("Radio tests cannot run: " + reason, pytrace=False)
     pytest.skip("Radio tests cannot run: " + reason)

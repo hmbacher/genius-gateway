@@ -3,7 +3,8 @@ are tidied up, and Home Assistant ends up with the entity IDs it builds from dev
 whatever it has seen of the gateway before.
 
 The device under test really runs the old release and is upgraded by an OTA upload (see bench/upgrade.py).
-Every start version (--upgrade-from) runs the tests of this file; a few only apply to some of them.
+Every start version (--upgrade-from) runs the tests of this file; a few only apply to some of them and are
+left out for the others (@pytest.mark.starts).
 """
 import json
 import re
@@ -21,15 +22,6 @@ BATTERY_LOW, DEVICE_FAULT, RADIO_FAULT = 4, 2, 8
 
 def devices(state):
     return {d["id"]: d for d in state["devices"]["devices"]}
-
-
-def starting_before(upgrade, version):
-    return version_tuple(upgrade.old_version) < version_tuple(version)
-
-
-def only_from_before(upgrade, version, why):
-    if not starting_before(upgrade, version):
-        pytest.skip("applies to upgrades from releases before v%s: %s" % (version, why))
 
 
 # -- the upgrade itself ----------------------------------------------------------------------------------
@@ -83,10 +75,22 @@ def test_detector_without_readout_gets_no_status(upgrade):
     assert not [e for e in after.get("events", []) if e["type"] != 0], "no entry but 'added'"
 
 
+@pytest.mark.starts(since="1.4.1")
 def test_rotary_position_entered_by_hand_survives(upgrade):
     radio = devices(upgrade.new_state)[900203]["radioModule"]
     assert (radio["lineCharacter"], radio["lineNumber"], radio["lineManual"]) == ("B", 2, True)
     assert radio["lineId"] == TEST_LINE
+
+
+@pytest.mark.starts(before="1.4.1")
+def test_line_of_an_old_module_from_a_readout_is_dropped(upgrade):
+    """Up to v1.4.0 an old radio module got its alarm line from the acoustic readout, which does not carry
+    it reliably. That line is not taken over - and not passed off as entered by hand."""
+    assert devices(upgrade.old_state)[900203]["radioModule"].get("lineCharacter") == "B", "v1.4.0 held the line"
+    radio = devices(upgrade.new_state)[900203]["radioModule"]
+    assert not radio.get("lineId")
+    assert not radio.get("lineCharacter") and not radio.get("lineNumber")
+    assert not radio.get("lineManual")
 
 
 def test_devices_file_is_not_downgraded(upgrade):
@@ -106,16 +110,16 @@ def test_settings_survive(upgrade):
         assert {key: new[key] for key in old} == old, name
 
 
-# -- configuration: from releases before v1.6.0 (devices file version 2) ----------------------------------
+# -- configuration: from releases before v1.6.0 (devices file version 1 or 2) -----------------------------
 
 
+@pytest.mark.starts(before="1.6.0")
 def test_devices_file_is_converted(upgrade):
-    only_from_before(upgrade, "1.6.0", "the devices file goes from version 2 to 3")
     assert upgrade.old_state["devices"]["version"] < upgrade.new_state["devices"]["version"]
 
 
+@pytest.mark.starts(before="1.6.0")
 def test_alarms_move_into_the_activity_log(upgrade):
-    only_from_before(upgrade, "1.6.0", "alarms were a list of the smoke detector")
     before, after = devices(upgrade.old_state)[900201], devices(upgrade.new_state)[900201]
     assert "alarms" not in after
     alarms = [e for e in after["events"] if e["type"] == ALARM]
@@ -123,9 +127,9 @@ def test_alarms_move_into_the_activity_log(upgrade):
         [(a["startTime"], a["endTime"], a["endingReason"]) for a in before["alarms"]]
 
 
+@pytest.mark.starts(before="1.6.0")
 def test_faults_of_the_readout_become_the_status(upgrade):
     """The readout said battery low: that is the status now, confirmed by the readout and dated with it."""
-    only_from_before(upgrade, "1.6.0", "faults were fields of the readout")
     after = devices(upgrade.new_state)[900201]
     status = {s["flag"]: s for s in after["status"]}
     assert status[BATTERY_LOW]["active"] is True
@@ -136,8 +140,8 @@ def test_faults_of_the_readout_become_the_status(upgrade):
     assert len(readouts) == 1 and readouts[0]["time"] == after["readoutTime"]
 
 
+@pytest.mark.starts(before="1.6.0")
 def test_new_options_start_switched_off(upgrade):
-    only_from_before(upgrade, "1.6.0", "the options came with v1.6.0")
     assert upgrade.new_state["haSettings"]["rename_entity_ids"] is False
     assert upgrade.new_state["alarm-publishing"]["faultEnabled"] is False
     assert upgrade.new_state["alarm-publishing"]["treeEnabled"] is False
@@ -146,9 +150,8 @@ def test_new_options_start_switched_off(upgrade):
 # -- configuration: from v1.6.0 on (same file format) ------------------------------------------------------
 
 
+@pytest.mark.starts(since="1.6.0")
 def test_activity_log_and_status_are_taken_over_unchanged(upgrade):
-    if starting_before(upgrade, "1.6.0"):
-        pytest.skip("applies to upgrades from v1.6.0 on: the file format is the same")
     old, new = devices(upgrade.old_state), devices(upgrade.new_state)
     for device_id in old:
         for key in ("events", "status", "alarmCount"):
@@ -165,6 +168,7 @@ def own_configs(upgrade, retained):
             if topic.endswith("/config") and pattern.search(topic)}
 
 
+@pytest.mark.starts(before="1.6.1")
 def test_configs_of_the_old_release_are_replaced(upgrade):
     old, new = own_configs(upgrade, upgrade.old_retained), own_configs(upgrade, upgrade.new_retained)
     assert old, "the old release announced the gateway's entities"
@@ -176,6 +180,20 @@ def test_configs_of_the_old_release_are_replaced(upgrade):
     assert states_left == [], "retained states below the old topic tree of v1.3 - v1.5"
 
 
+@pytest.mark.starts(since="1.6.1")
+def test_gateway_entities_are_not_created_anew(upgrade):
+    """Since v1.6.1 the gateway entities have the unique IDs they keep. An upgrade must not clear their
+    configs: Home Assistant would drop the entities and create them anew - display names, icons and areas
+    set there would be lost with every update."""
+    old, new = own_configs(upgrade, upgrade.old_retained), own_configs(upgrade, upgrade.new_retained)
+    assert old, "the old release announced the gateway's entities"
+    for topic, config in old.items():
+        assert topic in new and new[topic]["unique_id"] == config["unique_id"], topic
+    cleared = [m["topic"] for m in upgrade.traffic
+               if m["payload"] == "" and m["topic"][len(DISCOVERY_PREFIX):] in old]
+    assert cleared == [], "no config of a gateway entity is cleared during the upgrade"
+
+
 def test_gateway_entities_get_unique_ids_of_their_own(upgrade):
     new = own_configs(upgrade, upgrade.new_retained)
     assert len(new) >= len(own_configs(upgrade, upgrade.old_retained))
@@ -184,6 +202,7 @@ def test_gateway_entities_get_unique_ids_of_their_own(upgrade):
         assert config["device"]["identifiers"] == ["genius-gateway-%s" % upgrade.mac], topic
 
 
+@pytest.mark.starts(before="1.6.1")
 def test_every_entity_is_cleared_before_it_is_announced_again(upgrade):
     """Home Assistant ignores a new unique_id on a topic whose old entity still exists: the gateway clears
     the topic first and gives Home Assistant time to drop the entity."""
@@ -250,6 +269,7 @@ def test_entity_ids__gateway_known_since_v1_2_and_its_old_entities_deleted(histo
 
 
 @pytest.mark.ha
+@pytest.mark.starts(before="1.6.1")
 def test_entity_ids__gateway_known_since_v1_2_and_its_old_configs_still_there(history, upgrade):
     history.announce_v1_2()
     history.announce_recorded(upgrade.old_retained)

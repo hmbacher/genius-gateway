@@ -76,8 +76,10 @@
 				novalidate
 			>
 				<div>
-					<label class="label" for="radioModuleModel">
-						<span class="label-text">How long shall the smoke detectors alarming now be ignored?</span>
+					<!-- whitespace-normal: the label may wrap - a label that does not would widen the dialog
+					     beyond a phone screen (min-w-fit) -->
+					<label class="label whitespace-normal" for="radioModuleModel">
+						<span class="label-text">Ignore the alarming smoke detectors for</span>
 					</label>
 					<select class="select w-full" id="radioModuleModel" bind:value={time}>
 						{#each AlarmBlockingTimesOptions as timeOption}

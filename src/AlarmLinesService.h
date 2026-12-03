@@ -33,6 +33,7 @@
 #include <EventSocket.h>
 #include <FSPersistence.h>
 #include <HttpEndpoint.h>
+#include <atomic>
 #include <JsonUtils.h>
 #include <SecurityManager.h>
 #include <PsychicHttp.h>
@@ -179,11 +180,44 @@ public:
         ESP_LOGV(AlarmLines::TAG, "Alarm lines configurations read.");
     }
 
+    /// Number of characters (not bytes) of a UTF-8 string
+    static size_t nameLength(const String &name)
+    {
+        size_t chars = 0;
+        for (size_t i = 0; i < name.length(); i++)
+            if (((uint8_t)name[i] & 0xC0) != 0x80)
+                chars++;
+        return chars;
+    }
+
+    /// The first `chars` characters of a UTF-8 string, never cut inside one
+    static String cutName(const String &name, size_t chars)
+    {
+        size_t count = 0, i = 0;
+        for (; i < name.length(); i++)
+        {
+            if (((uint8_t)name[i] & 0xC0) != 0x80)
+            {
+                if (count == chars)
+                    break;
+                count++;
+            }
+        }
+        return name.substring(0, i);
+    }
+
     /// Update alarm lines from JSON object
     static StateUpdateResult update(JsonObject &root, AlarmLines &alarmLines, const String &originId)
     {
         if (root["lines"].is<JsonArray>())
         {
+            // Checked as the web interface does: each ID only once, a name of 1 to
+            // ALARMLINES_NAME_MAX_LENGTH characters, a known acquisition, at most ALARMLINES_MAX_NUM lines.
+            // An update over the API that fails a check changes nothing (HTTP: 400). From the settings
+            // file (FSPersistence passes its path) the line is repaired or left out instead - refusing
+            // the file would lose every line.
+            const bool fromFile = originId.startsWith("/config/");
+
             // Track current line IDs before clearing
             std::vector<uint32_t> oldLineIds;
             oldLineIds.reserve(alarmLines.lines.size());
@@ -196,15 +230,8 @@ public:
             std::vector<uint32_t> newLineIds;
             std::vector<genius_alarm_line_t> newLines;
 
-            int i = 0;
             for (JsonVariant jsonLineArrItem : root["lines"].as<JsonArray>())
             {
-                if (i++ >= ALARMLINES_MAX_NUM)
-                {
-                    ESP_LOGE(AlarmLines::TAG, "Too many alarm lines. Maximum allowed is %d.", ALARMLINES_MAX_NUM);
-                    break;
-                }
-
                 JsonObject jsonLine = jsonLineArrItem.as<JsonObject>();
                 if (!jsonLine["id"].is<uint32_t>() ||
                     !jsonLine["name"].is<String>() ||
@@ -227,9 +254,55 @@ public:
                     ESP_LOGW(AlarmLines::TAG, "Skipping reserved alarm line ID: Broadcast (4294967295 / 0xFFFFFFFF).");
                     continue;
                 }
+                if (newLines.size() >= ALARMLINES_MAX_NUM)
+                {
+                    ESP_LOGE(AlarmLines::TAG, "Too many alarm lines. Maximum allowed is %d.", ALARMLINES_MAX_NUM);
+                    if (!fromFile)
+                        return StateUpdateResult::ERROR;
+                    break;
+                }
+                if (std::find(newLineIds.begin(), newLineIds.end(), newLine.id) != newLineIds.end())
+                {
+                    ESP_LOGW(AlarmLines::TAG, "Alarm line %lu is listed twice.", (unsigned long)newLine.id);
+                    if (!fromFile)
+                        return StateUpdateResult::ERROR;
+                    continue; // the first one is kept
+                }
+
                 newLine.name = jsonLine["name"].as<String>();
+                const size_t length = nameLength(newLine.name);
+                if (length < 1 || length > ALARMLINES_NAME_MAX_LENGTH)
+                {
+                    ESP_LOGW(AlarmLines::TAG, "Alarm line %lu: the name must have 1 to %d characters, it has %u.",
+                             (unsigned long)newLine.id, ALARMLINES_NAME_MAX_LENGTH, (unsigned)length);
+                    if (!fromFile)
+                        return StateUpdateResult::ERROR;
+                    if (length < 1)
+                    {
+                        char autoName[48];
+                        snprintf(autoName, sizeof(autoName), ALARMLINES_AUTO_NAME_FORMAT, (unsigned long)newLine.id);
+                        newLine.name = autoName;
+                    }
+                    else
+                    {
+                        newLine.name = cutName(newLine.name, ALARMLINES_NAME_MAX_LENGTH);
+                    }
+                }
+
                 newLine.created = Utils::iso8601_to_time_t(jsonLine["created"].as<String>());
-                newLine.acquisition = jsonLine["acquisition"].as<alarm_line_acquisition_t>();
+                const int acquisition = jsonLine["acquisition"].as<int>();
+                if (acquisition <= ALA_MIN || acquisition >= ALA_MAX)
+                {
+                    ESP_LOGW(AlarmLines::TAG, "Alarm line %lu: unknown acquisition %d.", (unsigned long)newLine.id,
+                             acquisition);
+                    if (!fromFile)
+                        return StateUpdateResult::ERROR;
+                    newLine.acquisition = ALA_MANUAL;
+                }
+                else
+                {
+                    newLine.acquisition = (alarm_line_acquisition_t)acquisition;
+                }
 
                 // Line setting: optional (older files and exports have none -> automatic)
                 newLine.lineCode = GENIUS_LINE_CODE_A0;
@@ -364,6 +437,12 @@ public:
 
     /// Rebuild the list of automatic lines whose smoke detectors do not tell the line setting
     void refreshLineCodeCache();
+
+    /// Who writes a change of the alarm lines to flash - see FSPersistence::setWriteModeResolver()
+    void setPersistenceWriteMode(FSPersistence<AlarmLines>::WriteModeResolver resolver, uint32_t maxDelayMs)
+    {
+        _fsPersistence.setWriteModeResolver(resolver, maxDelayMs);
+    }
 
     /// Snapshot of (id, name) of all configured alarm lines, taken under the state lock
     std::vector<std::pair<uint32_t, std::string>> getLineNames();
@@ -528,7 +607,8 @@ private:
      *
      * Called from the state update handler and once from begin().
      */
-    void _syncAlarmLineSubDevices();
+    void _syncAlarmLineSubDevices(bool forHttpRequest = false);
+    std::atomic<bool> _removalNotAnnounced{false}; ///< A line was removed over HTTP while Home Assistant could not be told
 
     /**
      * @brief Publish current transmission state for an alarm line.

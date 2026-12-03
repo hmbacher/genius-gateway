@@ -6,7 +6,6 @@ icon: tabler/alarm-smoke
 
 The Device Management page provides a centralized interface for configuring and monitoring all Genius smoke detector devices connected to your gateway. This page allows you to add, edit, and delete smoke detectors, view their alarm history, organize them through drag-and-drop, and manage device configurations via export/import functionality.
 
-<!-- TODO: retake screenshot – trash-x delete-all button (btn-error, rightmost in toolbar) added to the actions area -->
 ![Device Management](../assets/images/software/gg-gateway-devices.png)
 
 !!! info "Access Requirements"
@@ -105,6 +104,7 @@ For each smoke detector the gateway keeps an activity log - one chronology of wh
     | :tabler-access-point: **Status change received** | The detector announced a fault, or that a fault is gone, over the air |
     | :tabler-restore: **Status reset** | The reported faults were [discarded](#resetting-the-status) in the gateway |
     | :tabler-antenna-off: **Radio module missing** / **Reported missing** / **Confirmed present** / **Radio module heard again** | [Radio link supervision](#radio-link-supervision): the detector reports another radio module as missing (repeated reports are counted on the entry: *3 times, last ...*), is reported missing itself (with the module that reported it), is confirmed present by another module that hears it, or its radio module was heard again. Radio modules are named with the location of their detector if they are registered |
+    | :tabler-pinned-off: **Taken off its base** / :tabler-pin: **Put back on its base** | Only detectors with an old FM Pro radio module: the module reported that the detector was taken off its base or put back ([Mount Event](../reverse-engineering/protocol-analysis.md#mount-event)). A log entry only - the *Dismounted* status comes from a status change |
     | :tabler-bell-ringing: **Alarm** | An alarm, with its start and - once it ended - its end and how it ended: no more smoke detected, stopped by a user in the web interface, or cleared during a device configuration import |
 
 ![Activity log of a detector with all entries](../assets/images/software/gg-gateway-devices-activity-log.png)
@@ -212,10 +212,15 @@ Fields that were read from the acoustic signal (model, serial number, production
 
 ### Detectors with an Old Radio Module {#detectors-with-an-old-radio-module}
 
-Old-generation radio modules (**FM Basis** / **FM Pro**, the ones with rotary switches) report only their type and serial number in an acoustic readout - no alarm line, no radio status, no DIP switches. The gateway fills the gap in two ways:
+Old-generation radio modules (**FM Basis** / **FM Pro**, the ones with rotary switches) report only their type and serial number in an acoustic readout - no alarm line, no radio status, no DIP switches. The gateway fills the gap from the **radio packets** of the module: the first alarm, status change or line test it receives from the detector names both values.
 
-- **Alarm line** - the gateway takes it over from the **radio packets** of the module: the first alarm, status change, line test or radio link supervision telegram it receives from the detector names the alarm line. Until then the detector has no alarm line; afterwards it appears in its [group](#grouping-by-alarm-line) and on the [Alarm Lines](alarm-lines-management.md) page like every other detector.
-- **Rotary switches** - the position (for example `A.1`) is the line the module is set to. Together with the alarm line ID it decides which modules work together (see [Line Addressing](../reverse-engineering/protocol-analysis.md#line-addressing-fm-basis-x-vs-old-fm-basis)), and an acoustic readout does not report it. A detector without it is marked **Line required**; enter the position as it is set on the module.
+- **Alarm line** - until the first packet the detector has no alarm line; afterwards it appears in its [group](#grouping-by-alarm-line) and on the [Alarm Lines](alarm-lines-management.md) page like every other detector.
+- **Rotary switches** - the position (for example `A.1`) is the line the module is set to. Together with the alarm line ID it decides which modules work together (see [Line Addressing](../reverse-engineering/protocol-analysis.md#line-addressing-fm-basis-x-vs-old-fm-basis)). Every packet of the module carries it. As long as no packet came, the detector is marked **Line required**: you can enter the position as it is set on the module, in the editor of the detector, or leave it open until the first packet brings it. The editor starts with *Not known* and stores no position that was not chosen. A packet of the module replaces an entry that does not match - the module itself knows how it is set - and confirms one that matches.
+
+![Editor of a smoke detector with an old radio module](../assets/images/software/gg-gateway-devices-edit-old-module.png){ .off-glb }
+*The rotary position of an old radio module is optional - the editor starts with "Not known"*
+
+An old module reports no radio status, so the radio module column of such a detector shows *Status not available* - unless a radio fault is announced over the air.
 
 For every other radio module the packets do the same job in the background: after a new commissioning the detector follows to its new alarm line by itself. A known alarm line is only replaced by a packet the module transmitted itself, not by a copy another module forwarded. The packets of an *FM Pro X* also tell its rotary position; the detector takes it over when it was not read out acoustically or has changed.
 
@@ -293,6 +298,8 @@ There is one current status, fed by two sources - whichever is newest wins, per 
 
 - **Received over the air** - the flag is set or cleared as announced by the smoke detector.
 - **Acoustic readout** - a readout reports battery, detector fault and radio fault (the dismount flag is only ever announced over the air; old FM Basis / FM Pro modules report no radio status in a readout).
+
+Dismounting is detected by old FM Pro radio modules only - the FM Basis X, FM Pro X and the old FM Basis have no dismount detection of their own. On a line without an old FM Pro the *Dismounted* status therefore stays unknown.
 
 The Device Details dialog shows for every flag whether it is active, OK or unknown, since when, and from which source. Every change is recorded in the [activity log](#viewing-the-activity-log).
 
@@ -373,6 +380,11 @@ To remove a detector from the system:
 !!! info "Home Assistant"
     With the [Home Assistant integration](../setup/connections.md#home-assistant-integration) enabled, deleting a detector here also removes it from Home Assistant: the gateway clears its discovery configs and its retained states on the broker. Deleting the device in Home Assistant alone does not last - the gateway announces every detector it knows again on its next MQTT connect. The *area* Home Assistant created from the detector's location stays, see [Areas](../setup/connections.md#areas-in-home-assistant).
 
+!!! warning "While the MQTT connection is down"
+    The gateway tells Home Assistant over MQTT that a detector is gone. With the integration enabled and MQTT switched on but the broker not connected it cannot - and it does not make up for it later. The confirmation dialog then carries a warning that names the detector: **Abort** and delete it once MQTT is connected again, or go on and remove the device in Home Assistant by hand afterwards (that lasts, since the gateway no longer knows the detector). The same warning appears for **Delete all** and for an import that drops detectors, each naming the detectors concerned.
+
+    ![Warning that Home Assistant cannot be told](../assets/images/software/gg-gateway-devices-delete-ha-warning.png){ .off-glb }
+
 ## Deleting All Detectors
 
 To remove every smoke detector from the system in one operation:
@@ -421,6 +433,18 @@ You can import a previously exported device configuration:
 
 From step 2 on the gateway works on its own - **Hide** closes the dialog without interrupting it. If all goes well, a short notification confirms the import; if Home Assistant could not be updated or the gateway did not confirm the save, the dialog comes back with the result. The import is only reported as done once the gateway has confirmed that the list is saved.
 
+## A Detector Reported as Lost
+
+The gateway stores every smoke detector in a file of its own. Should one of these files be unreadable when the gateway starts - a damaged flash block, for example - only that detector is lost; the others are loaded as usual.
+
+Administrators are told in a dialog that names the detector by its location and serial number. It comes up on every page load until an administrator dismisses it:
+
+![Dialog about a smoke detector whose stored data is lost](../assets/images/software/gg-device-lost.png)
+
+- The detector is **no longer in the device list**. A packet from it is handled like one from an unknown smoke detector (see [Automatic Device Discovery](#automatic-device-discovery))
+- **Add it again** - manually, by an acoustic readout or from its next alarm - or [import](#importing-configuration) a backup of the smoke detectors
+- Dismissing the dialog confirms the loss: the gateway stops reporting the detector and removes what is left of its file
+
 ## Generating a PDF Report
 
 Click the :tabler-file-type-pdf: **Generate PDF Report** button in the toolbar to produce a printable audit document. A progress dialog steps through fetching data and building the file; the PDF downloads automatically when complete.
@@ -444,7 +468,7 @@ One page per registered smoke detector:
     - Smoke chamber: drift value, contamination forecast, warranty flags
     - Statistics: alarm count, last alarm date, last self-test date, deinstallation count, storage hours
 - **Radio module**: line ID, direct link signal, the radio state flags of the last readout, interference level, DIP switch configuration
-- **Activity log**: the same entries as in the [Activity Log](#viewing-the-activity-log) dialog, newest first - detector added, readouts, status changes received over the air, status resets and alarms with their end and duration
+- **Activity log**: the same entries as in the [Activity Log](#viewing-the-activity-log) dialog, newest first - detector added, readouts, status changes received over the air, status resets, mount events and alarms with their end and duration
 
 ## Related Documentation
 

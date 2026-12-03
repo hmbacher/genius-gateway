@@ -14,6 +14,7 @@
 	import GeniusPacketContentConfigCheckProbeResponse from './GeniusPacketContentConfigCheckProbeResponse.svelte';
 	import GeniusPacketContentNamedModule from './GeniusPacketContentNamedModule.svelte';
 	import GeniusPacketContentLineClock from './GeniusPacketContentLineClock.svelte';
+	import GeniusPacketContentMountEvent from './GeniusPacketContentMountEvent.svelte';
 	import IconChevronDown from '~icons/tabler/chevron-down';
 
 	interface Props {
@@ -97,6 +98,8 @@
 				<GeniusPacketContentNamedModule {packet} {showDetails} />
 			{:else if packet.type?.name === PacketTypeNames.LineClock}
 				<GeniusPacketContentLineClock {packet} {showDetails} />
+			{:else if packet.type?.name === PacketTypeNames.MountEventDismounted || packet.type?.name === PacketTypeNames.MountEventMounted || packet.type?.name === PacketTypeNames.MountEventRemoved}
+				<GeniusPacketContentMountEvent {packet} {showDetails} />
 			{:else if packet.generalInfo && packet.data.length >= 24}
 				<GeniusPacketContentHeader {packet} {showDetails} />
 				<GeniusPacketRawBytes {showDetails} data={packet.data.subarray(24)} />
@@ -195,6 +198,15 @@
 
 	:global(div.genius-packet>div.meta-row-outer>div.meta-row-chips>div.type-line-clock) {
 		@apply bg-emerald-200 dark:bg-emerald-900 font-normal;
+	}
+
+	:global(div.genius-packet>div.meta-row-outer>div.meta-row-chips>div.type-mount-dismounted),
+	:global(div.genius-packet>div.meta-row-outer>div.meta-row-chips>div.type-mount-removed) {
+		@apply bg-yellow-400 dark:bg-yellow-700 font-normal;
+	}
+
+	:global(div.genius-packet>div.meta-row-outer>div.meta-row-chips>div.type-mount-mounted) {
+		@apply bg-yellow-600 dark:bg-yellow-800 font-normal text-white;
 	}
 
 	:global(div.genius-packet>div.meta-row-outer>div.meta-row-chips>div.type-unknown) {

@@ -13,6 +13,8 @@
  **/
 
 #include <FactoryResetService.h>
+#include <DeferredWriter.h>
+#include <vector>
 
 using namespace std::placeholders;
 
@@ -41,18 +43,42 @@ esp_err_t FactoryResetService::handleRequest(PsychicRequest *request)
     return ESP_OK;
 }
 
+/// Remove what a directory holds: its files, and its directories with what they hold
+static void removeContent(FS *fs, const String &directoryPath)
+{
+    std::vector<String> files;
+    std::vector<String> directories;
+    File directory = fs->open(directoryPath);
+    if (!directory || !directory.isDirectory())
+    {
+        return;
+    }
+    File file;
+    while ((file = directory.openNextFile()))
+    {
+        (file.isDirectory() ? directories : files).push_back(file.path());
+        file.close();
+    }
+    directory.close();
+    for (const String &path : files)
+    {
+        fs->remove(path);
+    }
+    for (const String &path : directories)
+    {
+        removeContent(fs, path);
+        fs->rmdir(path);
+    }
+}
+
 /**
- * Delete function assumes that all files are stored flat, within the config directory.
+ * Deletes everything in the config directory - the settings files, and the directories of the
+ * settings that are kept as a file per element (FSPersistence::setSplit()).
  */
 void FactoryResetService::factoryReset()
 {
-    File root = fs->open(FS_CONFIG_DIRECTORY);
-    File file;
-    while (file = root.openNextFile())
-    {
-        String path = file.path();
-        file.close();
-        fs->remove(path);
-    }
+    // Nothing that is pending may be written back after the files are gone
+    DeferredWriter::disable();
+    removeContent(fs, FS_CONFIG_DIRECTORY);
     RestartService::restartNow();
 }

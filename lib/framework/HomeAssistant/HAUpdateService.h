@@ -40,6 +40,7 @@ class HAUpdateService
 public:
     static constexpr const char *TAG = "HAUpdateService";
 
+    static constexpr const char *UPDATE_PAYLOAD_INSTALL = "INSTALL"; ///< What Home Assistant sends to install
     /// Timer fires every 30 minutes
     static constexpr uint32_t UPDATE_CHECK_TIMER_INTERVAL_MS = 30 * 60 * 1000;
     /// Perform actual check every 12 callbacks (= 6 hours)

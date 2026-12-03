@@ -57,17 +57,23 @@
 
 </script>
 
+<!-- With drag handles the library keeps dragging off until a handle is grabbed, and it would mark the
+     whole list aria-disabled meanwhile: a screen reader then announces every button of every row as
+     disabled. autoAriaDisabled keeps it from setting the ARIA attributes of the list; the role is set
+     here, and the handles carry their own. -->
 <section
 	use:zone={{
 		items: itemsWithIds,
 		flipDurationMs,
 		dropTargetStyle: {}, // This is to actively clear default styles
 		dropTargetClasses: ['dragzone-outline'], // This applies custom styling
-		dragDisabled
+		dragDisabled,
+		autoAriaDisabled: useHandleMode
 	}}
 	onconsider={handleSort}
 	onfinalize={handleFinalizeSort}
 	class={className}
+	role="list"
 >
 	{#each itemsWithIds as item, index (item.id)}
 		{@render children({ item, index, originalItem: items[index] })}

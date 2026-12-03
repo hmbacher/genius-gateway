@@ -133,4 +133,6 @@ export enum GeniusPacketType {
   ModulePresent,
   /** /< Line clock, distributed in a supervision round (family 0x22, type 0x00) */
   LineClock,
+  /** /< An old FM Pro tells that its smoke detector was taken off its base or put back (family 0x33, type 0x04) */
+  MountEvent,
 }

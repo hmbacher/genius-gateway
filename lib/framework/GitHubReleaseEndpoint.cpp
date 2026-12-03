@@ -45,12 +45,14 @@ esp_err_t GitHubReleaseEndpoint::handleGitHubRelease(PsychicRequest *request)
                  GITHUB_REPO_OWNER, GITHUB_REPO_NAME);
         
         String jsonResponse;
+        GitHubQueryError queryError;
         bool success = GitHubReleaseService::queryAllReleases(
             String(GITHUB_REPO_OWNER),
             String(GITHUB_REPO_NAME),
             userAgent,
             false,  // Use cert bundle for security
-            jsonResponse
+            jsonResponse,
+            &queryError
         );
         
         if (success)
@@ -63,8 +65,10 @@ esp_err_t GitHubReleaseEndpoint::handleGitHubRelease(PsychicRequest *request)
             {
                 ESP_LOGE(SVK_TAG, "Failed to parse GitHub releases JSON: %s", parseError.c_str());
                 JsonDocument errDoc;
+                queryError.failure = GitHubFailure::BAD_ANSWER;
                 errDoc["success"] = false;
-                errDoc["error"] = "Failed to parse GitHub API response";
+                errDoc["error"] = queryError.message();
+                errDoc["error_code"] = queryError.code();
                 PsychicJsonResponse errResponse = PsychicJsonResponse(request, false);
                 errResponse.getRoot().set(errDoc.as<JsonObjectConst>());
                 return errResponse.send();
@@ -124,7 +128,10 @@ esp_err_t GitHubReleaseEndpoint::handleGitHubRelease(PsychicRequest *request)
             
             JsonDocument doc;
             doc["success"] = false;
-            doc["error"] = "Failed to query GitHub API for all releases";
+            doc["error"] = queryError.message();
+            doc["error_code"] = queryError.code();
+            if (queryError.retryAt > 0)
+                doc["retry_at"] = queryError.retryAt;
             
             PsychicJsonResponse response = PsychicJsonResponse(request, false);
             JsonObject root = response.getRoot();
@@ -167,8 +174,12 @@ esp_err_t GitHubReleaseEndpoint::handleGitHubRelease(PsychicRequest *request)
         }
         else
         {
+            // Why it failed: "unreachable" and "rate_limited" call for different things
             doc["success"] = false;
-            doc["error"] = "Failed to query GitHub API";
+            doc["error"] = releaseInfo.error.message();
+            doc["error_code"] = releaseInfo.error.code();
+            if (releaseInfo.error.retryAt > 0)
+                doc["retry_at"] = releaseInfo.error.retryAt;
             doc["current_version"] = String(APP_VERSION);
             doc["build_target"] = String(BUILD_TARGET);
         

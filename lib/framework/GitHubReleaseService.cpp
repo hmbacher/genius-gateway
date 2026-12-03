@@ -17,6 +17,84 @@
 extern const uint8_t rootca_crt_bundle_start[] asm("_binary_src_certs_x509_crt_bundle_bin_start");
 extern const uint8_t rootca_crt_bundle_end[] asm("_binary_src_certs_x509_crt_bundle_bin_end");
 
+const char *GitHubQueryError::code() const
+{
+    switch (failure)
+    {
+    case GitHubFailure::UNREACHABLE:
+        return "unreachable";
+    case GitHubFailure::RATE_LIMITED:
+        return "rate_limited";
+    case GitHubFailure::REFUSED:
+        return "refused";
+    case GitHubFailure::BAD_ANSWER:
+        return "bad_answer";
+    default:
+        return "";
+    }
+}
+
+String GitHubQueryError::message() const
+{
+    switch (failure)
+    {
+    case GitHubFailure::UNREACHABLE:
+        return "The gateway cannot reach GitHub - check its internet connection";
+    case GitHubFailure::RATE_LIMITED:
+        return "GitHub's limit of requests is used up - it answers again later";
+    case GitHubFailure::REFUSED:
+        return "GitHub refused the request (HTTP " + String(httpCode) + ")";
+    case GitHubFailure::BAD_ANSWER:
+        return "GitHub's answer could not be read";
+    default:
+        return "";
+    }
+}
+
+// The headers by which GitHub marks a used-up limit of requests. They have to be asked for before
+// the request is sent.
+static void collectLimitHeaders(HTTPClient &http)
+{
+    static const char *keys[] = {"x-ratelimit-remaining", "x-ratelimit-reset", "retry-after"};
+    http.collectHeaders(keys, 3);
+}
+
+// Why a request that did not answer 200 failed.
+static GitHubQueryError failureOf(HTTPClient &http, int httpCode)
+{
+    GitHubQueryError error;
+    if (httpCode <= 0)
+    {
+        // HTTPClient reports its own errors as negative numbers: no connection, no answer
+        error.failure = GitHubFailure::UNREACHABLE;
+        return error;
+    }
+    error.httpCode = httpCode;
+    error.failure = GitHubFailure::REFUSED;
+    if (httpCode == 403 || httpCode == 429)
+    {
+        // The limit per address: no request remaining, with the time it starts over. The limit
+        // against too many requests at once: "retry-after" in seconds.
+        bool noneRemaining = http.hasHeader("x-ratelimit-remaining") && http.header("x-ratelimit-remaining") == "0";
+        bool retryAfter = http.hasHeader("retry-after") && http.header("retry-after").length() > 0;
+        if (noneRemaining || retryAfter || httpCode == 429)
+        {
+            error.failure = GitHubFailure::RATE_LIMITED;
+            if (noneRemaining)
+            {
+                error.retryAt = strtoul(http.header("x-ratelimit-reset").c_str(), nullptr, 10);
+            }
+            else if (retryAfter)
+            {
+                time_t now = time(nullptr);
+                if (now > 1600000000) // the clock is set
+                    error.retryAt = (uint32_t)now + strtoul(http.header("retry-after").c_str(), nullptr, 10);
+            }
+        }
+    }
+    return error;
+}
+
 // Reads the full HTTP response body for both Content-Length and chunked responses.
 // http.getString() stalls and truncates on large chunked responses because the inter-chunk
 // gap trips its read timeout. This function reads raw bytes with a progressive stall timer
@@ -148,20 +226,27 @@ GitHubReleaseInfo GitHubReleaseService::queryLatestRelease(
     if (!http.begin(client, url))
     {
         ESP_LOGE(TAG, "Failed to initialize HTTP connection to GitHub API");
+        result.error.failure = GitHubFailure::UNREACHABLE;
         return result;
     }
-    
+
+    collectLimitHeaders(http);
     int httpCode = http.GET();
-    
+
     if (httpCode != HTTP_CODE_OK)
     {
-        ESP_LOGE(TAG, "GitHub API request failed with code: %d", httpCode);
+        result.error = failureOf(http, httpCode);
+        ESP_LOGE(TAG, "GitHub API request failed with code: %d (%s)", httpCode, result.error.code());
         http.end();
         return result;
     }
-    
+
     String payload = readFullBody(http, client);
     http.end();
+
+    // From here on GitHub has answered: whatever fails is the answer
+    result.error.failure = GitHubFailure::BAD_ANSWER;
+    result.error.httpCode = httpCode;
 
     if (payload.isEmpty())
     {
@@ -178,7 +263,7 @@ GitHubReleaseInfo GitHubReleaseService::queryLatestRelease(
         ESP_LOGE(TAG, "Failed to parse GitHub API response: %s", error.c_str());
         return result;
     }
-    
+
     // Extract version information
     String tagName = doc["tag_name"] | "";
     if (tagName.isEmpty())
@@ -220,7 +305,8 @@ GitHubReleaseInfo GitHubReleaseService::queryLatestRelease(
     }
     
     result.valid = true;
-    
+    result.error = GitHubQueryError();
+
     ESP_LOGI(TAG, "GitHub query successful - Version: %s, Download URL: %s",
              result.version.c_str(), result.downloadUrl.isEmpty() ? "(none)" : result.downloadUrl.c_str());
     
@@ -232,8 +318,13 @@ bool GitHubReleaseService::queryAllReleases(
     const String &repoName,
     const String &userAgent,
     bool useInsecure,
-    String &jsonResponse)
+    String &jsonResponse,
+    GitHubQueryError *error)
 {
+    GitHubQueryError unused;
+    GitHubQueryError &failure = error != nullptr ? *error : unused;
+    failure = GitHubQueryError();
+
     // Build API URL for all releases
     char url[256];
     snprintf(url, sizeof(url), GITHUB_API_RELEASES_ALL_URL, repoOwner.c_str(), repoName.c_str());
@@ -266,24 +357,29 @@ bool GitHubReleaseService::queryAllReleases(
     if (!http.begin(client, url))
     {
         ESP_LOGE(TAG, "Failed to initialize HTTP connection to GitHub API (all releases)");
+        failure.failure = GitHubFailure::UNREACHABLE;
         return false;
     }
-    
+
+    collectLimitHeaders(http);
     int httpCode = http.GET();
-    
+
     if (httpCode != HTTP_CODE_OK)
     {
-        ESP_LOGE(TAG, "GitHub API request failed with code: %d", httpCode);
+        failure = failureOf(http, httpCode);
+        ESP_LOGE(TAG, "GitHub API request failed with code: %d (%s)", httpCode, failure.code());
         http.end();
         return false;
     }
-    
+
     jsonResponse = readFullBody(http, client);
     http.end();
 
     if (jsonResponse.isEmpty())
     {
         ESP_LOGE(TAG, "Failed to read complete GitHub API response (truncated)");
+        failure.failure = GitHubFailure::BAD_ANSWER;
+        failure.httpCode = httpCode;
         return false;
     }
 

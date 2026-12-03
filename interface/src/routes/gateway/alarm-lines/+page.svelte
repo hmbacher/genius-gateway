@@ -10,12 +10,15 @@
 	import type { AlarmLines, AlarmLine } from '$lib/types/models';
 	import { AlarmLineAcquisition } from '$lib/types/enums';
 	import { geniusDevices } from '$lib/stores/geniusDevices.svelte';
+	import { cc1101Status } from '$lib/stores/cc1101.svelte';
 	import { jsonDateReviver, downloadObjectAsJson } from '$lib/utils/misc';
 	import { onMount, onDestroy } from 'svelte';
 	import { socket } from '$lib/stores/socket';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import InfoDialog from '$lib/components/InfoDialog.svelte';
+	import { escapeHtml } from '$lib/genius/entityRename';
+	import { homeAssistantCutOff, cutOffWarning, tellNotInformed } from '$lib/genius/haCutOff';
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
 	import EditAlarmLine from './EditAlarmLine.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
@@ -92,6 +95,10 @@
 			activeActions.fireAlarmStop.some((active) => active) ||
 			activeActions.commissioningStart.some((active) => active)
 	);
+
+	// Line test, fire alarm and commissioning are sent over the radio: not offered while one of them
+	// is under way, and not while the radio is switched off (the banner below the top bar says why).
+	let sendDisabled = $derived(isActionActive || cc1101Status.off);
 
 	function resetActiveActions() {
 		activeActions.lineTestStart.fill(false);
@@ -187,9 +194,13 @@
 		return;
 	}
 
+	/**
+	 * `removed`: the lines this change removes, by name - Home Assistant is told over MQTT that they
+	 * are gone. `warned`: the user was told before that it cannot be informed right now.
+	 */
 	async function postAlarmLines(
 		lines: AlarmLines,
-		opts: { suppressNotifications?: boolean } = {}
+		opts: { suppressNotifications?: boolean; removed?: string[]; warned?: boolean } = {}
 	): Promise<boolean> {
 		try {
 			const response = await fetch('/rest/alarm-lines', {
@@ -204,7 +215,16 @@
 			if (response.status == 200) {
 				if (!opts.suppressNotifications)
 					notifications.success('Alarm lines updated.', 3000);
-				alarmLines = JSON.parse(await response.text(), jsonDateReviver);
+				// The answer is the list of lines - plus "haInformed": false if lines were removed
+				// while Home Assistant could not be told. That is no part of the list (it must not
+				// end up in an exported file).
+				const answer = JSON.parse(await response.text(), jsonDateReviver);
+				const informed = answer.haInformed !== false;
+				delete answer.haInformed;
+				alarmLines = answer;
+				if (!informed && !opts.warned && opts.removed?.length) {
+					tellNotInformed('alarm line', opts.removed);
+				}
 				return true;
 			} else {
 				if (!opts.suppressNotifications)
@@ -248,23 +268,27 @@
 		return !failed;
 	}
 
-	function confirmDelete(index: number) {
+	async function confirmDelete(index: number) {
+		const line = alarmLines.lines[index];
+		// Home Assistant is told over MQTT that the line is gone - say so if it cannot be told now
+		const cutOff = await homeAssistantCutOff();
 		modals.open(ConfirmDialog, {
 			title: 'Confirm deletion',
 			message:
 				'Are you sure you want to delete the alarm line "' +
-				alarmLines.lines[index].name +
+				escapeHtml(line.name) +
 				' (' +
-				alarmLines.lines[index].id +
-				')"?',
+				line.id +
+				')"?' +
+				(cutOff ? cutOffWarning('alarm line', [line.name]) : ''),
 			labels: {
 				cancel: { label: 'Abort', icon: Cancel },
 				confirm: { label: 'Yes', icon: Check }
 			},
 			onConfirm: () => {
-				alarmLines.lines.splice(index, 1);
+				alarmLines.lines = alarmLines.lines.filter((l) => l.id !== line.id);
 				modals.close();
-				postAlarmLines(alarmLines);
+				postAlarmLines(alarmLines, { removed: [line.name], warned: cutOff });
 			}
 		});
 	}
@@ -417,6 +441,85 @@
 		);
 	}
 
+	/** Replace the alarm lines of the gateway by those of a file. */
+	async function importAlarmLines(fromFile: AlarmLines, removed: string[] = [], warned = false) {
+		const ok = await postAlarmLines(fromFile, { suppressNotifications: true, removed, warned });
+		if (ok) {
+			notifications.success('Alarm lines imported.', 3000);
+		} else {
+			await getAlarmLines();
+			modals.open(InfoDialog, {
+				title: 'Import failed',
+				message: 'The file could not be imported. Please try exporting a fresh backup.',
+				variant: 'error',
+				onDismiss: () => modals.close()
+			});
+		}
+	}
+
+	/**
+	 * A file replaces all alarm lines at once: say what goes before it does. Asked whenever the
+	 * gateway has alarm lines - a wrong file would remove every one of them, and with it its
+	 * device in Home Assistant.
+	 */
+	async function confirmImport(fromFile: AlarmLines) {
+		const inFile = new Map(fromFile.lines.map((l) => [l.id >>> 0, l]));
+		const removed = alarmLines.lines.filter((l) => !inFile.has(l.id >>> 0));
+		// Home Assistant is told over MQTT that a line is gone - say so if it cannot be told now
+		const cutOff = removed.length > 0 && (await homeAssistantCutOff());
+		const renamed = alarmLines.lines.filter(
+			(l) => inFile.has(l.id >>> 0) && inFile.get(l.id >>> 0)!.name !== l.name
+		);
+		const lines = (n: number) => `${n} alarm line${n === 1 ? '' : 's'}`;
+		const list = (items: string[]) => '<ul>' + items.map((i) => '<li>' + i + '</li>').join('') + '</ul>';
+
+		let message =
+			`The file holds ${lines(fromFile.lines.length)}. They replace the ` +
+			`${lines(alarmLines.lines.length)} of the gateway.`;
+		if (removed.length > 0) {
+			message +=
+				'<br><br><strong>Removed</strong> - not in the file:' +
+				list(removed.map((l) => `${escapeHtml(l.name)} (${l.id >>> 0})`));
+		}
+		if (renamed.length > 0) {
+			message +=
+				(removed.length > 0 ? '' : '<br><br>') +
+				'<strong>Renamed:</strong>' +
+				list(
+					renamed.map(
+						(l) =>
+							`${escapeHtml(l.name)} &rarr; ${escapeHtml(inFile.get(l.id >>> 0)!.name)} (${l.id >>> 0})`
+					)
+				);
+		}
+		if (removed.length === 0 && renamed.length === 0) {
+			message += '<br><br>No alarm line of the gateway is removed or renamed.';
+		}
+		if (cutOff) {
+			message += cutOffWarning(
+				'alarm line',
+				removed.map((l) => l.name)
+			);
+		}
+
+		modals.open(ConfirmDialog, {
+			title: 'Replace alarm lines?',
+			message,
+			labels: {
+				cancel: { label: 'Abort', icon: Cancel },
+				confirm: { label: 'Replace', icon: Check }
+			},
+			onConfirm: async () => {
+				modals.close();
+				await importAlarmLines(
+					fromFile,
+					removed.map((l) => l.name),
+					cutOff
+				);
+			}
+		});
+	}
+
 	let files = $state<FileList | undefined>(undefined);
 	let fileInput = $state<HTMLInputElement | undefined>(undefined);
 
@@ -434,19 +537,10 @@
 				const parsedData = JSON.parse(fileContent, jsonDateReviver);
 				if (!isValidAlarmLines(parsedData)) {
 					notifications.error('Invalid alarm lines format.', 3000);
+				} else if (alarmLines.lines.length > 0) {
+					await confirmImport(parsedData);
 				} else {
-					const ok = await postAlarmLines(parsedData, { suppressNotifications: true });
-					if (ok) {
-						notifications.success('Alarm lines imported.', 3000);
-					} else {
-						await getAlarmLines();
-						modals.open(InfoDialog, {
-							title: 'Import failed',
-							message: 'The file could not be imported. Please try exporting a fresh backup.',
-							variant: 'error',
-							onDismiss: () => modals.close()
-						});
-					}
+					await importAlarmLines(parsedData);
 				}
 			} catch (error) {
 				console.error('Error parsing file:', error);
@@ -638,7 +732,7 @@
 														(document.activeElement as HTMLElement)?.blur();
 														handleCommissioningStart(index);
 													}}
-													disabled={isActionActive || line.id === BROADCAST_ID}
+													disabled={sendDisabled || line.id === BROADCAST_ID}
 												>
 													<Commission class="h-6 w-6" />
 												</button>
@@ -658,7 +752,7 @@
 															(document.activeElement as HTMLElement)?.blur();
 															handleLineTestStart(index);
 														}}
-														disabled={isActionActive}
+														disabled={sendDisabled}
 													>
 														<LineTestStart class="h-6 w-6" />
 													</button>
@@ -672,7 +766,7 @@
 														class="btn btn-ghost btn-sm"
 														aria-label="Stop line test"
 														onclick={() => handleLineTestStop(index)}
-														disabled={isActionActive}
+														disabled={sendDisabled}
 													>
 														<LineTestStop class="h-6 w-6" />
 													</button>
@@ -693,7 +787,7 @@
 															(document.activeElement as HTMLElement)?.blur();
 															handleFireAlarmStart(index);
 														}}
-														disabled={isActionActive}
+														disabled={sendDisabled}
 													>
 														<Flame class="h-5 w-5 {!isActionActive ? 'text-error' : ''}" />
 													</button>
@@ -707,7 +801,7 @@
 														class="btn btn-ghost btn-sm"
 														aria-label="Stop fire alarm"
 														onclick={() => handleFireAlarmStop(index)}
-														disabled={isActionActive}
+														disabled={sendDisabled}
 													>
 														<FlameOff class="h-6 w-6" />
 													</button>
@@ -871,7 +965,7 @@
 															class="btn btn-ghost btn-circle btn-sm"
 															aria-label="Start commissioning"
 															onclick={() => handleCommissioningStart(index)}
-															disabled={isActionActive || line.id === BROADCAST_ID}
+															disabled={sendDisabled || line.id === BROADCAST_ID}
 														>
 															<Commission class="h-6 w-6" />
 														</button>
@@ -890,7 +984,7 @@
 																class="btn btn-ghost btn-circle btn-sm"
 																aria-label="Start line test"
 																onclick={() => handleLineTestStart(index)}
-																disabled={isActionActive}
+																disabled={sendDisabled}
 															>
 																<LineTestStart class="h-6 w-6" />
 															</button>
@@ -906,7 +1000,7 @@
 																class="btn btn-ghost btn-circle btn-sm"
 																aria-label="Stop line test"
 																onclick={() => handleLineTestStop(index)}
-																disabled={isActionActive}
+																disabled={sendDisabled}
 															>
 																<LineTestStop class="h-6 w-6" />
 															</button>
@@ -929,7 +1023,7 @@
 																class="btn btn-ghost btn-circle btn-sm"
 																aria-label="Trigger fire alarm"
 																onclick={() => handleFireAlarmStart(index)}
-																disabled={isActionActive}
+																disabled={sendDisabled}
 															>
 																<Flame class="h-6 w-6 {!isActionActive ? 'text-error' : ''}" />
 															</button>
@@ -945,7 +1039,7 @@
 																class="btn btn-ghost btn-circle btn-sm"
 																aria-label="Stop fire alarm"
 																onclick={() => handleFireAlarmStop(index)}
-																disabled={isActionActive}
+																disabled={sendDisabled}
 															>
 																<FlameOff class="h-6 w-6" />
 															</button>

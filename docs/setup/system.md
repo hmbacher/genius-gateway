@@ -38,7 +38,7 @@ Resets all settings to factory defaults, including:
 
 ## :tabler-cpu: Radio (CC1101)
 
-The CC1101 page provides runtime SPI pin configuration for the CC1101 radio transceiver. This page is only accessible to administrators.
+The CC1101 page provides runtime SPI pin configuration for the CC1101 radio transceiver, lets you switch the radio off for a limited time and shows what the reception counted. This page is only accessible to administrators.
 
 ![Radio (CC1101)](../assets/images/software/gg-system-cc1101.png)
 
@@ -51,6 +51,7 @@ The radio status is reflected by a persistent icon in the navigation bar that li
 | :tabler-loader-2: | Loading - radio status not yet received |
 | :tabler-ear: | Radio listening (RX) - normal operating state |
 | :tabler-building-broadcast-tower:{ style="color: #2196f3" } | Radio transmitting (TX) |
+| :tabler-ear-off:{ style="color: #f44336" } | Radio switched off for a limited time - see [Radio Off](#radio-off) |
 | :tabler-loader-2:{ style="color: #2196f3" } | Radio initializing |
 | :tabler-alert-hexagon-filled:{ style="color: #f44336" } | Radio error - check pin configuration |
 | :tabler-settings-off:{ style="color: #f44336" } | Radio not configured |
@@ -80,6 +81,48 @@ To change pins:
 
 !!! info "Existing installations unaffected (Genius Gateway hardware only)"
     If no pin configuration has been saved, the firmware uses the compile-time defaults from `platformio.ini`. Upgrading from an older firmware leaves pin assignments unchanged until you explicitly apply new ones via this page.
+
+### Radio Off
+
+The radio can be switched off for a limited time. The gateway then neither receives nor transmits:
+
+- no alarms and no status of the smoke detectors come in - an alarm during that time is **not** reported
+- alarm line actions and the Signal Probe are refused
+
+This is meant for tests in which a gateway must not react to radio traffic, for example a productive gateway next to a test set-up that sends made-up packets.
+
+To switch the radio off, choose the time (15 minutes to 4 hours) and click **Switch Radio Off**. While it is off:
+
+- every page shows a red banner below the top bar with the remaining time; administrators can switch the radio on again there or on this page
+- the top-bar radio indicator shows :tabler-ear-off:{ style="color: #f44336" }
+- the *Radio* sensor of the gateway in [Home Assistant](../features/smart-home-integration.md#gateway-device) reads `off`
+
+![Radio (CC1101) while the radio is switched off](../assets/images/software/gg-system-cc1101-radio-off.png)
+
+The banner on another page, here the overview:
+
+![Banner while the radio is switched off](../assets/images/software/gg-radio-off-banner.png)
+
+The radio comes back by itself when the time is up, and with every restart of the gateway - the setting is not stored, so a gateway cannot stay deaf by mistake. It cannot be switched off while a smoke detector is alarming: the end of the alarm would not be heard.
+
+!!! warning "No alarms while the radio is off"
+    What the smoke detectors send while the radio is off is lost for the gateway. The states it shows afterwards are those from before; changes during that time (a status flag, an alarm that started and ended) are not caught up.
+
+### Reception
+
+The card **Reception** shows what the gateway counted while receiving since its start. The numbers are refreshed every five seconds while the page is open and start at zero with every restart. What a counter means is behind the :tabler-info-circle: icon next to it.
+
+| Counter | Meaning |
+| --- | --- |
+| Packets received | Packets read from the radio chip with a correct checksum |
+| Of these, repetitions | Copies of the packet before them - the radio modules send a message some hundred times. They are counted, not handled again |
+| Packets with a wrong checksum | Packets damaged on the air, for instance by another transmitter. They are dropped |
+| Receive buffer overflows | More came in than the radio chip holds. Noise that looks like the start of a long packet does that, too |
+| Receiver restarts | The receive buffer was emptied and the receiver started again, after an overflow or a read that failed |
+| Packets not handled | Packets that were received, but could not be handed to the task that handles them |
+| Packets not sent to logger clients | A client of the [WebSocket logger](../features/websocket-interface.md) did not take the packets as fast as they came |
+
+Wrong checksums, overflows and restarts are normal on a radio band the smoke detectors share with other devices - a few per hour say nothing about the gateway. *Packets not handled* is the one counter that should stay at zero: it is shown in red if it is not.
 
 ## :tabler-report-analytics: System Metrics
 
@@ -191,9 +234,12 @@ A persistent icon in the navigation bar shows the current firmware update status
 | :tabler-loader-2: | Checking for updates |
 | :tabler-cloud-check: | Firmware is up to date - click to re-check |
 | :tabler-refresh-alert: | Update available - click to install |
-| :tabler-cloud-off:{ style="color: #ff9800" } | Cannot reach GitHub - check internet connection |
+| :tabler-cloud-off:{ style="color: #ff9800" } | The check failed. The tooltip says why: the gateway cannot reach GitHub (check its internet connection), or GitHub's limit of requests is used up (try again at the time named) - click to re-check |
 
 A toast notification appears on a successful re-check only when triggered manually (not during the automatic hourly poll).
+
+!!! info "GitHub's limit of requests"
+    Without a login GitHub answers 60 requests an hour per public IP address - shared by everything behind your internet connection that asks GitHub. When the limit is used up, the release check fails until the hour is over; the gateway and its internet connection are fine then.
 
 ### :tabler-brand-github: GitHub Firmware Manager
 
@@ -272,3 +318,13 @@ To upload firmware manually:
     
     !!! warning "No Automatic Rollback"
         The firmware does not implement automatic rollback to the previous version. Always test new firmware builds on a development device before updating production devices.
+
+### Going Back to an Older Firmware
+
+An older firmware can be installed the same way as a newer one. One thing to know when going back to **v1.6.2 or older**:
+
+Newer versions store every smoke detector in a file of its own; up to v1.6.2 the device list was a single file. The update leaves that single file where it is and never changes it again. An older firmware therefore finds the smoke detectors **as they were on the day of the update** - detectors added later are missing, and changes made since (locations, status, activity log) are not there.
+
+To take the current list along, [export the smoke detectors](../features/device-management.md#exporting-configuration) before going back and import the file afterwards.
+
+Updating again later needs no preparation. If the older firmware has changed the device list, the gateway takes that list over; if it has not, the gateway goes on with the list it had before going back.

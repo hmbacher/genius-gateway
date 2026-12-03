@@ -1,7 +1,9 @@
 """Smoke detectors grouped by alarm line, on the overview and in the smoke detector list.
 
-The tests build on each other: first the installation as it is, then with two made-up smoke detectors -
-one on the made-up alarm line, one without a line. Nothing is transmitted.
+The tests build on each other: first the installation as it is, then with three made-up smoke detectors -
+two on made-up alarm lines, one without a line. Two lines of their own, so the grouping does not depend on
+the smoke detectors Dev-GG has (it groups by itself only with more than one known line). Nothing is
+transmitted.
 """
 import time
 
@@ -13,8 +15,10 @@ from bench.webui import CARDS, GROUP_TOGGLE, ROWS, group_headings
 
 pytestmark = pytest.mark.ui
 
-ON_LINE, NO_LINE = 900201, 900202
-LOCATIONS = ["Regression Line", "Regression No Line"]
+ON_LINE, ON_SECOND_LINE, NO_LINE = 900201, 900203, 900202
+SECOND_LINE = testdata.TEST_LINE + 1
+LOCATIONS = ["Regression Line", "Regression Second Line", "Regression No Line"]
+ADDED = 3
 
 
 def lines_in_use(devices):
@@ -29,10 +33,13 @@ def installation(dev_gg):
 
 
 @pytest.fixture(scope="module")
-def two_more_detectors(webui, dev_gg, ha_or_none, installation):
+def more_detectors(webui, dev_gg, ha_or_none, installation):
     dev_gg.put_device(testdata.detector(ON_LINE, LOCATIONS[0], radio_model=testdata.RM_FM_BASIS_X))
     time.sleep(2)
-    dev_gg.put_device(testdata.detector(NO_LINE, LOCATIONS[1], radio_model=testdata.RM_FM_BASIS_X, line_id=0))
+    dev_gg.put_device(testdata.detector(ON_SECOND_LINE, LOCATIONS[1], radio_model=testdata.RM_FM_BASIS_X,
+                                        line_id=SECOND_LINE))
+    time.sleep(2)
+    dev_gg.put_device(testdata.detector(NO_LINE, LOCATIONS[2], radio_model=testdata.RM_FM_BASIS_X, line_id=0))
     time.sleep(6)
     yield
     webui.close()  # no page may reload lists while the test data is deleted
@@ -47,7 +54,8 @@ def test_one_alarm_line_is_not_grouped(webui, admin, installation):
     assert group_headings(admin) == []
     assert admin.locator(CARDS).count() == len(devices)
 
-    webui.goto(admin, "/gateway/smoke-detectors", "button[aria-label='Show activity log']")
+    webui.goto(admin, "/gateway/smoke-detectors",
+               "button[aria-label='Show activity log'], p:has-text('No smoke detectors configured yet')")
     assert group_headings(admin) == []
     assert admin.locator(GROUP_TOGGLE).count() == 0, "no toggle while there is nothing to group"
     assert admin.locator(ROWS).count() == len(devices)
@@ -59,7 +67,8 @@ def expected_groups(installation):
     for d in installation["devices"]:
         key = (d.get("radioModule") or {}).get("lineId") or 0
         groups[key] = groups.get(key, 0) + 1
-    groups[testdata.TEST_LINE] = 1
+    for key in (testdata.TEST_LINE, SECOND_LINE):
+        groups[key] = groups.get(key, 0) + 1
     groups[0] = groups.get(0, 0) + 1
     names = installation["names"]
     return {key: ("Alarm line unknown" if key == 0 else names.get(key) or "Line %d" % key, count)
@@ -76,7 +85,7 @@ def assert_grouped(headings, installation):
         assert ("%d detector" % count) + ("" if count == 1 else "s") in h["text"], h
 
 
-def test_overview_groups_by_itself_with_a_second_line(webui, admin, installation, two_more_detectors):
+def test_overview_groups_by_itself_with_a_second_line(webui, admin, installation, more_detectors):
     webui.goto(admin, "/", CARDS)
     headings = group_headings(admin)
     assert_grouped(headings, installation)
@@ -84,8 +93,8 @@ def test_overview_groups_by_itself_with_a_second_line(webui, admin, installation
     assert unlisted["text"].startswith("Line %d" % testdata.TEST_LINE), "a line the gateway does not list"
 
 
-def test_list_is_grouped_and_groups_fold(webui, admin, installation, two_more_detectors):
-    total = len(installation["devices"]) + 2
+def test_list_is_grouped_and_groups_fold(webui, admin, installation, more_detectors):
+    total = len(installation["devices"]) + ADDED
     webui.goto(admin, "/gateway/smoke-detectors", "button[aria-label='Show activity log']")
     assert_grouped(group_headings(admin), installation)
     assert admin.locator(ROWS).count() == total
@@ -101,8 +110,8 @@ def test_list_is_grouped_and_groups_fold(webui, admin, installation, two_more_de
     assert admin.locator(ROWS).count() == total
 
 
-def test_grouping_can_be_switched_off(admin, installation, two_more_detectors):
-    total = len(installation["devices"]) + 2
+def test_grouping_can_be_switched_off(admin, installation, more_detectors):
+    total = len(installation["devices"]) + ADDED
     admin.locator(GROUP_TOGGLE).click()
     admin.wait_for_timeout(500)
     assert group_headings(admin) == []
@@ -113,7 +122,7 @@ def test_grouping_can_be_switched_off(admin, installation, two_more_detectors):
     assert len(group_headings(admin)) == len(expected_groups(installation))
 
 
-def test_non_admin_user_sees_the_groups(guest, installation, two_more_detectors):
+def test_non_admin_user_sees_the_groups(guest, installation, more_detectors):
     assert_grouped(group_headings(guest), installation)
 
 

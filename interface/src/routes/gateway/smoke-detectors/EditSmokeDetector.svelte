@@ -25,7 +25,6 @@
 		validateLine,
 		isHMajorAllowed,
 		isOldFmModule,
-		DEFAULT_LINE_MAJOR,
 		DEFAULT_LINE_MINOR
 	} from '$lib/genius/line';
 	import Cancel from '~icons/tabler/x';
@@ -85,6 +84,10 @@
 	const savedLocation = geniusDevices.devices.find((d) => d.id === _geniusDevice.id)?.location;
 	// Serial of the radio module when the dialog opened: its alarm line ID is kept while it stays the same.
 	const savedRadioModuleSN = _geniusDevice.radioModule.sn;
+	// Rotary position when the dialog opened - from a radio packet of the module or entered by hand
+	const savedLineCharacter = _geniusDevice.radioModule.lineCharacter;
+	const savedLineNumber = _geniusDevice.radioModule.lineNumber;
+	const savedLineManual = !!_geniusDevice.radioModule.lineManual;
 
 	// Generate unique device ID with collision detection
 	function generateUniqueDeviceId(): number {
@@ -141,21 +144,31 @@
 	);
 	const hasRadioModule = $derived(geniusDevice.radioModule.model !== GeniusRadioModule.None);
 
-	// Old FM modules (FM.Basis / FM.Pro) do not report their line in an acoustic readout; the
-	// rotary switch position must be entered by hand here, so it can also be edited later.
+	// Old FM modules (FM.Basis / FM.Pro) do not report their line in an acoustic readout. The
+	// gateway takes the rotary position from their radio packets; until then it can be entered
+	// here. It need not be: LINE_NOT_KNOWN is what the dialog starts with, and saving it stores
+	// no position - nothing is recorded as entered by hand that nobody entered.
+	const LINE_NOT_KNOWN = '';
 	const isOldModule = $derived(hasRadioModule && isOldFmModule(geniusDevice.radioModule.model));
+	// The rotary position shown came from a radio packet of this very module
+	const lineFromPacket = $derived(
+		!!savedLineCharacter && !savedLineManual && geniusDevice.radioModule.sn === savedRadioModuleSN
+	);
 
-	let lineMajor = $state(geniusDevice.radioModule.lineCharacter || DEFAULT_LINE_MAJOR);
+	let lineMajor = $state<string>(geniusDevice.radioModule.lineCharacter || LINE_NOT_KNOWN);
 	let lineMinor = $state(geniusDevice.radioModule.lineNumber ?? DEFAULT_LINE_MINOR);
+	const lineKnown = $derived(lineMajor !== LINE_NOT_KNOWN);
 
 	// Keep major/minor valid as the radio module model changes (e.g. H is Pro-only).
 	$effect(() => {
 		if (isOldModule && lineMajor === 'H' && !isHMajorAllowed(geniusDevice.radioModule.model)) {
-			lineMajor = DEFAULT_LINE_MAJOR;
+			lineMajor = LINE_NOT_KNOWN;
 		}
 	});
 	const availableLineMinors = $derived(
-		isOldModule ? validMinorsFor(lineMajor, geniusDevice.radioModule.model) ?? [...LINE_MINORS] : [...LINE_MINORS]
+		isOldModule && lineKnown
+			? validMinorsFor(lineMajor, geniusDevice.radioModule.model) ?? [...LINE_MINORS]
+			: [...LINE_MINORS]
 	);
 	$effect(() => {
 		if (isOldModule && !availableLineMinors.includes(lineMinor)) {
@@ -163,7 +176,7 @@
 		}
 	});
 	const lineError = $derived(
-		isOldModule ? validateLine(lineMajor, lineMinor, geniusDevice.radioModule.model) : null
+		isOldModule && lineKnown ? validateLine(lineMajor, lineMinor, geniusDevice.radioModule.model) : null
 	);
 	const radioModuleSNRangeError = $derived(
 		!isAutoDetected && hasRadioModule && !inRange(geniusDevice.radioModule.sn, minSN, maxSN)
@@ -203,12 +216,24 @@
 				geniusDevice.radioModule.sn = 0;
 			}
 			if (isOldModule) {
-				geniusDevice.radioModule.lineCharacter = lineMajor;
-				geniusDevice.radioModule.lineNumber = lineMinor;
-				geniusDevice.radioModule.lineManual = true;
+				const sameModule = geniusDevice.radioModule.sn === savedRadioModuleSN;
+				// A rotary position the module told in a radio packet stays one as long as it is not
+				// changed here; anything else shown in the dialog counts as entered by hand.
+				const unchangedFromPacket =
+					lineFromPacket && lineMajor === savedLineCharacter && lineMinor === savedLineNumber;
+				if (lineKnown) {
+					geniusDevice.radioModule.lineCharacter = lineMajor;
+					geniusDevice.radioModule.lineNumber = lineMinor;
+					geniusDevice.radioModule.lineManual = !unchangedFromPacket;
+				} else {
+					// not known: no position is stored, the gateway takes it from the next radio packet
+					geniusDevice.radioModule.lineCharacter = undefined;
+					geniusDevice.radioModule.lineNumber = undefined;
+					geniusDevice.radioModule.lineManual = false;
+				}
 				// The alarm line ID was learned from the radio packets of this module and stays. If
 				// another module was entered, the gateway learns it again from that module's packets.
-				if (geniusDevice.radioModule.sn !== savedRadioModuleSN) {
+				if (!sameModule) {
 					geniusDevice.radioModule.lineId = 0;
 				}
 			}
@@ -368,17 +393,29 @@
 
 				{#if isOldModule}
 					<div transition:slide|local={{ duration: 300, easing: cubicOut }}>
-						<div class="alert alert-warning mt-2 gap-2 p-2">
-							<IconWarning class="h-5 w-5 shrink-0 mt-0.5" />
-							<span class="text-sm"
-								>This radio module does not report its alarm line. Set it to match the rotary
-								switch (letter + digit) on the module.</span
-							>
-						</div>
+						{#if lineFromPacket}
+							<div class="alert alert-info alert-soft mt-2 gap-2 p-2">
+								<InfoCircle class="h-5 w-5 shrink-0 mt-0.5" />
+								<span class="text-sm"
+									>The rotary position was taken from a radio packet of this module.</span
+								>
+							</div>
+						{:else}
+							<div class="alert alert-warning mt-2 gap-2 p-2">
+								<IconWarning class="h-5 w-5 shrink-0 mt-0.5" />
+								<span class="text-sm"
+									>An acoustic readout of this radio module does not report its rotary position.
+									You can set it to match the rotary switches (letter + digit) on the module, or
+									leave it open: the gateway takes it from the next radio packet of the module,
+									and corrects an entry that does not match.</span
+								>
+							</div>
+						{/if}
 						<div class="flex flex-col lg:flex-row lg:gap-4 mt-2">
 							<div class="flex-1">
 								<label class="label" for="lineMajor">Rotary Switch (major)</label>
 								<select class="select select-bordered w-full pl-3" id="lineMajor" bind:value={lineMajor}>
+									<option value={LINE_NOT_KNOWN}>Not known</option>
 									{#each LINE_MAJORS as m}
 										<option value={m} disabled={m === 'H' && !isHMajorAllowed(geniusDevice.radioModule.model)}
 											>{m}</option
@@ -388,7 +425,12 @@
 							</div>
 							<div class="flex-1">
 								<label class="label" for="lineMinor">Rotary Switch (minor)</label>
-								<select class="select select-bordered w-full pl-3" id="lineMinor" bind:value={lineMinor}>
+								<select
+									class="select select-bordered w-full pl-3"
+									id="lineMinor"
+									bind:value={lineMinor}
+									disabled={!lineKnown}
+								>
 									{#each availableLineMinors as n}
 										<option value={n}>{n}</option>
 									{/each}

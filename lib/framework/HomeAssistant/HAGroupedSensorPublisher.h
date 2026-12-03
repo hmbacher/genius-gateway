@@ -100,11 +100,16 @@ public:
      * @param extraConfig  optional lambda for fields not covered above
      *                     (value_template, unit_of_measurement, device_class, …);
      *                     state_topic and unique_id are pre-populated.
+     *
+     * The four texts are NOT copied: pass string literals (or texts that live as long as the
+     * publisher). A publisher per device with a dozen sensors used to copy the same texts for
+     * every device - each text of 15 to 31 characters a small heap block of its own, and blocks
+     * that small stay in internal RAM: 23 of them per smoke detector in the Genius Gateway.
      */
-    HAGroupedSensorPublisher &addSensor(const String &component,
-                                        const String &objectId,
-                                        const String &name,
-                                        const String &icon = "",
+    HAGroupedSensorPublisher &addSensor(const char *component,
+                                        const char *objectId,
+                                        const char *name,
+                                        const char *icon = "",
                                         HACategory category = HACategory::Control,
                                         ConfigBuilder extraConfig = {});
 
@@ -137,10 +142,10 @@ public:
 protected:
     struct Sensor
     {
-        String component;
-        String objectId;
-        String name;
-        String icon;
+        const char *component; ///< Not owned - see addSensor()
+        const char *objectId;
+        const char *name;
+        const char *icon;
         HACategory category;
         ConfigBuilder extraConfig;
     };

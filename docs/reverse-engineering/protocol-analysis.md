@@ -91,8 +91,8 @@ were captured from.
 | 14-17 | 4 | `XX XX XX XX`<br>*big endian* | Fwd-SN | Serial number[^2] of the FM Basis X radio module *forwarding* this packet.<br>The *first* packet has identical Org-SN and Fwd-SN fields. If other FM Basis X radio modules forward the packet (acting as routers), they insert their own serial number.
 | 18-21 | 4 | `XX XX XX XX`<br>*big endian* | Line-ID | The alarm line ID that this packet should affect.<br>Special IDs:<br>- `00 00 00 00 (0)`: The radio module is not (yet) assigned to any alarm line.<br>- `FF FF FF FF` (4294967295): Broadcast (all alarm lines) |
 | 22 | 1 | `0x0F - 0x00`<br>(`15 - 0`) | Hops | This appears to be a hop counter for forwarded packets, tracking the number of times the packet has been retransmitted. The original packet always contains `0x0F`, which is reduced to `0x0E` after the first forwarding. This suggests that the field is decremented by one with each subsequent forwarding. |
-| 23 | 1 | `XX` | | Sequence number - changes from one originated packet to the next. |
-| 24 | 1 | `XX` | Flags | Bit-fields: `(type & 3) << 5 \| (collective & 1) << 4 \| (fwd_class & 3) << 2 \| (flag01 & 3)`.<br>**Forward class** (bits 2-3): see [Forwarding](#forwarding-repeater-function). **Collective** (bit 4): the packet may cross to other lines as a [collective alarm](#collective-alarm-lines); the originator can set it in status changes and line tests. **flag01** (bits 0-1): `1` for commissioning, `0` for every other frame observed. **Type** (bits 5-6): `2` in most frames, `1` in the radio link supervision.<br>Observed values: **Alarm Line Commissioning `0x45`**, Line Test / Alarming `0x48`, ConfigCheckProbe `0x40`, Supervision Series `0x20` (forward class 0), Module Missing `0x24` (forward class 1). A status change sent as collective alarm would read `0x58`; it was not observed in a capture so far. |
+| 23 | 1 | `XX` | | Sequence number - counts up by one with every packet a module originates; a forwarded copy keeps it. It says nothing about the content: in the packets of one module during a network test it read `14` ([mount event](#mount-event): taken off its base), `15` (network test start), … `20` (stop), `21` (put back). |
+| 24 | 1 | `XX` | Flags | Bit-fields: `(type & 3) << 5 \| (collective & 1) << 4 \| (fwd_class & 3) << 2 \| (flag01 & 3)`.<br>**Forward class** (bits 2-3): see [Forwarding](#forwarding-repeater-function). **Collective** (bit 4): the packet may cross to other lines as a [collective alarm](#collective-alarm-lines); the originator can set it in status changes and line tests. **flag01** (bits 0-1): `1` for commissioning and in the [mount event](#mount-event) of an old FM Pro taken off its base, `0` for every other frame observed. **Type** (bits 5-6): `2` in most frames, `1` in the radio link supervision and the CommissioningProbe.<br>Observed values: **Alarm Line Commissioning `0x45`**, Line Test / Alarming `0x48`, **Line / Network Test of an old FM Pro with DIP 3 on `0x58`** (collective bit set, see [Tests on old modules](#tests-on-old-modules)), ConfigCheckProbe `0x40`, Supervision Series and CommissioningProbe `0x20` (forward class 0), Module Missing `0x24` (forward class 1). A status change sent as collective alarm would read `0x58` as well; that was not observed in a capture so far. |
 | 25 | 1 | `0x00` | | Unknown, seems to be constant |
 | 26 | 1 | `XX` | | First byte of the message body - a **family marker**: `0x55` = ConfigCheckProbe, `0x66` = CommissioningProbe / Line test, `0x00` = status change (alarm, faults), `0x33` = radio link supervision. The [message‑type](#message-type-byte) subtype follows at offset 27. |
 
@@ -123,6 +123,7 @@ the per-packet detail tables below the type is the offset-27 row (previously ann
 | `0x33` | `0x01` | 28 B | [Roll Call](#roll-call) (radio link supervision, FM Pro X) |
 | `0x33` | `0x02` | 32 B | [Module Missing](#module-missing) (radio link supervision, FM Pro X) |
 | `0x33` | `0x03` | 32 B | [Present](#present) (radio link supervision, FM Pro X) *(not yet observed in a capture)* |
+| `0x33` | `0x04` | 29 B | [Mount Event](#mount-event) - sent by an old FM Pro when its detector is taken off its base and when it is put back |
 | `0x11` | `0x00`, `0x01` | 30 B, 28 B | Sent by the supervision round - [partly understood](#other-telegrams-on-supervised-lines) |
 | `0x22` | `0x00` | 33 B | Line clock, sent by the supervision round - [see below](#other-telegrams-on-supervised-lines) |
 
@@ -261,7 +262,7 @@ The packet carries the change as a pair of masks over the same 16-bit flag field
 | `0x0004` | BattLow | Battery low |
 | `0x0008` | Radio | Radio link fault |
 | `0x0010` | Mute | A radio link or dismount fault was muted (informational) |
-| `0x0020` | Dismount | Smoke detector dismounted from its base |
+| `0x0020` | Dismount | Smoke detector dismounted from its base - raised by an old FM Pro only, see [Mount Event](#mount-event) |
 
 </div>
 
@@ -373,7 +374,7 @@ The radio modules send exactly three values in byte 28:
 The manufacturer states that a line test lasts about 15 minutes and a network test about 30 minutes, and the serial protocol between the Genius Port and its radio module knows exactly the test modes *no test*, *line test* and *network test*. The two durations match, which gives the assignment above.
 
 - **Confirmed by captures:** message family `0x66`, type `0x04`, 29 bytes, and the test mode values `0x04` and `0x06` on air.
-- **Derived, not confirmed on air:** which of the two values is the line test. The assignment follows from the durations, not from a named field.
+- **Confirmed on air:** a line test started with the test button of a detector sent `0x04`, a network test started with the button of its radio module `0x06` - on old FM Basis and old FM Pro modules ([#33](https://github.com/hmbacher/genius-gateway/issues/33), see [below](#tests-on-old-modules)).
 
 Up to v1.5.0 Genius Gateway treated byte 28 as a start/stop flag with `0x06` as the start, and its **Start Line Test** action sent `0x06` - by the assignment above a network test. Since v1.6.0 it sends `0x04`.
 
@@ -382,6 +383,53 @@ Up to v1.5.0 Genius Gateway treated byte 28 as a start/stop flag with `0x06` as 
     02 CC 18 00 FF FF FF FF 00 ss ss ss ss 00 ss ss ss ss ll ll ll ll 0F 5B 48 00 66 04 04
     ```
     Family `0x66`, type `0x04`, test mode `0x04` (line test), flags `0x48` (forward class 2). The serial number of the radio module (`ss`) and the alarm line ID (`ll`) are left out.
+
+##### Line test and network test on old modules {#tests-on-old-modules}
+
+Captured on a line of twelve detectors with old FM Basis, old FM Pro and FM Pro X modules, all set to A.1
+([#33](https://github.com/hmbacher/genius-gateway/issues/33)). Both tests are started on a detector that is taken off
+its base, and the button decides which of the two it is:
+
+- the **test button of the detector** starts a **line test** (test mode `0x04`),
+- the **button of its radio module** starts a **network test** (test mode `0x06`).
+
+| Packet | Sent by | Test mode | Flags |
+|:--|:--|:--:|:--:|
+| Line test start | test button, detector with an old FM Basis | `0x04` | `0x48` |
+| Network test start | module button, detector with an old FM Basis | `0x06` | `0x48` |
+| Network test start | module button, detector with an old FM Pro, DIP 3 on | `0x06` | `0x58` |
+| Stop | module button of a detector with an old FM Pro, while a network test runs | `0x00` | `0x58` |
+| Line test start and stop | Genius Gateway, line setting A.1 | `0x04` / `0x00` | `0x48` |
+
+- **Forwarding.** Every module forwarded each start and stop once, with its own line code `01` in `Fwd-Line`. The
+  line test of the gateway was forwarded by all twelve modules, start and stop.
+- **Collective bit.** It comes from DIP switch 3 (*Send Collective Alarm*) of the sending module, in start and stop
+  alike, not from the kind of test: the old FM Basis, which has no DIP switches, sent `0x48` for both tests. See
+  [Collective alarm lines](#collective-alarm-lines).
+- **Probe exchange after every start.** After a line test or network test start - the line test of the gateway
+  included - each module sends a [CommissioningProbe](#commissioningprobe-request) request once it has forwarded the
+  start, and every module answers each request it hears. After the gateway's line test each of the twelve modules
+  answered all eleven others. So the exchange is not what makes a network test; what differs apart from the duration
+  is open.
+- **Ending a line test.** A line test started on a detector was not ended by the test button of another detector, and
+  pressing the same test button again sent a new start (with a new sequence number). The stop `0x00` ends either
+  test: the reporter got one from the module button of the detector that had started the line test - a network test
+  start followed by a stop. The *Stop Line Test* of the gateway sends the same stop.
+- **Taken off its base.** A detector with an old FM Pro sends a [mount event](#mount-event) when it is taken
+  off its base and when it is put back. Since both tests are started on a detector off its base, these telegrams
+  bracket every test started on such a detector.
+
+!!! example "Test packets on the line set to A.1"
+    ```
+    02 CC 18 01 FF FF FF FF 01 ss ss ss ss 01 ss ss ss ss 56 08 E5 E6 0F D3 48 00 66 04 04
+    02 CC 18 01 FF FF FF FF 01 ss ss ss ss 01 ss ss ss ss 56 08 E5 E6 0F CA 48 00 66 04 06
+    02 CC 18 01 FF FF FF FF 01 ss ss ss ss 01 ss ss ss ss 56 08 E5 E6 0F 27 58 00 66 04 00
+    02 CC 18 01 FF FF FF FF 01 FF FF FF FE 01 ss ss ss ss 56 08 E5 E6 0E 1A 48 00 66 04 04
+    ```
+    Line test start (test button, old FM Basis), network test start (module button, old FM Basis), stop (module
+    button, old FM Pro with DIP 3 on), and the line test start of a Genius Gateway (`FF FF FF FE`) as an FM Pro X
+    forwarded it (`Hops` `0E`). Line `0x5608E5E6`, line code `01` (A.1); the serial numbers of the modules (`ss`) are
+    left out. Captures by aoswald82.
 
 ##### Basic properties
 
@@ -411,7 +459,7 @@ Field            | Rem-TX |                             |   Org-SN    |    |   F
 
 #### CommissioningProbe Request
 
-This exchange runs **during commissioning**. After the initiating module broadcasts the [Alarm Line Commissioning](#alarm-line-commissioning) packet (the line assignment), it - and other involved modules - broadcast a **CommissioningProbe Request**, and every **directly reachable** module replies with a back-addressed [CommissioningProbe Response](#commissioningprobe-response) (`Req-SN` = the requester). It is a **direct-range reachability enumeration** (not forwarded, `Hops = 0`) - a broadcast *"who is reachable?"* - rather than a targeted request/response. (The name reflects this observed role.)
+This exchange runs **during commissioning** and **after the start of a line test or network test**. After the initiating module broadcasts the [Alarm Line Commissioning](#alarm-line-commissioning) packet (the line assignment), it - and other involved modules - broadcast a **CommissioningProbe Request**, and every **directly reachable** module replies with a back-addressed [CommissioningProbe Response](#commissioningprobe-response) (`Req-SN` = the requester). It is a **direct-range reachability enumeration** (not forwarded, `Hops = 0`) - a broadcast *"who is reachable?"* - rather than a targeted request/response. (The name reflects the role it was first observed in; the same exchange follows every [line or network test start](#tests-on-old-modules).)
 
 ##### Observations
 
@@ -420,6 +468,8 @@ These packets occur in connection with commissioning. Once the initiating radio 
 Since many residential units in my apartment complex are equipped with smoke detectors from the [Hekatron Genius Plus X :material-open-in-new:](https://www.hekatron-brandschutz.de/produkte/rauchmelder/produkte/genius-plus-x){ target=_blank} system, my current assumption is that the [CommissioningProbe Response Packets](#commissioningprobe-response) could originate from smoke detectors (i.e. their radio modules) belonging to my neighbors. It may also specifically be their *unnetworked* smoke detectors, i.e., those that are installed in the base but for which commissioning (to register them in an alarm line) has not been performed.
 
 Furthermore, it appears that each radio module (in its own smoke detector network) that either receives the CommissioningProbe Request or is involved in the ongoing commissioning also sends the CommissioningProbe Request itself (not forwarding it, but initiating it with its own serial number). Each radio module that sent a CommissioningProbe Request itself responded to the other requests with its own [CommissioningProbe Response](#commissioningprobe-response).
+
+On a line of old FM Basis, old FM Pro and FM Pro X modules ([#33](https://github.com/hmbacher/genius-gateway/issues/33)) the exchange followed every [test start](#tests-on-old-modules) - line test and network test started on a detector, and the line test of a Genius Gateway: each module sent a request after it had forwarded the start, and every module answered each request it heard. After a network test start the twelve modules sent 112 responses within about a minute; after the gateway's line test each of them answered all eleven others. Request and response carried `Line-ID` = `FF FF FF FF`, the module's own line code at the offsets 3, 8 and 13 and flags `0x20` (forward class 0). The `Line-ID` is therefore not what limits who answers - which fits the answers from neighbouring installations above and the observation in #33 that detectors of different lines answer each other's requests. By the [receive rule](#receiving) the line code still has to match; that was not checked for this exchange.
 
 !!! tip "Hypothesis"
     Since this packet type is not forwarded by other radio modules, only smoke detectors within direct transmission/reception range of the initiating module can respond. Thus, this part of the protocol could serve to allow smoke detectors to detect all other directly reachable smoke detectors in their vicinity.
@@ -870,6 +920,79 @@ The family `0x11` is not specific to the FM Pro X: FM Basis X modules can send b
 (`0x11/0x00` with a 16-bit value, `0x11/0x01` without payload). What family `0x11` means beyond the supervision round
 is open.
 
+#### Mount Event (old FM Pro) {#mount-event}
+
+An old FM Pro tells that its smoke detector was taken off its base and that it was put back. The telegram shares the
+family `0x33` with the radio link supervision but has nothing to do with it.
+
+##### Observations
+
+- Seen in two captures of an old FM Pro on a line set to A.1: once around a network test started on the detector,
+  once when the detector was only taken off its base and put back after 18 s, without pressing a button.
+- **Taken off its base** (`0x01`): flags `0x41`, a long burst - about 360 copies within 3 s of a burst of about
+  6 s (`Rem-TX` `0x18CC` = 6348 ms).
+- **Put back** (`0x00`): flags `0x20`, a short burst of about 25 copies (`Rem-TX` 427 ms).
+- Not forwarded: every copy came straight from the old FM Pro (`Hops` `0F`), although the line had eleven more
+  modules.
+- An old FM Basis on the same line was not seen sending it, and neither were FM Basis X or FM Pro X modules.
+- Taking the detector off for 18 s sent no [status change](#status-change) with the Dismount flag `0x0020`.
+
+##### What is known and what is open
+
+- According to the manufacturer, dismount detection (*Demontageerkennung*) is a function of the old FM Pro only: an
+  FM Pro X signals a dismounting only when an old FM Pro on the line triggers it, and then the detectors flash every
+  8 s and beep twice every 48 s[^3]. Since the mount event is not forwarded, that signal presumably travels as the
+  Dismount flag `0x0020` of a status change, which is forwarded. Such a status change has not been captured yet.
+- When an old FM Pro raises the Dismount flag - after how long off its base, whether a DIP switch decides - and what
+  clears it again is open. The mount event is not the flag: putting the detector back sends `0x00`, which says nothing
+  about the flag.
+- A third value, `0x02` (*removed*), is known but has not been seen on air. What it stands for beyond its name is
+  open; a longer time off the base is a guess.
+
+##### What Genius Gateway does with it
+
+- The detector of the sending radio module gets an entry in its activity log: *Taken off its base*, *Put back on its
+  base* or *Removed*. The copies of one event are one entry.
+- The status flags are left alone: the *Dismounted* status follows the status changes only.
+- The packet visualizer names the three telegrams *Taken Off Base*, *Put Back on Base* and *Detector Removed*. The
+  telegram names the module's line, so the alarm line of the detector is learned from it as from other frames.
+
+##### Basic properties
+
+- Overall packet length: **29 bytes**
+- Repetitions: about **360** (taken off its base), about **25** (put back)
+- Forwarded within network: **no**
+
+##### Compact view (complete)
+
+```
+Byte offset |  0 |  1-2  |  3 |  4 |  5 |  6 |  7 |  8 |    9-12     | 13 |    14-17    |    18-21    |  22  | 23 | 24 | 25 | 26 | 27 |  28   |
+Value (hex) | 02 | XX XX | XX | FF | FF | FF | FF | XX | XX XX XX XX | XX | XX XX XX XX | XX XX XX XX |  0F  | XX | XX | 00 | 33 | 04 |  XX   |
+Field            | Rem-TX |Line|                       |   Org-SN    |Line|   Fwd-SN    |   Line-ID   | Hops |    |Flags|   |Fam.|Type| Event |
+```
+
+##### Detailed explanation (delta)
+
+<div class="pckt-table" markdown>
+
+| Offset | Length<br>(bytes) | Value | Field | Purpose/Description |
+|:------:|:-----------------:|:-----:|:------|:--------------------|
+| *0-25* | *26* | | | *See [Base Packet Structure](#base-packet-structure) for details on the common packet part.* `Org-SN` and `Fwd-SN` are the old FM Pro, the line codes its rotary position. |
+| 24 | 1 | `0x41` / `0x20` | Flags | `0x41` when taken off its base (type bits 2, flag01 1), `0x20` when put back (type bits 1). Forward class 0 in both. |
+| 26 | 1 | `0x33` | Family | See [Message Type Byte](#message-type-byte). |
+| 27 | 1 | `0x04` | Type | Mount event. |
+| 28 | 1 | `XX` | Event | `0x00`: put back on its base (mounted)<br>`0x01`: taken off its base (dismounted)<br>`0x02`: removed - not seen on air |
+
+</div>
+
+!!! example "Taken off its base and put back"
+    ```
+    02 CC 18 01 FF FF FF FF 01 ss ss ss ss 01 ss ss ss ss 56 08 E5 E6 0F 42 41 00 33 04 01
+    02 AB 01 01 FF FF FF FF 01 ss ss ss ss 01 ss ss ss ss 56 08 E5 E6 0F 43 20 00 33 04 00
+    ```
+    An old FM Pro on line `0x5608E5E6`, line code `01` (A.1), sequence numbers `42` and `43`; the serial number of the
+    module (`ss`) is left out. Capture by aoswald82.
+
 ## Line Addressing: Line Code and Line-ID {#line-addressing-fm-basis-x-vs-old-fm-basis}
 
 A radio module belongs to its line by **two** values, and a packet has to match both of them:
@@ -904,7 +1027,10 @@ the second one (`0`–`9`).
 | every line (`Dst-Line` only) | `0xFF` |
 
 Seen in captures: `0x00` in all packets of FM Basis X modules, `0x03` at the offsets 3, 8 and 13 in the packets of
-two FM Pro X modules (see the examples under [Radio Link Supervision](#radio-link-supervision)). The same byte appears
+two FM Pro X modules (see the examples under [Radio Link Supervision](#radio-link-supervision)), and `0x01` at the
+offsets 3, 8 and 13 in all packets of a line of old FM Basis, old FM Pro and FM Pro X modules set to A.1 - in the
+copies the modules forwarded as well ([#33](https://github.com/hmbacher/genius-gateway/issues/33), see
+[Tests on old modules](#tests-on-old-modules)). The same byte appears
 in the [acoustic readout](acoustic-readout.md) (byte 29) and in the [ConfigCheckProbe response](#configcheckprobe)
 (offset 30).
 
@@ -950,13 +1076,19 @@ carries the collective bit (bit 4 of `Flags`, offset 24) and the two line codes 
 - H.3, H.6, H.8 and H.9 are paired with nothing.
 - The `Line-ID` is not compared for a collective packet.
 
-Collective packets were not captured so far; nothing of this was verified on air.
+The collective bit was seen on air in the [test packets](#tests-on-old-modules) of an old FM Pro with DIP switch 3
+(*Send Collective Alarm*) on - start and stop of a network test, flags `0x58` - while an old FM Basis, which has no DIP
+switches, sent `0x48` for the same tests ([#33](https://github.com/hmbacher/genius-gateway/issues/33)). So the
+switch acts on test packets as well, not only on alarms. Whether a collective packet really crosses to another line,
+and the pairing above, were not verified on air.
 
 ### FM Basis X
 
 - No rotary switches: the line code is permanently `0x00` (A.0). No DIP switches either, so no collective alarm.
 - It follows that FM Basis X modules only work together with modules whose rotary switches are set to A.0 - the
-  manufacturer's rule for mixed operation with old modules.[^3]
+  manufacturer's rule for mixed operation with old modules.[^3] The rule comes from the fixed line code, not from the
+  generations: old FM Basis / FM Pro and FM Pro X modules work together on other positions as well - observed on a
+  line set to A.1 ([#33](https://github.com/hmbacher/genius-gateway/issues/33)).
 - Over smartsonic [acoustic readout](acoustic-readout.md), bytes 25–28 carry the commissioned 32-bit `lineId`
   (non-zero once commissioned; `0` = unassigned) and byte 29 the line code.
 
@@ -965,38 +1097,44 @@ Collective packets were not captured so far; nothing of this was verified on air
 - Two rotary switches (letter `A–G`/`H`, number `0–9`; the manufacturer speaks of up to 70 lines). Factory default
   is A.0.
 - The modules are **commissioned by radio as well**, and the commissioning gives them a 32-bit `Line-ID`. Reported for
-  an installation with FM Pro modules and a used FM Basis from 2014 ([#33](https://github.com/hmbacher/genius-gateway/issues/33)):
-    - A module that is inserted with its rotary switches set like those of the others (A.1) does **not** join their line. Its `Line-ID` is `0` ("not set"), and it starts a commissioning of its own.
-    - A commissioning started on a detector that already belongs to the line takes new modules into that line: they adopt its `Line-ID`. A commissioning started on a new detector opens a **new line with a new `Line-ID`** - with the rotary switches unchanged.
+  an installation with old FM Pro and FM Basis modules ([#33](https://github.com/hmbacher/genius-gateway/issues/33)):
+    - A module that is inserted with its rotary switches set like those of the others (A.1) does **not** join their line by that alone. Its `Line-ID` stays `0` ("not set") until it is commissioned.
+    - A commissioning started on a detector that already belongs to the line takes new modules into that line: they adopt its `Line-ID` - the procedure of the manufacturer's manual. A commissioning started on a new detector opens a **new line with a new `Line-ID`** - with the rotary switches unchanged.
     - So the rotary position alone does not make a line. As on the X generation, both values count.
-- Over smartsonic, an old module transmits **only its type and serial number** - *not* the radio dataset. The acoustic `lineId` (bytes 25–28) reads **`0`**. The `Line-ID` of an old module is therefore only visible **on air**, in the packets it sends.
-- Open: whether old modules carry their line code at the offsets 3, 8 and 13 like the X generation was not checked against a capture yet.
+    - Old FM Basis, old FM Pro and FM Pro X modules can be commissioned into one line and share its `Line-ID`.
+- Old modules carry their line code at the offsets 3, 8 and 13 like the X generation: `0x01` in every packet of a line set to A.1, also in the copies they forward ([#33](https://github.com/hmbacher/genius-gateway/issues/33)).
+- Over smartsonic, an old module transmits **only its type and serial number** - *not* the radio dataset. The acoustic `lineId` (bytes 25–28) reads **`0`**. The `Line-ID` and the line code of an old module are therefore only visible **on air**, in the packets it sends.
+- An old FM Pro sends a [mount event](#mount-event) (`0x33/0x04`) when its detector is taken off its base and when it is put back. An old FM Basis was not seen sending it; dismount detection is a function of the old FM Pro only[^3].
+- Line test and network test are started on a detector taken off its base - the test button starts the line test, the button of the radio module the network test, see [Tests on old modules](#tests-on-old-modules).
 
 ### Observed Line-IDs
 
 | Radio module | Rotary position | `Line-ID` (hex) | `Line-ID` (dec) |
 |---|:---:|:---:|:---:|
 | old FM Basis | A.0 | `0xD7F75240` | 3623309888 |
-| FM Pro (see #33) | A.1 | `0x5608E5E6` | 1443423718 |
+| old FM Basis, old FM Pro and FM Pro X on one line (see #33) | A.1 | `0x5608E5E6` | 1443423718 |
 | FM Basis X | A.0 (fixed) | `0xA9B22DF3` | 2847026675 |
 
 ### What the gateway makes of it
 
 - **Receiving.** The gateway listens to every packet, whatever its line code and `Line-ID`. It keys alarm lines on
-  the `Line-ID`. The line code of the originator (`Org-Line`) gives the line setting of a detector with an
-  *FM Pro X* or a module of unknown type, and of an alarm line that is added from the packet or whose detectors do
-  not tell it - never from a packet originated by a gateway. The [packet visualizer](../features/packet-visualizer.md)
+  the `Line-ID`. The line code of the originator (`Org-Line`) gives the line setting of a detector with any radio
+  module but the *FM Basis X* (fixed to A.0) - the old FM Basis / FM Pro included, also over a rotary position entered
+  by hand that does not match -, and of an alarm line that is added from the packet or whose detectors do not tell
+  it - never from a packet originated by a gateway. The [packet visualizer](../features/packet-visualizer.md)
   shows all three line codes.
 - **Alarm line of a detector.** It is **taken over from the radio packets of its module**: an alarm, a status change,
-  a line test or a telegram of the radio link supervision names the `Line-ID`. For old modules that is the only
-  source, see [Device Management](../features/device-management.md#detectors-with-an-old-radio-module). Their rotary
-  position is entered by hand.
+  a line test or a telegram of the radio link supervision names the `Line-ID` and the line code. For old modules that
+  is the only source, see [Device Management](../features/device-management.md#detectors-with-an-old-radio-module).
+  Until their first packet their rotary position can be entered by hand.
 - **Transmitting.** Line test, fire alarm and commissioning packets of the gateway carry the
   [line setting](../features/alarm-lines-management.md#line-setting) of the alarm line at the offsets 3, 8 and 13.
-  Up to v1.6.0 it was always `0x00` (A.0), and by the receive rule above modules set to another rotary position did
+  Up to v1.5.0 it was always `0x00` (A.0), and by the receive rule above modules set to another rotary position did
   not accept them - observed with the line code the other way round: a line test start with the line code `0x01`
   was ignored by a line set to A.0 (see [Receiving](#receiving)). It fits the report in #33 that a commissioning
-  started by the gateway had no effect on a line set to A.1. The range test is not affected: its [ConfigCheckProbe](#configcheckprobe) addresses every line.
+  started by the gateway had no effect on a line set to A.1 - confirmed by the reporter. With the line setting A.1 the
+  line test of the gateway reached that line: all twelve modules, old and X, forwarded start and stop
+  ([#33](https://github.com/hmbacher/genius-gateway/issues/33)). The range test is not affected: its [ConfigCheckProbe](#configcheckprobe) addresses every line.
 - Old modules were observed **not** to answer the [ConfigCheckProbe](#configcheckprobe) of the range test.
 
 [^1]: See [Packet Fragmentation](#packet-fragmentation) section for details on the 64-byte total packet size limit that constrains the maximum payload to 59 bytes in practice.

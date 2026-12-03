@@ -164,9 +164,12 @@
 						<Info class="h-6 w-6 shrink-0" />
 						<div>
 							<p>No Genius devices set up yet.</p>
-							<p>
-								Wanna <a class="link" href="/gateway/smoke-detectors">add some smoke detectors</a> now?
-							</p>
+							{#if $user.admin}
+								<!-- the smoke detector list is for administrators -->
+								<p>
+									Wanna <a class="link" href="/gateway/smoke-detectors">add some smoke detectors</a> now?
+								</p>
+							{/if}
 						</div>
 					</div>
 				</div>

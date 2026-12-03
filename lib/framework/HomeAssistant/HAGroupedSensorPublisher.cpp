@@ -40,14 +40,15 @@ HAGroupedSensorPublisher::~HAGroupedSensorPublisher()
     }
 }
 
-HAGroupedSensorPublisher &HAGroupedSensorPublisher::addSensor(const String &component,
-                                                              const String &objectId,
-                                                              const String &name,
-                                                              const String &icon,
+HAGroupedSensorPublisher &HAGroupedSensorPublisher::addSensor(const char *component,
+                                                              const char *objectId,
+                                                              const char *name,
+                                                              const char *icon,
                                                               HACategory category,
                                                               ConfigBuilder extraConfig)
 {
-    _sensors.push_back({component, objectId, name, icon, category, extraConfig});
+    _sensors.push_back({component != nullptr ? component : "", objectId != nullptr ? objectId : "",
+                        name != nullptr ? name : "", icon != nullptr ? icon : "", category, extraConfig});
     return *this;
 }
 
@@ -138,10 +139,10 @@ void HAGroupedSensorPublisher::_publishSensorConfig(const Sensor &sensor)
     config["state_topic"] = _sharedStateTopicRel();
     config["unique_id"]   = _haService->uniqueIdPrefix(_deviceId()) + "_" + sensor.objectId;
 
-    if (!sensor.name.isEmpty())
+    if (sensor.name[0] != '\0')
         config["name"] = sensor.name;
 
-    if (!sensor.icon.isEmpty())
+    if (sensor.icon[0] != '\0')
         config["icon"] = sensor.icon;
 
     switch (sensor.category)

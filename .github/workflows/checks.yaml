@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r tests/regression/requirements.txt
-      - run: python -m pytest test_guard.py test_snapshot.py test_api_reference.py
+      - run: python -m pytest test_guard.py test_snapshot.py test_api_reference.py test_rx_task_logging.py test_github_limit.py
         working-directory: tests/regression
 
   native:
@@ -26,6 +26,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: g++ -std=c++17 -Wall -Wextra -I src tests/native/test_tree.cpp -o "$RUNNER_TEMP/test_tree"
       - run: '"$RUNNER_TEMP/test_tree"'
+      - run: g++ -std=c++17 -Wall -Wextra -I src tests/native/test_packets.cpp src/GeniusPacket.cpp -o "$RUNNER_TEMP/test_packets"
+      - run: '"$RUNNER_TEMP/test_packets"'
+      - run: g++ -std=c++17 -Wall -Wextra -I src tests/native/test_status.cpp -o "$RUNNER_TEMP/test_status"
+      - run: '"$RUNNER_TEMP/test_status"'
 
   frontend:
     name: Frontend - svelte-check

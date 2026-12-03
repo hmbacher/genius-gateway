@@ -9,6 +9,7 @@
 	import Spinner from '$lib/components/Spinner.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import { notifications } from '$lib/components/toasts/notifications';
+	import { githubFailureText } from '$lib/utils/githubRelease';
 	import Github from '~icons/tabler/brand-github';
 	import CloudDown from '~icons/tabler/cloud-download';
 	import Cancel from '~icons/tabler/x';
@@ -49,7 +50,8 @@
 			const results = await githubResponse.json();
 
 			if (results.success === false) {
-				localError = results.error || 'Backend could not reach GitHub API';
+				// not reachable, or GitHub's limit of requests used up: the gateway tells them apart
+				localError = githubFailureText(results);
 				throw new Error(localError);
 			}
 
@@ -281,8 +283,7 @@
 			<div class="flex flex-col">
 				<span class="font-bold">Unable to fetch firmware releases</span>
 				<span class="text-sm">
-					{errorMessage ||
-						'Backend cannot reach GitHub. Check internet connection and firewall settings.'}
+					{errorMessage || 'The gateway could not get the releases from GitHub.'}
 				</span>
 			</div>
 		</div>

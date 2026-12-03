@@ -14,6 +14,7 @@
  **/
 
 #include <RestartService.h>
+#include <DeferredWriter.h>
 
 // Static member initialization
 PsychicHttpServer *RestartService::_server = nullptr;
@@ -65,6 +66,9 @@ void RestartService::_restartTask(void *param)
     // Let the calling handler return so the httpd thread is free to
     // process the shutdown message.
     vTaskDelay(pdMS_TO_TICKS(200));
+
+    // What the writer task has not written yet goes to flash before the restart
+    DeferredWriter::flush();
 
 #if FT_ENABLED(FT_MQTT)
     // Gracefully disconnect the MQTT client before killing WiFi.

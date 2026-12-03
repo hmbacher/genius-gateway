@@ -176,7 +176,7 @@ A radio module accepts a packet only if it carries both its alarm line ID and it
 
 | Line setting | Where it comes from | Shown as | Tooltip |
 |---|---|---|---|
-| **Automatic** (default) | The smoke detectors of the line: an *FM Basis X* is A.0, an *FM Pro X* tells it in an acoustic readout or in its radio packets, an old module by the rotary position entered by hand. Detectors set differently: the most frequent line setting is used | <span class="gg-badge gg-badge--neutral">A.3</span>, or <span class="gg-line-muted">A.0</span> for a line of *FM Basis X* modules only | "From the smoke detectors of this line", or "FM Basis X - fixed to A.0" |
+| **Automatic** (default) | The smoke detectors of the line: an *FM Basis X* is A.0, an *FM Pro X* tells it in an acoustic readout or in its radio packets, an old module in its radio packets or by the rotary position entered by hand. Detectors set differently: the most frequent line setting is used | <span class="gg-badge gg-badge--neutral">A.3</span>, or <span class="gg-line-muted">A.0</span> for a line of *FM Basis X* modules only | "From the smoke detectors of this line", or "FM Basis X - fixed to A.0" |
 | **Automatic, not known** | No smoke detector of the line tells it, e.g. a line without registered detectors. The gateway sends for A.0 - and takes the line setting from the next radio packet of the line, which then counts as *taken from a radio packet* | <span class="gg-line-muted">A.0</span> | "Not known from the smoke detectors of this line - A.0 is used" |
 | **Set by hand** | Selected in the [edit dialog](#editing-an-alarm-line) | <span class="gg-badge gg-badge--primary">A.3</span> | "Set by hand" |
 | **Taken from a radio packet** | The packet that added the line [automatically](#automatic-alarm-line-discovery), or the first packet of a line whose detectors did not tell it | <span class="gg-badge gg-badge--secondary">A.3</span> | "Taken from a radio packet of this line" |
@@ -203,6 +203,9 @@ To remove an alarm line from the system:
 !!! warning "Consequences"
     Deleting an alarm line does not affect the physical smoke detector configuration - devices will continue operating on their configured alarm line ID.
 
+!!! warning "While the MQTT connection is down"
+    With the Home Assistant integration enabled, the gateway tells Home Assistant over MQTT that an alarm line is gone. If MQTT is switched on but the broker is not connected, it cannot, and the device of the line stays in Home Assistant. The confirmation dialog then warns and names the line: **Abort** and delete it once MQTT is connected again, or go on and remove the device in Home Assistant by hand. Loading alarm lines from a file warns the same way about the lines it removes.
+
 ## Import and Export
 
 ### Exporting Alarm Lines to File
@@ -217,14 +220,18 @@ This file contains all alarm line configurations and can be used for backup or m
 ### Importing Alarm Lines from File
 
 !!! warning "Import Replaces All Alarm Lines"
-    Importing alarm lines **replaces** the current configuration entirely. All existing alarm lines will be overwritten with the imported data.
+    Importing alarm lines **replaces** the current configuration entirely. All existing alarm lines will be overwritten with the imported data. An alarm line that is not in the file is removed - and with it its device in Home Assistant.
 
 To restore alarm lines from a previously exported file:
 
 1. Click the :tabler-folder-open: **Load alarm lines from file** button in the top-right corner
 2. Select a valid alarm lines file from your computer
-3. The gateway validates and imports the configuration
-4. All existing alarm lines are replaced with the imported ones
+3. If the gateway already has alarm lines, a dialog asks before anything is replaced. It tells how many alarm lines the file holds and lists the alarm lines of the gateway that would be **removed** (not in the file) or **renamed**. **Abort** leaves everything as it is
+
+    ![Question before the alarm lines are replaced](../assets/images/software/gg-gateway-alarm-lines-replace.png){ .off-glb }
+
+4. The gateway validates and imports the configuration
+5. All existing alarm lines are replaced with the imported ones
 
 ## Alarm Line Actions
 
@@ -255,7 +262,7 @@ Every smoke detector **already assigned to this alarm line** then enters commiss
 Initiates a line test on the selected alarm line. This command triggers all smoke detectors on the line to perform a coordinated test sequence, which the manufacturer states to last about 15 minutes unless it is stopped.
 
 !!! info "Line test, not network test"
-    The radio protocol knows two tests that share one packet: the **line test** (about 15 minutes) and the **network test** (about 30 minutes). Up to v1.5.0 this action sent the value that - as far as the protocol is understood today - starts a network test. Since v1.6.0 it starts a line test. See [Line Test / Network Test](../reverse-engineering/protocol-analysis.md#line-test-startstop).
+    The radio protocol knows two tests that share one packet: the **line test** (about 15 minutes) and the **network test** (about 30 minutes). Up to v1.5.0 this action sent the value that starts a network test - a network test started by hand on a smoke detector sends the same value. Since v1.6.0 it starts a line test. See [Line Test / Network Test](../reverse-engineering/protocol-analysis.md#line-test-startstop).
 
 1. Click the :tabler-location: **Start line test** button
 2. A confirmation dialog appears

@@ -10,8 +10,16 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", 
 SECRET_MARKERS = ("PASSWORD", "TOKEN", "SECRET")
 
 
+class Secret(str):
+    """A password or token: a str whose repr never shows it. A failing test prints the arguments of every
+    function in its traceback - a plain str passed on as an argument would end up in the report."""
+
+    def __repr__(self):
+        return "'***'"
+
+
 class BenchEnv(dict):
-    """The bench settings. Printing it never shows a secret."""
+    """The bench settings. Printing it never shows a secret, nor does a secret value taken from it."""
 
     def __init__(self, path):
         super().__init__()
@@ -21,7 +29,8 @@ class BenchEnv(dict):
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, value = line.split("=", 1)
-            self[key.strip()] = value.strip().strip('"').strip("'")
+            key, value = key.strip(), value.strip().strip('"').strip("'")
+            self[key] = Secret(value) if any(m in key for m in SECRET_MARKERS) else value
 
     def first(self, *keys, default=""):
         """Value of the first key that is set - new names first, older names as fallback."""

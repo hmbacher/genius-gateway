@@ -29,6 +29,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <freertos/idf_additions.h>
 #include <ESP32SvelteKit.h>
 #include <WSLogger.h>
 #include <VisualizerSettingsService.h>
@@ -52,6 +54,17 @@
 #define RX_TASK_CORE_AFFINITY 1  ///< CPU core affinity for RX task (0 or 1)
 #define RX_TASK_NAME "genius-rx" ///< Name identifier for RX task
 
+#define HANDLE_TASK_STACK_SIZE 5120         ///< Stack size of the task that handles the packets, in bytes
+#define HANDLE_TASK_PRIORITY 19             ///< Right below the reception: handling comes before everything else
+#define HANDLE_TASK_NAME "genius-handle"    ///< Name of the task that handles the packets
+#define HANDLE_QUEUE_LENGTH 256             ///< New packets that can wait to be handled (20 KB of PSRAM)
+#define HANDLE_QUEUE_LENGTH_NO_PSRAM 32     ///< ... on a board without PSRAM (2.5 KB)
+
+/// What the packet reception changes in the device list or the alarm lines is written to flash by the
+/// writer task - at the latest this long after the first change that is not saved yet. The start and
+/// the end of an alarm are written at once.
+#define GATEWAY_PERSISTENCE_MAX_DELAY_MS 5000
+
 /* Frame layout, packet types and classification: see GeniusPacket.h */
 
 #define EXTRACT32(buffer, pos) (__ntohl(*(uint32_t *)&buffer[pos])) ///< Extract 32-bit value with network byte order conversion
@@ -74,6 +87,7 @@
 #define GATEWAY_SERVICE_PATH_PROBE_STOP "/rest/config-check-probe/stop"             ///< POST: finalize the running survey now (keep + persist responders)
 #define GATEWAY_SERVICE_PATH_PROBE_CANCEL "/rest/config-check-probe/cancel"         ///< POST: abort the running ConfigCheckProbe survey (discard)
 #define GATEWAY_SERVICE_PATH_PROBE_DISCOVERED "/rest/config-check-probe/discovered" ///< GET: last survey's unknown (discovered) responders
+#define GATEWAY_SERVICE_PATH_RADIO_STATISTICS "/rest/cc1101/statistics"             ///< GET: what the reception counted since the start
 #define CONFIG_CHECK_PROBE_SWEEPS 2            ///< Broadcast sweeps per survey
 #define CONFIG_CHECK_PROBE_COLLECT_MS 30000    ///< Active-listening window after each sweep (ms)
 #define CONFIG_CHECK_PROBE_MAX_RESPONDERS 64   ///< Cap on distinct responders collected per survey
@@ -95,6 +109,7 @@ public:
   GeniusGateway(ESP32SvelteKit *sveltekit);
 
   static TaskHandle_t xRxTaskHandle;
+  static TaskHandle_t xHandleTaskHandle; ///< The task that handles the packets the reception task hands on
 
   /// Initialize the genius gateway service
   void begin();
@@ -121,6 +136,11 @@ private:
 
   uint32_t _lastPacketHash; ///< Hash of last received packet for duplicate detection
   bool _hasLastPacketHash;  ///< Flag indicating if last packet hash is valid
+
+  QueueHandle_t _handleQueue = nullptr;       ///< New packets on their way from the reception to the handling task
+  std::atomic<uint32_t> _handleLeftOut{0};    ///< Packets not handed over because the queue was full
+  std::atomic<uint32_t> _repetitions{0};      ///< Packets that repeated the one before them (counted, not handled again)
+  uint32_t _handleLeftOutReported = 0;        ///< ... of which the log has been told (handling task only)
 
   TaskHandle_t _mqttPublishTaskHandle = nullptr; ///< Handle for persistent HA publish task
   TaskHandle_t _alarmEventTaskHandle = nullptr;  ///< Handle for the task that sends the alarm state to the web clients
@@ -153,6 +173,9 @@ private:
   /// Handle REST request for the last survey's discovered (unknown) responders
   esp_err_t _handleGetDiscovered(PsychicRequest *request);
 
+  /// GET handler: the counters of the reception since the start of the gateway
+  esp_err_t _handleGetRadioStatistics(PsychicRequest *request);
+
   /// Record one ConfigCheckProbe response into the active survey (dedup by SN, keep best RSSI)
   void _recordProbeResponse(const genius_packet_t *details, const cc1101_packet_t *packet);
 
@@ -184,6 +207,13 @@ private:
 
   /// Static wrapper for packet reception task
   static void _rx_packetsImpl(void *_this) { static_cast<GeniusGateway *>(_this)->_rx_packets(); }
+
+  /// Task: takes the new packets from the queue and handles them
+  void _handle_packets();
+  static void _handle_packetsImpl(void *_this) { static_cast<GeniusGateway *>(_this)->_handle_packets(); }
+
+  /// Handle one radio packet: what it says about its modules, their alarm line and their detectors
+  void _handlePacket(cc1101_packet_t &packet);
 
   /// HA publish loop (persistent task, woken by MQTT_PUBLISH_NOTIFY_* bits)
   void _mqttPublishTask();

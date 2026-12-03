@@ -131,5 +131,31 @@ def test_module_missing_and_present_name_the_module(visualizer, simulator):
     assert text is not None and LOCATIONS[A] in text and LOCATIONS[B] in text
 
 
+def test_mount_event_is_named(visualizer, simulator):
+    text = received(visualizer, simulator, sim.mount_event(A, sim.MOUNT_DISMOUNTED, line=LINE),
+                    "Regression visualizer: taken off its base", "Taken Off Base")
+    assert text is not None and "29 B" in text and "Off base" in text and LINE_NAME in text
+    text = received(visualizer, simulator, sim.mount_event(A, sim.MOUNT_MOUNTED, line=LINE),
+                    "Regression visualizer: put back", "Put Back on Base")
+    assert text is not None and "On base" in text
+    text = received(visualizer, simulator, sim.mount_event(A, sim.MOUNT_REMOVED, line=LINE),
+                    "Regression visualizer: removed", "Detector Removed")
+    assert text is not None and "Removed" in text
+
+
+def test_copies_of_a_frame_are_shown_once(visualizer, simulator):
+    """A module sends a frame many times. The visualizer shows the frame once and counts its copies (in detail,
+    without the radio: test_visualizer_copies.py). A detector the gateway does not know, so the frame changes
+    nothing there - after a change the gateway misses copies (rf/test_reception_after_a_change.py)."""
+    before = set(_packets(visualizer))
+    simulator.send(sim.status_change(900263, cleared_mask=sim.DEVICE_FAULT, line=LINE), "Regression visualizer: copies",
+                   repeat=6, settle=4)
+    new = [number for number, text in _packets(visualizer).items() if number not in before and "Status Change" in text]
+    assert len(new) == 1, "one packet for all copies"
+    chips = visualizer.locator(PACKET).filter(has_text=new[0] + " ").first.locator(".meta-data").all_text_contents()
+    counter = next(int(c.strip()[:-1]) for c in chips if c.strip().endswith("×"))
+    assert 2 <= counter <= 6, counter
+
+
 def test_no_page_errors(webui):
     assert webui.errors == []

@@ -31,6 +31,7 @@
 
 #include <HttpEndpoint.h>
 #include <FSPersistence.h>
+#include <MqttTopic.h>
 #include <SettingValue.h>
 #include <ESP32SvelteKit.h>
 
@@ -75,6 +76,36 @@ public:
 
     static StateUpdateResult update(JsonObject &root, AlarmPublishingSettings &settings, const String &originId)
     {
+        // The topics are checked before anything is applied: an update with an invalid topic changes
+        // nothing (HTTP: 400) - a wildcard topic would cost the MQTT connection. From the settings file
+        // a topic that fails is replaced by its default; the other settings are kept.
+        const bool fromFile = MqttTopic::fromSettingsFile(originId);
+        struct TopicField
+        {
+            const char *key;
+            const char *fallback;
+            bool emptyAllowed;
+        };
+        static const TopicField topics[] = {{"alarmTopic", DEFAULT_ALARM_PUBLISHING_TOPIC, false},
+                                            {"faultTopic", DEFAULT_FAULT_PUBLISHING_TOPIC, false},
+                                            {"treeBaseTopic", "", true}}; // empty: "genius-gateway/<mac>"
+        for (const TopicField &field : topics)
+        {
+            if (!root[field.key].is<String>())
+                continue;
+            const String value = root[field.key].as<String>();
+            if ((field.emptyAllowed && value.isEmpty()) || MqttTopic::isPublishPath(value))
+                continue;
+            if (!fromFile)
+            {
+                ESP_LOGW(AlarmPublishingSettings::TAG, "Invalid MQTT topic for %s refused: '%s'", field.key, value.c_str());
+                return StateUpdateResult::ERROR;
+            }
+            ESP_LOGW(AlarmPublishingSettings::TAG, "Stored MQTT topic for %s is invalid ('%s') - its default is used.",
+                     field.key, value.c_str());
+            root[field.key] = field.fallback;
+        }
+
         bool changed = false;
 
         if (root["alarmEnabled"].is<bool>())

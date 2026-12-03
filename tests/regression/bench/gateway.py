@@ -76,6 +76,13 @@ class Gateway:
                     raise
             time.sleep(5)
 
+    def wait_settled(self, min_uptime=90):
+        """After a restart the gateway republishes everything to the broker for a while, which slows down
+        whatever else it publishes. Wait until it has been up for `min_uptime` seconds."""
+        uptime = self.system_status()["uptime"]
+        if uptime < min_uptime:
+            time.sleep(min_uptime - uptime)
+
     def restart(self, timeout=120):
         """Restart the gateway and wait until it answers again. Returns the seconds it took."""
         started = time.time()

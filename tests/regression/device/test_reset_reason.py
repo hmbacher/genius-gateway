@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-pytestmark = pytest.mark.device
+pytestmark = [pytest.mark.device, pytest.mark.slow]
 
 SOFTWARE_RESET = "Software reset via esp_restart"
 TEXTS = [

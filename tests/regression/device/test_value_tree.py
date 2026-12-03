@@ -11,7 +11,7 @@ import pytest
 from bench import testdata
 from bench.cleanup import remove_test_data
 
-pytestmark = pytest.mark.device
+pytestmark = [pytest.mark.device, pytest.mark.slow]
 
 CUSTOM_ROOT = "gg-test/tree"
 DEVICE_ID = 900201
@@ -78,6 +78,8 @@ class Tree:
 
 @pytest.fixture(scope="module")
 def tree(dev_gg, broker, ha_or_none):
+    # the test file before may have restarted Dev-GG: its republish after boot would hold the tree up
+    dev_gg.wait_settled()
     t = Tree(dev_gg, broker)
     if t.found["treeEnabled"]:
         t.set(False, "")
@@ -113,7 +115,7 @@ def test_switching_on_publishes_every_value(tree, watch, dev_gg):
     t0 = tree.set(True, "")
     assert watch.wait(tree.default_root + "/alarming_count", since=t0, timeout=15) is not None, \
         "the tree appears under genius-gateway/<mac>"
-    watch.quiet(tree.default_root + "/", since=t0)
+    watch.quiet(tree.default_root + "/", idle=5, since=t0)
     values = tree.values = relative(watch, tree.default_root, t0)
 
     devices, lines = dev_gg.devices(), dev_gg.lines()
@@ -172,7 +174,7 @@ def test_changing_the_root_moves_the_tree(tree, watch):
 
     old_root = tree.root
     t0 = tree.set(True, CUSTOM_ROOT)
-    watch.quiet(CUSTOM_ROOT + "/", since=t0)
+    watch.quiet(CUSTOM_ROOT + "/", idle=5, since=t0)
 
     assert tree.wait_retained(lambda r: not r, root=old_root, timeout=45) == {}, "nothing is left under the old root"
     now = tree.wait_retained(lambda r: not any(k in r for k in ghosts))

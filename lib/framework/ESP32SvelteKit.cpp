@@ -248,6 +248,8 @@ void ESP32SvelteKit::begin()
     // then HAUpdateService/HADiagnosticService register their entities.
     _haService.setStatusTopicProvider([this]()
                                       { return _mqttSettingsService.getStatusTopic(); });
+    _haService.setMqttEnabledProvider([this]()
+                                      { return _mqttSettingsService.isEnabled(); });
     _haService.begin();
     _haSettingsService.begin();
     _haUpdateService.begin();

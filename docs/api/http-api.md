@@ -41,6 +41,8 @@ Authorization: Bearer <token>
 | `/rest/gateway-devices/import/commit` | POST | 🛡️ | Replace the device list with the imported devices |
 | `/rest/gateway-devices/import/abort` | POST | 🛡️ | Discard the running import |
 | `/rest/gateway-devices/runtime` | GET | 🔒 | Last seen / signal of supervised radio modules |
+| `/rest/gateway-devices/unreadable` | GET | 🛡️ | Smoke detectors whose stored data could not be read |
+| `/rest/gateway-devices/unreadable/acknowledge` | POST | 🛡️ | Confirm the loss of those smoke detectors |
 | `/rest/alarm-lines` | GET | 🔒 | Read the alarm lines (RF groups) |
 | `/rest/alarm-lines` | POST | 🛡️ | Replace the alarm lines |
 | `/rest/alarm-lines/do` | POST | 🛡️ | Execute alarm line actions |
@@ -59,6 +61,8 @@ Authorization: Bearer <token>
 | `/rest/cc1101/state` | GET | 🔒 | Get radio transceiver status |
 | `/rest/cc1101/rx` | POST | 🛡️ | Force radio into RX state |
 | `/rest/cc1101/status` | GET | 🔒 | Set-up state of the radio |
+| `/rest/cc1101/radio` | POST | 🛡️ | Switch the radio off for a limited time, or on again |
+| `/rest/cc1101/statistics` | GET | 🛡️ | What the reception counted since the start |
 | `/rest/cc1101/probe` | POST | 🛡️ | Test the wiring of a pin set |
 | `/rest/cc1101-pins` | GET, POST | 🛡️ | Pin configuration of the radio |
 | `/rest/cc1101/pin-profile` | GET | 🔒 | Pin presets of the board |
@@ -133,6 +137,7 @@ Authorization: Bearer <token>
     - `3` status reset
     - `4` radio link supervision, in three shapes: this detector reports a radio module as missing (`cause` = that module's serial); this detector is reported missing (`set` = 65536, `cause` = the reporting module); or it is no longer reported missing (`cleared` = 65536, `cause` = the module that confirmed it present - missing if its own radio module was heard again)
     - `5` alarm - `time` is the start, `end` the end (missing while it lasts), `endingReason` how it ended (-1=active, 0=detector, 1=manual, 2=cleared on import)
+    - `6` mount event, reported by an old FM Pro radio module - `mount`: 0=put back on its base, 1=taken off its base, 2=removed
 
     An entry can carry `count` (greater than 1) and `last`: the report was made again while its cause lasted and was counted on its entry instead of logged again - `time` is the first report, `last` the latest. Used for a module that stays missing, which is reported up to three times, about five hours apart.
 
@@ -174,6 +179,8 @@ Authorization: Bearer <token>
 ```
 
 **Response:** 200 OK with `{"success": true}`, 400 if `id` is missing or 0, 404 if no device has that `id`
+
+If Home Assistant could not be told - the integration is enabled and MQTT is switched on, but the broker is not connected - the answer is `{"success": true, "haInformed": false}`: the detector is deleted, its device stays in Home Assistant until it is removed there. The gateway does not make up for it on the next connect.
 
 ---
 
@@ -237,7 +244,7 @@ Authorization: Bearer <token>
 }
 ```
 
-**Response:** 200 OK with `{"success": true}`; 400 if `sessionId` or `devices` is missing or an entry has no valid `id` (missing or 0), 409 if the session would exceed the device limit (50 devices, 10 on the build for boards without PSRAM), 410 if the session is unknown or expired. The entries of a rejected chunk that come before the bad entry stay in the session.
+**Response:** 200 OK with `{"success": true}`; 400 if `sessionId` or `devices` is missing or an entry has no valid `id` (missing or 0) or an `id` that is in the session already, 409 if the session would exceed the device limit (50 devices, 10 on the build for boards without PSRAM), 410 if the session is unknown or expired. The entries of a rejected chunk that come before the bad entry stay in the session.
 
 ---
 
@@ -253,6 +260,8 @@ Authorization: Bearer <token>
 ```
 
 **Response:** 200 OK with `{"success": true}` as soon as the list is replaced, 410 if the session is unknown or expired. Writing the list to flash and updating Home Assistant follow in the background; their progress is reported with the [`device-import`](websocket-api.md#device-import) WebSocket event.
+
+If the import dropped devices while Home Assistant could not be told (see [`device/delete`](#restgateway-devicesdevicedelete)), the answer is `{"success": true, "haInformed": false}`.
 
 ---
 
@@ -296,6 +305,39 @@ Authorization: Bearer <token>
 
 ---
 
+#### `/rest/gateway-devices/unreadable`
+- **Method:** GET
+- **Auth:** 🛡️ Admin
+- **Description:** The gateway stores every smoke detector in a file of its own. A detector whose file could not be read when the gateway started is missing in the device list; it is listed here until the loss is confirmed. The web interface shows these detectors to administrators in a dialog
+
+**Response:**
+```json
+{
+  "devices": [
+    {
+      "id": 1234567890,
+      "label": "Kitchen (smoke detector 12345678)"
+    }
+  ]
+}
+```
+
+- `id` - Device id the smoke detector had
+- `label` - Location and serial number of the smoke detector, as they were stored last
+
+The list is empty when nothing was lost.
+
+---
+
+#### `/rest/gateway-devices/unreadable/acknowledge`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Confirms the loss: the detectors are no longer reported and what is left of their files is removed
+
+**Response:** 200 OK with `{"success": true}`
+
+---
+
 ### Alarm Line Management
 
 #### `/rest/alarm-lines`
@@ -328,9 +370,9 @@ Authorization: Bearer <token>
 - `lineCodeSource` - Where the [line setting](../features/alarm-lines-management.md#line-setting) comes from: 0 = automatic (from the smoke detectors, A.0 when they do not tell it), 1 = set by hand, 2 = taken from a radio packet. Optional in a POST; missing = automatic
 - `lineCode` - The line setting as line code, `letter << 4 | number` (A.0 = 0, A.3 = 3, B.2 = 18, H.7 = 119). Only with `lineCodeSource` 1 or 2. Valid: A.0 - G.9, H.0, H.1, H.2, H.4, H.5, H.7; an invalid one makes the line automatic
 
-**POST Request:** Same format as GET response
+**POST Request:** Same format as GET response. The list replaces the stored one. Each `id` may appear once, `name` must have 1 to 100 characters and `acquisition` one of the values above; at most 100 lines. Entries with the reserved IDs 0 and 0xFFFFFFFF are left out
 
-**POST Response:** 200 OK with updated alarm line list
+**POST Response:** 200 OK with updated alarm line list; 400 if the list fails one of the checks - nothing is changed then. If the request removed lines while Home Assistant could not be told - the integration is enabled and MQTT is switched on, but the broker is not connected - the answer carries `"haInformed": false` next to `lines`: the devices of the removed lines stay in Home Assistant until they are removed there. The field is no part of the list and never appears in a GET
 
 ---
 
@@ -352,7 +394,7 @@ Authorization: Bearer <token>
 - `fire-alarm-start`, `fire-alarm-stop` - Start / stop a fire alarm
 - `commissioning-start` - Start the radio commissioning of the line
 
-**Responses:** 200 when the transmission started, 500 when the line is not registered or the action is unknown, 503 while another action is still being sent
+**Responses:** 200 when the transmission started, 409 while the [radio is switched off](#restcc1101radio), 500 when the line is not registered or the action is unknown, 503 while another action is still being sent
 
 **Response:**
 ```json
@@ -387,6 +429,8 @@ Authorization: Bearer <token>
 - `add_alarm_line_from_alarm_packet` - Auto-add lines from alarm packets
 - `add_alarm_line_from_line_test_packet` - Auto-add lines from line tests
 
+A POST may carry any subset of these fields; fields that are left out keep their value (up to v1.6.2 they were set to their default, `true`).
+
 **POST Response:** 200 OK with updated settings
 
 ---
@@ -419,9 +463,9 @@ Authorization: Bearer <token>
 - `treeEnabled` - Enable the [MQTT value tree](mqtt-topics.md#mqtt-value-tree)
 - `treeBaseTopic` - Root topic of the value tree; empty = `genius-gateway/{mac}`
 
-A POST may carry any subset of these fields; fields that are left out keep their value.
+A POST may carry any subset of these fields; fields that are left out keep their value. A topic must have 1 to 64 characters out of letters, digits, `-`, `_`, `.` and `/`, with no `/` at the start or the end and no empty level (`//`); the wildcards `+` and `#` are not allowed (a broker drops a client that publishes to one). `treeBaseTopic` may also be empty.
 
-**POST Response:** 200 OK with updated settings
+**POST Response:** 200 OK with updated settings; 400 if a topic fails the check - nothing is changed then
 
 ---
 
@@ -475,7 +519,7 @@ All fields are strings, empty by default. A POST may carry any subset of these f
 **Settings:**
 
 - `enabled` - Enable Home Assistant MQTT auto-discovery
-- `discovery_prefix` - MQTT Discovery prefix (must match Home Assistant `discovery_prefix`, default `homeassistant/`)
+- `discovery_prefix` - MQTT Discovery prefix (must match Home Assistant `discovery_prefix`, default `homeassistant/`). Checked like the topics of [`/rest/alarm-publishing`](#restalarm-publishing), but it may end with `/`; an invalid prefix is refused with 400
 - `device_name` - Device name shown in Home Assistant; empty string falls back to the firmware name
 - `manufacturer` - Manufacturer label shown in Home Assistant device info
 - `model` - Model label shown in Home Assistant device info
@@ -535,7 +579,7 @@ The [Signal Probe](../features/device-management.md#signal-probe-discovery) surv
 
 **Request:** No body
 
-**Response:** 202 Accepted with the id of the survey and its full duration in milliseconds; 409 if the radio is not ready, a survey is already running or the radio is busy transmitting
+**Response:** 202 Accepted with the id of the survey and its full duration in milliseconds; 409 if the radio is not ready or [switched off](#restcc1101radio), a survey is already running or the radio is busy transmitting
 ```json
 {
   "success": true,
@@ -625,7 +669,7 @@ Registered modules are not listed here: their signal strength is stored in the d
 - **Auth:** 🛡️ Admin
 - **Description:** Force CC1101 into RX (receive) state
 
-**Response:** 200 OK without body, 500 if the command failed (e.g. the radio is not set up)
+**Response:** 200 OK without body, 409 while the [radio is switched off](#restcc1101radio), 500 if the command failed (e.g. the radio is not set up)
 
 ---
 
@@ -638,13 +682,63 @@ Registered modules are not listed here: their signal strength is stored in the d
 {
   "state": "ok",
   "mode": "rx",
-  "configured": true
+  "configured": true,
+  "offRemaining": 0
 }
 ```
 
 - `state` - `unconfigured` (no valid pin set), `initializing`, `ok` or `error` (the radio could not be set up with the configured pins)
-- `mode` - `tx` while the gateway transmits, otherwise `rx`
+- `mode` - `off` while the radio is [switched off](#restcc1101radio), `tx` while the gateway transmits, otherwise `rx`
 - `configured` - Whether a valid pin set is configured
+- `offRemaining` - Seconds until a radio that is switched off comes back by itself; 0 while it is not switched off
+
+---
+
+#### `/rest/cc1101/statistics`
+- **Method:** GET
+- **Auth:** 🛡️ Admin
+- **Description:** What the reception counted since the start of the gateway. The counters are kept in RAM and start at zero with every restart. The web interface shows them on the [radio page](../setup/system.md#reception)
+- **Response:**
+```json
+{
+  "uptime": 86400,
+  "packets": 41250,
+  "repetitions": 40980,
+  "checksumErrors": 37,
+  "fifoOverflows": 112,
+  "receiverRestarts": 112,
+  "notHandled": 0,
+  "notLogged": 0
+}
+```
+
+- `uptime` - Seconds the counters have been counting: the time since the start of the gateway
+- `packets` - Packets read from the radio chip with a correct checksum
+- `repetitions` - Of these, the packets that repeated the one before them. They are counted and handed to the logger clients, but not handled again
+- `checksumErrors` - Packets read with a wrong checksum; they are dropped
+- `fifoOverflows` - Times the receive buffer of the radio chip was found overflowed; what was in it is lost
+- `receiverRestarts` - Times the receive buffer was emptied and the receiver started again, after an overflow, a read that failed or a receiver found stuck
+- `notHandled` - Packets that were received but not handled, because the queue to the task that handles them was full
+- `notLogged` - Packets that were not sent to the clients of the WebSocket logger, because the clients did not take the packets as fast as they came
+
+---
+
+#### `/rest/cc1101/radio`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Switch the radio off for a limited time, or on again. Off, the gateway neither receives nor transmits: no alarms and no status of the smoke detectors come in, and alarm line actions and the Signal Probe are refused. It is meant for tests in which this gateway must not react to radio traffic - see [Radio Off](../setup/system.md#radio-off). The radio comes back by itself when the time is up and with every restart; the setting is not stored
+- **Request:**
+```json
+{
+  "on": false,
+  "seconds": 1800
+}
+```
+
+- `on` - `false` switches the radio off, `true` on again (nothing happens if it is on)
+- `seconds` - Time the radio stays off, 10 to 14400 (4 hours); 1800 if left out. Sent again while the radio is off, the time starts anew. Ignored with `on` `true`
+
+**Response:** 200 OK with the status as in [`/rest/cc1101/status`](#restcc1101status); 400 if `on` is missing or `seconds` is not a whole number in the range; 409 with a `reason` if the radio cannot be switched off: it is not set up, it is transmitting, or a smoke detector is alarming (the end of the alarm would not be heard)
 
 ---
 
@@ -926,7 +1020,7 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 | `/rest/signIn` | POST | ✅ | Authenticate user |
 | `/rest/verifyAuthorization` | GET | 🔒 | Verify JWT token |
 | `/rest/securitySettings` | GET, POST | 🛡️ | Get/update security settings |
-| `/rest/generateToken` | GET | 🛡️ | Generate JWT secret |
+| `/rest/generateToken` | GET | 🛡️ | Generate an access token for a user |
 | `/rest/uploadFirmware` | POST | 🛡️ | Upload firmware binary |
 | `/rest/downloadUpdate` | POST | 🛡️ | Download firmware update |
 | `/rest/github-release` | GET | 🔒 | Get GitHub firmware releases |
@@ -938,11 +1032,12 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 #### `/rest/wifiStatus`
 - **Method:** GET
 - **Auth:** 🔒 User
-- **Description:** Get current WiFi connection status
+- **Description:** Get current WiFi connection status. `hostname` is the host name of the gateway - it is always there, the other fields only while the gateway is connected
 - **Response:**
 ```json
 {
   "status": 0-5,
+  "hostname": "genius-gateway",
   "local_ip": "192.168.1.100",
   "mac_address": "AA:BB:CC:DD:EE:FF",
   "rssi": -45,
@@ -1345,9 +1440,10 @@ or 401 Unauthorized if invalid
 #### `/rest/generateToken`
 - **Method:** GET
 - **Auth:** 🛡️ Admin
-- **Description:** Generate a new JWT secret token
+- **Description:** Generate an access token for a user, without that user's password. The token is what a sign-in of the user returns: it carries the user's rights and - like every access token - does not expire
+- **Query Parameter:** `username` - Name of the user the token is for
 
-**Response:**
+**Response:** 200 OK with the token; 400 without `username`; 401 if there is no such user
 ```json
 {
   "token": "newly_generated_token_string"
@@ -1420,11 +1516,23 @@ Returns metadata about the single latest GitHub release and whether it is newer 
 ```json
 {
   "success": false,
-  "error": "Failed to query GitHub API",
+  "error": "GitHub's limit of requests is used up - it answers again later",
+  "error_code": "rate_limited",
+  "retry_at": 1796158800,
   "current_version": "1.1.1",
   "build_target": "seeed-xiao-esp32s3"
 }
 ```
+
+- `error` - A sentence for the user
+- `error_code` - Why the gateway got no release from GitHub:
+    - `unreachable` - No connection to GitHub: no internet, DNS, a firewall
+    - `rate_limited` - GitHub answered, but its limit of requests is used up. Without a login GitHub answers 60 requests an hour per public IP address, shared by everything behind that address
+    - `refused` - GitHub answered with another HTTP error
+    - `bad_answer` - GitHub answered, but the answer was cut off or could not be read
+- `retry_at` - Only with `rate_limited`, and only if GitHub told it: the Unix time from which it answers again
+
+A list that could not be fetched (`?all=true`) fails with the same fields, without `current_version` and `build_target`.
 
 ---
 

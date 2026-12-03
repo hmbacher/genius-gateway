@@ -1,3 +1,109 @@
+# v1.7.0
+
+## Saving the Smoke Detector List: Reception Without Gaps, Minimal Flash Wear
+The radio modules repeat every message a few hundred times and forward it along their line, so the gateway never depended on a single transmission: the first message of an event has reached it at any time, in every version. Up to v1.6.2 the gateway did stop listening while it wrote the list of smoke detectors to flash - the whole list, after every status change, alarm or activity log entry - and so leaned on that redundancy. This release is an optimisation for safety without compromise: the gateway keeps receiving whatever else it is doing, and a change wears the flash as little as possible.
+
+- **Every copy of a message is received, from the second one on as well**: the copies of a message follow each other without a pause, and when the gateway had handled the first copy of a change, it emptied the receive buffer of its radio chip - with the second copy coming in. The second and the third copy of every status change and alarm were lost that way, in every version and whatever else the gateway did. The copy that is coming in is left alone now
+- **The WebSocket logger no longer holds up the reception**: with a client connected - the Packet Visualizer or a logging tool - every packet was sent to it by the task that receives the radio packets, which waited for the network meanwhile (81 ms measured once, nine copies lost). A task of its own sends now; if a client cannot keep up, packets are left out for the client, not for the gateway
+- **Counters of the reception**: the radio page shows what the gateway counted since its start - packets received and how many of them were repetitions, wrong checksums, overflows of the receive buffer, restarts of the receiver, and packets that were not handled or not sent to logger clients. Administrators can also read them from `/rest/cc1101/statistics`
+- **Receiving and handling are two tasks**: the task that receives the radio packets only reads them from the radio chip and hands them on. What a packet means for the smoke detectors, the alarm lines and MQTT is worked out by a task of its own, right below it in priority - so no lock and no network connection can hold up the reception. Measured: with the web interface fetching the whole list of fifty smoke detectors without a pause, one event in three used to lose 4 to 20 copies; now none does
+- **Receiving and saving are separated**: a task of its own writes, at the latest 5 seconds after a change. Start and end of an alarm are written at once, and a restart writes what is pending first
+- **A file per smoke detector**: a change writes the file of that detector instead of the whole list. A file that cannot be read costs that one detector, not the list - administrators are told in a dialog until one of them confirms it
+- **Minimal flash wear**: a change writes one or two blocks of flash - the file of the detector it concerns - instead of every block the list fills (46 with fifty smoke detectors, about 10 with eleven), and changes within 5 seconds share one write
+- **No task is stopped while the flash is written** on the boards with 8 MB of PSRAM (Genius Gateway hardware, Seeed XIAO ESP32-S3): the code runs from PSRAM there. That takes about 3.2 MB of it; the System Status shows the remaining 5.2 MB as the size of the PSRAM
+- **After a power cut during a write** the list is the old one or the new one, and what the write left behind is removed at the next start
+- **A restart right after an import** no longer cuts the write of the import off - it waits for it
+
+| With 50 smoke detectors | v1.6.2 | Now |
+| --- | --- | --- |
+| Copies of a radio message received while its change is saved, of 600 sent | 1 to 49 | 600 |
+| Longest time the gateway does not listen after the first copy of a change | 5.5 to 6 s | none - 11 ms between two copies, as they are sent |
+| Blocks of flash written for the change of one smoke detector | 46 | 1 to 2 |
+| Saving the change of one smoke detector | 5.5 to 6 s | 0.45 s |
+| A file that cannot be read costs | the whole list | one smoke detector |
+
+Good to know:
+
+- After a crash or a power cut the changes of the last 5 seconds can be missing - a status flag, an activity log entry. Alarms are not among them, and what was published over MQTT is not affected
+- The list of the older versions stays on the gateway as it was at the upgrade, for going back to an older firmware
+- The boards with 2 MB of PSRAM and without PSRAM write the small files as well, but a write still stops the other tasks for a moment
+
+See **[Saving the Device List](https://hmbacher.github.io/genius-gateway/development/persistence/)** for the concept, the full comparison and the measurements, and **[Going Back to an Older Firmware](https://hmbacher.github.io/genius-gateway/setup/system/#going-back-to-an-older-firmware)**.
+
+## Radio Off
+A gateway that must not react to radio traffic for a while - a productive one next to a test set-up that sends made-up packets - had to be unplugged. Its radio can now be switched off for a limited time.
+
+- **Reception and transmission off**: the gateway neither receives nor transmits. Alarm line actions and the Signal Probe are refused meanwhile
+- **It cannot stay off by mistake**: the time is limited (15 minutes to 4 hours in the web interface), the radio comes back by itself when it is up and with every restart - nothing is stored. It is not switched off while a smoke detector is alarming, since the end of the alarm would not be heard
+- **Card *Radio Off* on the radio page**, for administrators, with a confirmation; a refusal of the gateway stays on the card
+- **A red banner on every page** while the radio is off: what it means, the time that is left, and for administrators a button to switch it on again. The radio indicator in the top bar shows a crossed-out ear
+- **What is sent over the radio is not offered meanwhile**: line test, fire alarm and commissioning of an alarm line and the Signal Probe are disabled
+- **Home Assistant**: the gateway device has a diagnostic sensor *Radio* (listening, off, not ready)
+- **API**: `POST /rest/cc1101/radio` (administrators); `GET /rest/cc1101/status` and the `cc1101_status` event carry the mode `off` and the seconds that are left
+
+See **[Radio Off](https://hmbacher.github.io/genius-gateway/setup/system/#radio-off)**.
+
+## Web Interface
+- **The version of the firmware** is shown in the footer of the navigation, and at the bottom of every page where the navigation is hidden (on a phone). The tooltip names the build
+
+## Old FM Basis / FM Pro Modules: Rotary Position from Radio Packets
+- **The rotary position of an old module is taken from its radio packets**: every packet carries the position of the module's rotary switches at the offsets 3, 8 and 13 - for old FM Basis and FM Pro modules now confirmed by a capture ([#33](https://github.com/hmbacher/genius-gateway/issues/33)). Like the alarm line, the gateway takes it over from the first alarm, status change or line test of the detector, and *Line required* goes away by itself. Until then the position can still be entered by hand
+- **A packet replaces a position entered by hand that does not match**: the module itself knows how it is set, and the gateway sends line test, fire alarm and commissioning for the rotary position of the line's detectors. A matching entry is marked as confirmed. Device Details and the edit dialog say where the position comes from; saving the edit dialog unchanged keeps a position taken from a packet as such
+- **A new acoustic readout of the same module keeps a learned rotary position** - before, only one entered by hand was kept
+
+## Old FM Pro Modules: Taken Off Its Base, Put Back
+- **An old FM Pro reports when its detector is taken off its base and put back** (telegram `0x33/0x04`, not forwarded, [#33](https://github.com/hmbacher/genius-gateway/issues/33)). The detector gets an entry in its activity log - *Taken off its base*, *Put back on its base* - and the packet visualizer names the telegram
+- **The *Dismounted* status is not touched**: it is a fault of its own, announced by a status change. When an old FM Pro raises it and what ends it is still open
+
+## Bugfixes
+- **Home Assistant update entity read "up to date" before anything was checked**: after every start - and for good without an internet connection - the gateway named the installed version as the latest one until its first check at GitHub had succeeded. It now names none until then; Home Assistant shows the entity as unknown
+- **Install command from Home Assistant**: any message on the install topic started the update when one was available - a retained one again at every connect. The gateway now acts on `INSTALL` only and ignores retained messages
+- **PDF report fetched the WiFi settings**: to name the gateway in the footer, the browser read the complete WiFi settings - passwords included. `GET /rest/wifiStatus` now carries the `hostname`, and the report takes it from there
+- **Loading alarm lines from a file asks first**: the file replaced all alarm lines at once, a wrong file removed every one of them and its Home Assistant device. With alarm lines on the gateway, a dialog now tells how many the file holds and lists the ones that would be removed or renamed
+- **Rotary position of an old radio module that nobody chose**: the editor of a smoke detector with an old FM Basis / FM Pro preset the rotary switches to A.0, and saving stored that as entered by hand. The editor now starts with *Not known*, the entry is optional, and nothing is stored that was not chosen - the gateway takes the position from the next radio packet of the module. The extra dialog that asked for it after a readout is gone; the position is set in the editor
+- **Deleting while Home Assistant cannot be told**: the gateway tells Home Assistant over MQTT that a smoke detector or an alarm line is gone. With the integration enabled and MQTT switched on but the broker not connected it could not, said nothing, and the device stayed in Home Assistant for good. The confirmation dialogs now warn in that case and name what would stay behind - when a detector or an alarm line is deleted, with *Delete all*, with an import that drops detectors and with alarm lines loaded from a file - so the action can be aborted and repeated once MQTT is connected. Over REST the answers of `device/delete`, `import/commit` and `POST /rest/alarm-lines` carry `"haInformed": false`
+- **Alarm line in Home Assistant without a readout**: the entities *Alarm Line ID* and *Alarm Line* of a smoke detector were unavailable until an acoustic readout, although the gateway learns both from the radio packets of the module. Each is now available as soon as its value is known
+- **Home Assistant offered an update that could not be installed**: a newer release without a firmware file for the board of the gateway showed as "update available", and *Install* did nothing. Such a release is no longer offered, as in the web interface
+- **Lists announced as disabled**: a screen reader announced every button in the list of smoke detectors and in the list of WiFi networks as disabled - the lists were marked disabled as a whole while no drag handle was held
+- **Release check that fails says why**: the header and the Firmware Update page said "Cannot reach GitHub - check your internet connection" for every failure, also when GitHub had answered that its limit of requests (60 an hour per public IP address) was used up. `GET /rest/github-release` now tells the cases apart (`error_code`: `unreachable`, `rate_limited` with `retry_at`, `refused`, `bad_answer`), and the web interface words them accordingly
+
+- **MQTT topics and the discovery prefix are checked by the firmware**, not only by the web interface: a topic with a wildcard, set over the API, made the broker drop the gateway - again after every reconnect, so alarms no longer reached MQTT and Home Assistant. An update with an invalid alarm, fault or value tree topic or discovery prefix now changes nothing (HTTP 400)
+- **The alarm line list is checked by the firmware too**: `POST /rest/alarm-lines` stored the same ID twice, empty names and names of more than 100 characters, and cut a list of more than 100 lines without a word. Such a list is refused now (HTTP 400)
+- **A new discovery prefix cleared nothing**: everything was published under the new prefix, and Home Assistant kept the device of the old one, reading topics nobody wrote any more. What was published under the old prefix is cleared first
+- **A gateway setting that is left out keeps its value**: `POST /rest/gateway-settings` with one option set all others back to their default. The web interface and the Home Assistant switches were not affected
+- **Import with the same device ID twice**: the list then held two smoke detectors with one ID, the second could neither be edited nor deleted. Such an import is refused
+- **A smoke detector registered from its alarm got its alarm line only with its next packet** and stayed in the group of unknown lines until then
+- **End alarms dialog on a phone**: since v1.6.2 the dialog was wider than the screen and cut off on both sides
+- **Endless "Checking for updates..." for non-admin users**: the release check runs for administrators only, every other user saw its spinner for good. The non-admin user also got links to the smoke detector list, which sent them straight back
+- **Packet Visualizer could not copy over http**: "Copy packet data to clipboard" did nothing unless the page was opened over HTTPS. It copies now, and in the format of a saved file, so that a copied log can be loaded again
+- **Report settings cut inside a character**: a text that went over its limit was cut at the byte - a two-byte character on the limit was cut in half
+- **Crash at the start, now and then** ("Stack canary watchpoint triggered (ipc1)"): the gateway came up with the second attempt. A task of the system got a larger stack
+- **System Status read the whole firmware image with every request** to tell its size, and reported a size of 0 when that failed while a file was written. The size is asked once
+
+## Security
+- **A token request without a user name crashed the gateway**: `GET /rest/generateToken` without the `username` parameter - an administrator request - dereferenced the missing parameter. It is answered with HTTP 400
+
+## Memory
+- **Less internal RAM per smoke detector**: every smoke detector held its own copies of the texts of its Home Assistant sensors. With 50 smoke detectors they take 32 KB of internal RAM instead of 89 KB
+
+## Documentation
+- **Testing**: a new page under *Development Insights* describes how a release is tested - against a real gateway, on the ways a user takes - with the stages, the bench, the safety rules and an overview of what every test file covers
+- **Screenshots**: the System Status (PSRAM that is left with the code in it), the *End alarms* dialog and the alarm blocking counter (as they are since v1.6.2), the radio page; new ones for the question before alarm lines are replaced, the warning when Home Assistant cannot be told, and the editor of a smoke detector with an old radio module
+- **Line addressing of old modules confirmed**: old FM Basis / FM Pro modules carry their line code like the X generation, also in the packets they forward; old FM Basis, old FM Pro and FM Pro X modules work together on a line set to A.1 - the "A.0 only" rule for mixed operation comes from the FM Basis X. The remark that a module without a line ID starts a commissioning of its own is gone: the commissioning had been started on the new detector
+- **Line test and network test on old modules**: both are started on a detector taken off its base - the test button starts a line test (test mode `0x04`, now confirmed on air), the button of the radio module a network test (`0x06`, the value the gateway names *Start Network Test*). After every start - the line test of the gateway included - each module of the line runs the CommissioningProbe exchange, so the modules learn which ones they hear directly. The collective bit (flags `0x58`) comes from DIP 3 (*Send Collective Alarm*) of the sending module, not from the kind of test
+- **Line test of the gateway confirmed on a line set to A.1**: all twelve modules, old and X, forwarded start and stop. The protocol page said the gateway sent every packet for A.0 up to v1.6.0 - it was up to v1.5.0
+- **Offset 23 is a sequence number**: it counts the packets a module originates and says nothing about their content
+- **Status not available**: why the radio module of a detector with an old module shows no status
+- **Mount event of an old FM Pro**: what the telegram carries, what was observed and what is open - when an old FM Pro raises the Dismount fault, what clears it, the value *removed* that has not been seen on air. According to the manufacturer only the old FM Pro detects a dismounting; the *Dismounted* status is now described as reported on lines with an old FM Pro only
+- **Captures by contributors**: the five captures from #33
+
+## Development
+- **A new version number rebuilds the web interface**: the build only rebuilt it when one of its source files had changed. After a version bump alone the firmware said the new version, its web interface and the `app_version` event the old one. Found by the regression suite on the first build of this release
+- **Regression suite grown to about 1,200 tests** - every fault fixed in this release has a test that fails without the fix. New: the acoustic readout with recordings as the microphone of the browser, upgrades from v1.4.0 and from the release before, the gateway updating itself from GitHub, a factory reset, the settings pages that hold passwords (changed on the page, never read), profiles for a quick, a full and a release run. A used-up request limit of GitHub is waited out instead of skipping tests. The tests without hardware run in CI
+- **Regression suite**: `rf/test_line_learning.py` checks that an old module takes its rotary position from a packet - also from a forwarded copy -, that a packet replaces a position entered by hand that does not match and confirms one that matches, and that an FM Basis X stays at A.0. `rf/test_gateway_transmits.py` checks end to end that the gateway sends its line test for the position the packets of an old module tell, and `ui/test_old_radio_module.py` the dialogs
+- **Host test of the packet classification** (`tests/native/test_packets.cpp`, also in CI): the frames of the network test from #33 - network test start of a module with DIP 3 on (collective bit), forwarded copy, stop, the mount event `0x33/0x04`, the CommissioningProbe with the broadcast line ID
+- **Host test of the activity log** (`tests/native/test_status.cpp`, also in CI): the copies of a mount event are one entry, without a valid clock as well, and a mount event leaves the status flags alone
+
 # v1.6.2
 
 ## Bugfixes

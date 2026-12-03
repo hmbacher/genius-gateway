@@ -174,6 +174,11 @@ PsychicJsonRequestCallback SecuritySettingsService::wrapCallback(PsychicJsonRequ
 
 esp_err_t SecuritySettingsService::generateToken(PsychicRequest *request)
 {
+    // Without the parameter there is nothing to dereference: getParam() returns a null pointer
+    if (!request->hasParam("username"))
+    {
+        return request->reply(400);
+    }
     String usernameParam = request->getParam("username")->value();
     for (User _user : _state.users)
     {

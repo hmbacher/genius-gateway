@@ -27,6 +27,7 @@
  * See https://github.com/hmbacher/genius-gateway/blob/main/LICENSE for details.
  */
 
+#include <DeferredLog.h>
 #include <AlarmBlocker.h>
 
 AlarmBlocker::AlarmBlocker(ESP32SvelteKit *sveltekit) : _sveltekit(sveltekit),
@@ -140,7 +141,7 @@ bool AlarmBlocker::blockAlarm(uint32_t detectorSN)
     endTransaction();
 
     if (blocked)
-        ESP_LOGW(TAG, "Alarm of smoke detector %lu blocked - it is raised if it still lasts when the blocking time is over.",
+        DEFER_LOGW(TAG, "Alarm of smoke detector %lu blocked - it is raised if it still lasts when the blocking time is over.",
                  (unsigned long)detectorSN);
     return blocked;
 }
@@ -152,7 +153,7 @@ void AlarmBlocker::alarmEnded(uint32_t detectorSN)
     if (it != _blocked.end() && it->second)
     {
         it->second = false;
-        ESP_LOGI(TAG, "Blocked alarm of smoke detector %lu ended.", (unsigned long)detectorSN);
+        DEFER_LOGI(TAG, "Blocked alarm of smoke detector %lu ended.", (unsigned long)detectorSN);
     }
     endTransaction();
 }

@@ -16,6 +16,7 @@
 	import AlarmStatus from '$lib/components/AlarmStatus.svelte';
 	import AlarmBlockingTimer from '$lib/components/AlarmBlockingTimer.svelte';
 	import RadioIndicator from '$lib/components/RadioIndicator.svelte';
+	import RadioOffBanner from '$lib/components/RadioOffBanner.svelte';
 
 	async function postSleep() {
 		const response = await fetch('/rest/sleep', {
@@ -42,7 +43,9 @@
 	}
 </script>
 
-<div class="navbar bg-base-300 sticky top-0 z-10 h-12 min-h-fit drop-shadow-lg lg:h-16">
+<!-- The status bar and, while the radio is switched off, the banner below it stay on top together -->
+<div class="sticky top-0 z-10 drop-shadow-lg">
+<div class="navbar bg-base-300 h-12 min-h-fit lg:h-16">
 	<div class="flex flex-1">
 		<!-- Page Hamburger Icon here -->
 		<label for="main-menu" class="btn btn-ghost btn-circle btn-sm drawer-button lg:hidden"
@@ -92,4 +95,6 @@
 			</button>
 		</div>
 	{/if}
+</div>
+<RadioOffBanner />
 </div>

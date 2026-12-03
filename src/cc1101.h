@@ -429,12 +429,35 @@ esp_err_t cc1101_receive_data(cc1101_packet_t *packet);
 esp_err_t cc1101_send_data(unsigned char *tx_data, size_t length);
 
 /**
- * @brief Check if RX FIFO has overflowed. If so, flush RX FIFO and set CC1101 to RX state.
- * @param[in] fail_on_any_data If true, the RX FIFO flushing and setting CC1101 to RX state will also be done if there is any data in the RX FIFO.
- * 
- * @return ESP_OK if RX FIFO is empty, ESP_FAIL otherwise
+ * @brief What the receive path counted since the start of the gateway.
  */
-esp_err_t cc1101_check_rx_fifo(bool reset_on_any_data);
+typedef struct cc1101_rx_statistics {
+	uint32_t packets;           ///< Packets read from the RX FIFO with a correct checksum
+	uint32_t checksum_errors;   ///< Packets read with a wrong checksum
+	uint32_t fifo_overflows;    ///< Times the RX FIFO was found overflowed - what was in it is lost
+	uint32_t receiver_restarts; ///< Times the RX FIFO was emptied and the receiver started again
+} cc1101_rx_statistics_t;
+
+/**
+ * @brief Read the counters of the receive path.
+ */
+void cc1101_get_rx_statistics(cc1101_rx_statistics_t *statistics);
+
+/**
+ * @brief Empty the RX FIFO and start the receiver again - for a receiver that is found stuck.
+ * @details Counted as a restart of the receiver. The packet that is coming in is lost.
+ */
+esp_err_t cc1101_restart_receiver(void);
+
+/**
+ * @brief Look after the RX FIFO when a packet has been handled.
+ * @details The copies of a frame follow each other without a pause, so the next packet is coming in by
+ * the time a packet has been handled - it is left alone. Only a FIFO that has overflowed is emptied and
+ * the CC1101 set to RX state again; the packets in it are lost.
+ *
+ * @return true if a complete packet waits in the FIFO (fetch it with cc1101_receive_data())
+ */
+bool cc1101_recover_rx_fifo(void);
 
 
 /**
@@ -443,6 +466,25 @@ esp_err_t cc1101_check_rx_fifo(bool reset_on_any_data);
  * @return Current mode of CC1101
  */
 cc1101_mode_t cc1101_get_mode(void);
+
+/**
+ * @brief Switch the radio off (muted) or on again.
+ *
+ * Muted, the CC1101 is held in IDLE: nothing is received and nothing can be sent.
+ * cc1101_set_rx_state() does nothing then (and reports ESP_OK), cc1101_set_tx_state() and
+ * cc1101_send_data() refuse with ESP_ERR_INVALID_STATE. The setting is kept when the driver is
+ * set up again (new pins, pin test) and is lost with a restart only.
+ *
+ * @param muted true: IDLE, RX FIFO emptied; false: back to RX
+ * @return ESP_OK if successful (also when the radio is not set up: the setting is taken then),
+ *         otherwise an esp_err_t error code
+ */
+esp_err_t cc1101_set_muted(bool muted);
+
+/**
+ * @brief Whether the radio is switched off with cc1101_set_muted().
+ */
+bool cc1101_is_muted(void);
 
 /**
  * @brief Get the current control state machine state (MARCSTATE).
