@@ -94,6 +94,25 @@ def test_gateway_settings_cannot_be_changed_over_the_event_stream(request, dev_g
             dev_gg.post("/rest/gateway-settings", found)
 
 
+def test_features_event_carries_the_flags(dev_gg):
+    """Up to v1.7.0 the event carried no data (null)."""
+    with EventStream(dev_gg, "features") as stream:
+        event = stream.wait("features", timeout=5)
+        assert event is not None, "no features event after subscribing"
+        assert event.data == dev_gg.get("/rest/features")
+
+
+def test_features_answer_goes_to_the_new_subscriber_only(dev_gg, guest_gg):
+    """Up to v1.7.0 every subscription sent the flags to all subscribers again."""
+    with EventStream(dev_gg, "features") as first:
+        assert first.wait("features", timeout=5) is not None
+        t = time.time()
+        with EventStream(guest_gg, "features") as second:
+            assert second.wait("features", since=t, timeout=5) is not None
+            time.sleep(1)
+            assert not first.since(t, "features"), "the first subscriber got the answer to the second one"
+
+
 def test_two_connections_get_the_same_events(dev_gg, guest_gg):
     with EventStream(dev_gg, "rssi") as first, EventStream(guest_gg, "rssi") as second:
         assert first.wait("rssi", timeout=5 * RSSI_EVERY_S) is not None

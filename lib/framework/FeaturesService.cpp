@@ -34,10 +34,12 @@ void FeaturesService::begin()
     _socket->onSubscribe(FEATURES_SERVICE_EVENT, [&](const String &originId)
                          {
                              ESP_LOGV(SVK_TAG, "Sending features to %s", originId.c_str());
+                             // to<>() creates the object - as<>() on an empty document is null, and the
+                             // event then carried "data": null. Only the new subscriber is answered.
                              JsonDocument doc;
-                             JsonObject root = doc.as<JsonObject>();
+                             JsonObject root = doc.to<JsonObject>();
                              createJSON(root);
-                             _socket->emitEvent(FEATURES_SERVICE_EVENT, root); });
+                             _socket->emitEvent(FEATURES_SERVICE_EVENT, root, originId.c_str(), true); });
 }
 
 void FeaturesService::addFeature(String feature, bool enabled)
@@ -67,7 +69,7 @@ void FeaturesService::addFeature(String feature, bool enabled)
     }
 
     JsonDocument doc;
-    JsonObject root = doc.as<JsonObject>();
+    JsonObject root = doc.to<JsonObject>();
     createJSON(root);
     _socket->emitEvent(FEATURES_SERVICE_EVENT, root);
 }
