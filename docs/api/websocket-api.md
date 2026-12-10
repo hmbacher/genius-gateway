@@ -211,7 +211,7 @@ Version of the firmware and its web interface
 ### `features`
 Feature flags
 
-**Trigger:** When a client subscribes (sent to all subscribers) and when the firmware changes a flag at runtime. The `data` of this event is currently empty (`null`); read the flags with [`GET /rest/features`](http-api.md#restfeatures)
+**Trigger:** When a client subscribes (sent to that client) and when the firmware changes a flag at runtime (sent to all subscribers). The `data` are the flags as [`GET /rest/features`](http-api.md#restfeatures) returns them. Up to v1.7.0 the `data` was empty (`null`) and the answer to a subscription went to all subscribers
 
 ---
 
@@ -330,7 +330,7 @@ An alarm line action is being sent
 ### `alarm-line-action-finished`
 A transmission of the gateway has ended
 
-**Trigger:** The transmission of an alarm line action has ended. Also sent after each sweep of a [Signal Probe](#config-check-probe) survey, which has no `alarm-line-action-started`
+**Trigger:** The transmission of an alarm line action has ended. Up to v1.7.0 it was also sent after each sweep of a [Signal Probe](#config-check-probe) survey
 
 **Data Format:**
 ```json

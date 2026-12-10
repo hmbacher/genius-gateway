@@ -1,3 +1,17 @@
+# v1.8.0
+
+## Bugfixes
+- **Local time of a new gateway was an hour behind**: the time zone a gateway starts with was named Europe/Berlin, but its rule was London's. The time was right as soon as the time settings had been saved once
+- **Signal Probe ended as an alarm line action**: after every sweep of a Signal Probe the Alarm Lines page announced "The triggered action finished successfully", and the transmission state of the last line action was published over MQTT again
+- **`features` event without data**: the event carried `null` instead of the feature flags, and every new subscription sent it to all subscribers again
+
+## Web Interface
+- **"Line not known" instead of "Line required"**: the list of smoke detectors marked an old radio module without a rotary position as if an entry was missing. The entry is optional since v1.7.0 - the next radio packet of the module brings the position
+
+## Development
+- **Dev server no longer reloads on the first visit of a page**: the dependencies it found one by one are named up front
+- **Regression suite**: the firmware under test downloads v1.7.0 from GitHub (`--github-update-to`)
+
 # v1.7.0
 
 ## Saving the Smoke Detector List: Reception Without Gaps, Minimal Flash Wear
