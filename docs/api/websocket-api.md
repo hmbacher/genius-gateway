@@ -14,12 +14,12 @@ This document describes the WebSocket endpoints for the Genius Gateway. The gate
 
 ### Authentication
 
-`/ws/events` takes the JWT token (from [`POST /rest/signIn`](http-api.md#restsignin)) in one of two ways:
+Both endpoints take a token in one of two ways:
 
 1. **Query parameter:** `?access_token=<token>` - the way for a browser, whose WebSocket API cannot set headers
 2. **Header:** `Authorization: Bearer <token>`
 
-`/ws/logger` needs no token.
+`/ws/events` takes the JWT token of a user (from [`POST /rest/signIn`](http-api.md#restsignin)). `/ws/logger` takes the JWT token of any user as well, or the [logger token](#logger-token) of the gateway.
 
 ---
 
@@ -30,7 +30,7 @@ This document describes the WebSocket endpoints for the Genius Gateway. The gate
 | Endpoint | Auth | Description |
 |----------|------|-------------|
 | `/ws/events` | 🔒 | Real-time event stream for system and application events |
-| `/ws/logger` | none | Real-time RF packet stream from CC1101 radio (no login, see below) |
+| `/ws/logger` | 🔒 or logger token | Real-time RF packet stream from CC1101 radio |
 
 ---
 
@@ -672,15 +672,24 @@ connect('your_jwt_token');
 ### Connection Details
 
 - **URL:** `/ws/logger`
-- **Auth:** none - any client in the network can connect while the logger is enabled
+- **Auth:** 🔒 User, or the logger token - see [below](#logger-token). Up to v1.7.0 the stream needed no token
 - **Description:** Real-time binary stream of RF packets received by the CC1101 radio transceiver. Provides raw packet data for debugging, analysis, and visualization.
 
 ### Connection Flow
 
-1. **Connect** - Establish the WebSocket connection; no login is needed
+1. **Connect** - Establish the WebSocket connection with a token
 2. **Receive ID** - Server sends unique client ID
 3. **Stream** - Receive binary packet data continuously
 4. **Disconnect** - Close connection when done
+
+### Logger Token {#logger-token}
+
+The packet stream is sent to clients that identify themselves, in one of two ways:
+
+- **As a user** - with the JWT token of any signed-in user, administrator or not. This is what the built-in Packet Visualizer does. The connection is closed when the token ends, that is when the password of the user changes or the user is removed
+- **With the logger token** - one token of the gateway for tools that have no login. An administrator generates it on the WebSocket Logger page or with [`POST /rest/wslogger/token`](http-api.md#restwsloggertoken). It gives access to the packet stream and to nothing else. A new token replaces the present one; replacing or revoking it disconnects the clients that came with it
+
+Either token goes into the query parameter `access_token` or into the header `Authorization: Bearer <token>`.
 
 ### Message Format
 
@@ -723,7 +732,7 @@ For further details, also see [WebSocket Logging Interface](../features/websocke
 ### Usage Notes
 
 - Only available when WebSocket logger is enabled (via `/rest/wslogger` or web frontend)
-- No login: the connection filter only checks that the logger is enabled. Anyone in the network can read the received radio packets while it is - switch the logger off when it is not needed
+- A token is needed: the JWT token of a user or the [logger token](#logger-token)
 - Multiple clients can connect simultaneously
 - Each client receives all packets (broadcast)
 - The gateway holds up to 13 HTTP and WebSocket connections at once; beyond that it closes the least recently used one, which can be an idle logger connection. A tool should connect again when its connection closes - the built-in Packet Visualizer does
@@ -736,8 +745,8 @@ For further details, also see [WebSocket Logging Interface](../features/websocke
 ### Error Handling
 
 **Connection Errors:**
-- No login is checked, so there is no authentication error
-- While the logger is disabled (via `/rest/wslogger` settings), a connection is not accepted: it gets neither a client ID nor packets
+- Without a valid token a connection is not accepted: it gets neither a client ID nor packets and is closed. The WebSocket handshake itself is answered before the token is checked, so the refusal shows as a connection that closes right after it opened, not as an HTTP status
+- While the logger is disabled (via `/rest/wslogger` settings), a connection is not accepted in the same way
 
 **Stream Errors:**
 - Connection drops if logger is disabled during active session
@@ -748,7 +757,7 @@ For further details, also see [WebSocket Logging Interface](../features/websocke
 
 ### Best Practices
 
-1. **Check Logger Status** - Verify logger is enabled via `/rest/wslogger` before connecting
+1. **Check Logger Status** - Verify logger is enabled via `/rest/wslogger` before connecting (needs a login; a tool with the logger token just connects)
 2. **Binary Type Setting** - Always set `ws.binaryType = 'arraybuffer'` or `'blob'` for proper binary handling
 3. **Efficient Parsing** - Use DataView for efficient binary data access
 4. **High Data Rate** - Prepare for high packet rates during active RF communication
@@ -763,7 +772,8 @@ For further details, also see [WebSocket Logging Interface](../features/websocke
 
 #### JavaScript (Browser)
 ```javascript
-const loggerWs = new WebSocket('ws://gateway.local/ws/logger?client=browser-logger');
+// LOGGER_TOKEN: the logger token from the WebSocket Logger page
+const loggerWs = new WebSocket('ws://gateway.local/ws/logger?client=browser-logger&access_token=' + LOGGER_TOKEN);
 loggerWs.binaryType = 'arraybuffer';
 
 loggerWs.onopen = () => {
@@ -819,7 +829,8 @@ import struct
 import json
 
 class PacketLoggerClient:
-    def __init__(self, name='python-logger'):
+    def __init__(self, token, name='python-logger'):
+        self.token = token  # the logger token from the WebSocket Logger page
         self.name = name  # shown on the WebSocket Logger page
         self.ws = None
     
@@ -859,6 +870,7 @@ class PacketLoggerClient:
     def connect(self):
         self.ws = websocket.WebSocketApp(
             f"ws://gateway.local/ws/logger?client={self.name}",
+            header={"Authorization": "Bearer " + self.token},
             on_open=self.on_open,
             on_message=self.on_message,
             on_error=self.on_error,
@@ -867,7 +879,7 @@ class PacketLoggerClient:
         self.ws.run_forever()
 
 # Usage
-client = PacketLoggerClient(name='python-logger')
+client = PacketLoggerClient(token='<logger token>', name='python-logger')
 client.connect()
 ```
 
@@ -876,12 +888,15 @@ client.connect()
 const WebSocket = require('ws');
 
 class PacketLoggerClient {
-  constructor(name) {
+  constructor(token, name) {
+    this.token = token; // the logger token from the WebSocket Logger page
     this.name = name; // shown on the WebSocket Logger page
   }
   
   connect() {
-    this.ws = new WebSocket(`ws://gateway.local/ws/logger?client=${this.name}`);
+    this.ws = new WebSocket(`ws://gateway.local/ws/logger?client=${this.name}`, {
+      headers: { Authorization: `Bearer ${this.token}` }
+    });
     this.ws.binaryType = 'arraybuffer';
     
     this.ws.on('open', () => {
@@ -927,6 +942,6 @@ class PacketLoggerClient {
   }
 }
 
-const client = new PacketLoggerClient('node-logger');
+const client = new PacketLoggerClient('<logger token>', 'node-logger');
 client.connect();
 ```

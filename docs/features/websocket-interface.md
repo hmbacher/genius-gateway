@@ -20,10 +20,11 @@ The WebSocket Logger acts as a bridge between the gateway's RF packet reception 
 The upper part of the WebSocket Logger card shows the state of the logger, the settings follow below. The status is updated every two seconds:
 
 - **Status** - *Active*, or *Disabled* when the logger refuses connections
-- **URL** - the address logging tools connect to (only while active)
+- **URL** - the address logging tools connect to, with the logger token in it; a button copies it (only while active)
+- **Logger Token** - the token for tools without a login, with **Generate** / **Replace** and **Revoke** - see [Who gets the packet stream](#logger-token) (only while active)
 - **Connected Clients** - a heading with the number of connected clients, below it one entry per client - logging tools as well as open [Packet Visualizers](packet-visualizer.md), in this browser or elsewhere (only while active):
     - **Name** - *Packet Visualizer* for the built-in one, the name a tool gave itself (see [Naming a client](#naming-a-client)), otherwise the browser or tool from its User-Agent (e.g. *Chrome on Windows*, *Python/3.13 websockets/13.1*)
-    - **Address** - IP address and port of the connection, followed by the browser or tool if the client has a name
+    - **Address** - IP address and port of the connection, followed by the browser or tool if the client has a name, and by how the client identified itself: *user* and the name, or *logger token*
     - **connected for** - how long the connection has been open; the tooltip shows since when
     - **Packets and data** - radio packets sent to the client since it connected, and their data (80 bytes per packet). Every repetition of a packet is counted, as the logger forwards each one
 
@@ -55,30 +56,38 @@ Controls whether the WebSocket logging service is active and accepting client co
 - The [Packet Visualizer](packet-visualizer.md) cannot receive live packets (file import still works)
 - Reduces system load when real-time monitoring is not needed
 
-!!! warning "No login"
-    The logger stream needs no login: while the logger is enabled, any device in the network can connect and read the received radio packets. Switch it off when it is not needed.
+## :tabler-key: Who Gets the Packet Stream {#logger-token}
 
-!!! warning "Performance Impact"
-    Packets are sent to connected clients **synchronously** during packet reception. A slow network connection or multiple connected clients can significantly impact packet processing performance and may lead to packet loss. For best results, use a fast local network connection and limit the number of simultaneous clients. See [Performance Considerations](#performance-considerations) for details.
+The received radio packets are only sent to clients that identify themselves:
+
+- **Signed-in users** - the [Packet Visualizer](packet-visualizer.md) connects as the user who is signed in, administrator or not. Nothing has to be set up for it.
+- **Tools with the logger token** - a recorder or a script has no login. It connects with the logger token, which an administrator generates on this page. The token gives access to the packet stream and to nothing else.
+
+There is one logger token, or none - a new gateway has none. **Generate** makes one up, **Replace** makes up a new one in its place, **Revoke** removes it. Replacing and revoking disconnect the tools that connected with the token; they need the new one.
+
+!!! warning "Upgrading from v1.7.0 or older"
+    Up to v1.7.0 any device in the network could read the packet stream without a login. A tool that connected that way is refused now: generate a logger token and add it to the tool's URL.
 
 ## WebSocket Connection
 
-When the logger is enabled, clients can connect using:
+When the logger is enabled, a tool connects with the URL the page shows:
 
 ```
-ws://[gateway-ip-address]/ws/logger
+ws://[gateway-ip-address]/ws/logger?access_token=[logger token]
 ```
+
+A tool that can set request headers may send the token as `Authorization: Bearer [logger token]` instead - it then stays out of the URL, and with that out of what proxies and tools write to their logs.
 
 ### Connection Details
 
 - **Protocol:** WebSocket (RFC 6455)
 - **Data Format:** Binary (raw packet data structure)
-- **Authentication:** none - any device in the network can connect while the logger is enabled
+- **Authentication:** the logger token, or the access token of a signed-in user - see [Who gets the packet stream](#logger-token)
 - **Path:** `/ws/logger`
 
 ### Naming a client {#naming-a-client}
 
-A client can give itself a name with the query parameter `client`, for example `ws://[gateway-ip-address]/ws/logger?client=my-recorder`. The name is shown in the list of [connected clients](#connected-clients) (up to 32 characters; letters, digits, spaces and punctuation). The built-in Packet Visualizer connects as `packet-visualizer`.
+A client can give itself a name with the query parameter `client`, for example `ws://[gateway-ip-address]/ws/logger?client=my-recorder&access_token=[logger token]`. The name is shown in the list of [connected clients](#connected-clients) (up to 32 characters; letters, digits, spaces and punctuation). The built-in Packet Visualizer connects as `packet-visualizer`.
 
 ### Data Structure
 
@@ -114,13 +123,9 @@ For detailed information about WebSocket API usage and integration, see [WebSock
 
 The WebSocket Logger is designed for diagnostic and development purposes. Consider the following when enabling it:
 
-1. **Packet Processing Overhead:** Each received packet triggers a synchronous WebSocket send operation to all connected clients
-2. **Network Latency:** Slow clients can block packet processing, causing the RX FIFO to overflow
-3. **Multiple Clients:** Each additional client multiplies the synchronous send overhead
-4. **Continuous Operation:** Consider disabling the logger when real-time monitoring is not needed
-
-!!! tip "Optimal Usage"
-    Enable the WebSocket Logger only when actively using the Packet Visualizer or external monitoring tools. Disable it during normal gateway operation to ensure optimal packet reception performance.
+1. **The reception does not wait for the clients:** since v1.7.0 a task of its own sends the packets. A client that cannot keep up is left out packets, and is disconnected if it takes nothing for a second - the gateway itself misses none
+2. **Every repetition is sent:** a radio message is repeated a few hundred times, and each copy goes to every client - 80 bytes each
+3. **Connections are limited:** the gateway holds up to 13 HTTP and WebSocket connections at once, see [WebSocket API](../api/websocket-api.md#wslogger-packet-stream)
 
 ## Related Documentation
 

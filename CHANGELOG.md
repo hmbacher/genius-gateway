@@ -3,6 +3,7 @@
 ## Security
 - **A new password ends the access tokens of that user**: a token held only the name of the user and the administrator right, so every sign-in returned the same token and it stayed valid whatever happened to the password. A token now ends when the password of its user is changed, and the open connections of that user are closed. The tokens of the other users are not touched, and nobody is signed out by the update. Tokens still have no expiry date
 - **A user created again does not inherit tokens**: the tokens of a deleted user were valid for a new user of the same name
+- **The packet stream of the WebSocket logger needs a token**: while the logger was enabled, any device in the network could connect to `/ws/logger` and read every received radio packet without a login. The stream is now sent to signed-in users - the Packet Visualizer connects as the user of the browser, administrator or not - and to tools that connect with the logger token, which an administrator generates, replaces and revokes on the WebSocket Logger page. **A tool that connected without a login is refused after the update** until it is given the logger token, see **[WebSocket Logging Interface](https://hmbacher.github.io/genius-gateway/features/websocket-interface/#logger-token)**
 - **Gateway settings and radio pins over the event stream**: every signed-in user got the events `gateway-settings` and `cc1101-pins` by subscribing, while their HTTP endpoints answer administrators only. The two events are for administrators now
 
 ## Bugfixes
@@ -12,6 +13,7 @@
 
 ## Web Interface
 - **Collective alarm lines show what they are paired with**: on the Alarm Lines page a line set to H.0, H.1, H.2, H.4, H.5 or H.7 names the lines a collective alarm crosses to - `A, B` for H.0 - and the alarm lines on the gateway that fall under them; those lines name the collective alarm line in turn
+- **WebSocket Logger page**: the logger token and the URL with it, to copy; the list of connected clients says who each client is - the user it signed in as, or the logger token. The warning that the logger can cost packets is gone - it does not since v1.7.0
 - **"Line not known" instead of "Line required"**: the list of smoke detectors marked an old radio module without a rotary position as if an entry was missing. The entry is optional since v1.7.0 - the next radio packet of the module brings the position
 
 ## Development

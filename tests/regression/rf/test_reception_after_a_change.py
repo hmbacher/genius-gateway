@@ -23,10 +23,9 @@ import threading
 import time
 
 import pytest
-import websocket
-
 from bench import simulator as sim
 from bench import testdata
+from bench.logger import connect_logger
 
 LINE = testdata.TEST_LINE + 3
 DEVICE = 900269
@@ -44,7 +43,7 @@ def copies(dev_gg, made_up):
     found = dev_gg.get("/rest/wslogger")
     dev_gg.post("/rest/wslogger", {"wsLoggerEnabled": True})
     received = []
-    tool = websocket.create_connection(dev_gg.ws_base + "/ws/logger?client=regression-reception", timeout=5)
+    tool = connect_logger(dev_gg, "?client=regression-reception")
     tool.recv()
     tool.settimeout(None)
 
@@ -128,8 +127,7 @@ def test_logger_client_that_takes_nothing_does_not_hold_up_the_reception(copies,
     nothing makes that task wait - one second, then the client is disconnected - while the reception goes
     on: the other client gets every copy, read from the radio chip 10 ms after the one before."""
     name = "regression-stalled"
-    stalled = websocket.create_connection(dev_gg.ws_base + "/ws/logger?client=" + name, timeout=5,
-                                          sockopt=((socket.SOL_SOCKET, socket.SO_RCVBUF, 1024),))
+    stalled = connect_logger(dev_gg, "?client=" + name, sockopt=((socket.SOL_SOCKET, socket.SO_RCVBUF, 1024),))
     try:
         listed = lambda: any(c.get("name") == name for c in dev_gg.get("/rest/wslogger/clients")["clients"])  # noqa: E731
         assert listed()

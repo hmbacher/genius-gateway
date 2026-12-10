@@ -8,7 +8,8 @@ Nothing is transmitted - the packet counters are covered by the radio tests.
 import time
 
 import pytest
-import websocket
+
+from bench.logger import connect_logger
 
 pytestmark = pytest.mark.ui
 
@@ -51,9 +52,17 @@ def test_visualizer_is_listed_with_two_tabs_open(dev_gg, visualizer):
     assert wait_for(lambda: VISUALIZER in names(dev_gg), 20), names(dev_gg)
 
 
+def test_visualizer_connects_as_the_signed_in_user(dev_gg, visualizer, admin_credentials):
+    """The logger admits no client without a token: the visualizer sends the one of its user."""
+    assert wait_for(lambda: VISUALIZER in names(dev_gg), 20), names(dev_gg)
+    listed = next(c for c in dev_gg.get(CLIENTS)["clients"] if c.get("name") == VISUALIZER)
+    assert listed.get("user") == admin_credentials[0]
+    assert "loggerToken" not in listed
+
+
 def test_a_third_client_connects_at_once(dev_gg, visualizer):
     started = time.time()
-    tool = websocket.create_connection(dev_gg.ws_base + "/ws/logger?client=regression-tool", timeout=5)
+    tool = connect_logger(dev_gg, "?client=regression-tool")
     try:
         tool.recv()
         assert time.time() - started < 5

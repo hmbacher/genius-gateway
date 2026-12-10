@@ -111,7 +111,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_radio_off.py` | The radio switched off for a limited time: rights, limits, refusal during an alarm, back by itself |
 | `test_radio_statistics.py` | The counters of the reception: there, for administrators, starting at zero |
 | `test_value_tree.py` | The MQTT value tree: every value on a topic of its own, cleared when a detector goes, moved with its root |
-| `test_wslogger_clients.py` | The WebSocket logger lists its connected clients and what it sent them |
+| `test_wslogger_clients.py` | The WebSocket logger lists its connected clients and what it sent them; it admits signed-in users and the logger token only |
 | `test_two_gateways.py` | Two gateways on one broker do not get in each other's way |
 | `test_ha_availability.py` | Home Assistant shows everything as unavailable while the gateway is offline, and as before once it is back |
 | `test_ha_controls.py` | The switches and the restart button of the gateway in Home Assistant |

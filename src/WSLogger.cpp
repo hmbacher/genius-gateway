@@ -93,8 +93,12 @@ void WSLogger::begin()
             auto pending = _pendingClients.find(socket);
             if (pending != _pendingClients.end())
             {
+                // What the connection request told: name, User-Agent and who the client is
                 entry.name = pending->second.name;
                 entry.userAgent = pending->second.userAgent;
+                entry.user = pending->second.user;
+                entry.token = pending->second.token;
+                entry.byLoggerToken = pending->second.byLoggerToken;
                 _pendingClients.erase(pending);
             }
             _clients[socket] = entry;

@@ -70,6 +70,9 @@ Authorization: Bearer <token>
 | `/rest/wslogger` | GET | 🔒 | Read the WebSocket logger setting |
 | `/rest/wslogger` | POST | 🛡️ | Configure WebSocket logger |
 | `/rest/wslogger/clients` | GET | 🛡️ | Clients connected to the WebSocket logger |
+| `/rest/wslogger/token` | GET | 🛡️ | Read the logger token |
+| `/rest/wslogger/token` | POST | 🛡️ | Generate a new logger token |
+| `/rest/wslogger/token` | DELETE | 🛡️ | Revoke the logger token |
 | `/rest/packet-visualizer` | GET, POST | 🛡️ | Configure packet visualizer |
 | `/rest/migrations` | GET | 🔒 | List config migrations with state |
 | `/rest/migrations/retry` | POST | 🛡️ | Clear migration failure records |
@@ -853,7 +856,17 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 - **Auth:** GET 🔒 User, POST 🛡️ Admin
 - **Description:** Configure WebSocket logger settings. Every signed-in user can read the setting; since v1.6.2 changing it requires administrator privileges
 
-**GET Response / POST Request:**
+**GET Response:**
+```json
+{
+  "wsLoggerEnabled": true,
+  "accessTokenSet": false
+}
+```
+
+- `accessTokenSet` - whether there is a [logger token](#restwsloggertoken). The token itself is not part of the settings
+
+**POST Request:**
 ```json
 {
   "wsLoggerEnabled": true
@@ -861,6 +874,20 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 ```
 
 **POST Response:** 200 OK with updated settings. Switching the logger off disconnects the clients that are still connected.
+
+#### `/rest/wslogger/token`
+- **Methods:** GET, POST, DELETE
+- **Auth:** 🛡️ Admin
+- **Description:** The logger token, with which a tool without a login connects to [`/ws/logger`](websocket-api.md#wslogger-packet-stream). There is one token or none. POST makes up a new one, which replaces the present one; DELETE revokes it. Both disconnect the clients that connected with the token before
+
+**Response (all methods):**
+```json
+{
+  "token": "5f1c0a9e3b7d42e8a6c1d09f4b2e7a35"
+}
+```
+
+- `token` - 32 hexadecimal digits; empty if there is none (always after DELETE)
 
 #### `/rest/wslogger/clients`
 - **Methods:** GET
@@ -878,6 +905,7 @@ A POST may carry any subset of the pins; pins that are left out keep their value
       "port": 52144,
       "name": "packet-visualizer",
       "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "user": "admin",
       "connectedMs": 754210,
       "packets": 1460,
       "bytes": 116800
@@ -892,6 +920,8 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 | `address`, `port` | Remote IP address and port |
 | `name` | Name the client gave itself with `?client=...` (missing if none) |
 | `userAgent` | User-Agent of the connection request, shortened to 160 characters (missing if none) |
+| `user` | User whose access token the client connected with (missing for a client with the logger token) |
+| `loggerToken` | `true` for a client that connected with the logger token (missing otherwise) |
 | `connectedMs` | Age of the connection in milliseconds - needs no clock on the gateway |
 | `packets` | Radio packets sent to the client, every repetition counted |
 | `bytes` | Data of these packets in bytes (80 per packet) |
