@@ -44,13 +44,30 @@ public:
     }
 
     bool wsLoggerEnabled; ///< Enable WebSocket packet logging
+    String accessToken;   ///< Token a client without a login can connect with; empty: there is none
 
-    /// Serialize settings to JSON
+    /// What the HTTP endpoint shows. Every signed-in user reads it, so the token itself is not in it.
     static void read(WSLoggerSettings &settings, JsonObject &root)
     {
         root["wsLoggerEnabled"] = settings.wsLoggerEnabled;
+        root["accessTokenSet"] = !settings.accessToken.isEmpty();
 
         ESP_LOGV(TAG, "WebSocket Logger Settings read.");
+    }
+
+    /// What is stored: the token as well
+    static void readStored(WSLoggerSettings &settings, JsonObject &root)
+    {
+        root["wsLoggerEnabled"] = settings.wsLoggerEnabled;
+        root["accessToken"] = settings.accessToken;
+    }
+
+    /// From the file
+    static StateUpdateResult updateStored(JsonObject &root, WSLoggerSettings &settings, const String &originId)
+    {
+        settings.accessToken = root["accessToken"] | "";
+        update(root, settings, originId);
+        return StateUpdateResult::CHANGED;
     }
 
     /// Update settings from JSON with change detection
@@ -106,6 +123,18 @@ public:
 
         return enabled;
     }
+
+    /// The token a client without a login can connect with (thread-safe); empty: there is none
+    String accessToken()
+    {
+        beginTransaction();
+        String token = _state.accessToken;
+        endTransaction();
+        return token;
+    }
+
+    /// Replace the token by a new random one (revoke: by none). The old one is refused from then on.
+    String renewAccessToken(bool revoke = false);
 
 private:
     HttpEndpoint<WSLoggerSettings> _httpEndpoint;   ///< HTTP endpoint for settings management

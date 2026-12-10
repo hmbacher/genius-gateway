@@ -43,7 +43,10 @@
 #define WEB_SOCKET_LOGGER_TASK_STACK 4096                     ///< Stack of the task that sends to the clients
 #define WEB_SOCKET_LOGGER_TASK_PRIORITY 5                     ///< As the other tasks that send to web clients
 #define WEB_SOCKET_LOGGER_CLIENTS_PATH "/rest/wslogger/clients" ///< REST endpoint listing the connected clients
+#define WEB_SOCKET_LOGGER_TOKEN_PATH "/rest/wslogger/token"   ///< REST endpoint of the logger token (administrators)
 #define WEB_SOCKET_LOGGER_CLIENT_PARAM "client"               ///< Query parameter a client can name itself with
+#define WEB_SOCKET_LOGGER_QUERY_MAX 640                       ///< Longest query of a connection request (name and token)
+#define WEB_SOCKET_LOGGER_TOKEN_MAX 384                       ///< Longest token in it
 #define WEB_SOCKET_LOGGER_CLIENT_NAME_MAX 32                  ///< Longest client name kept
 #define WEB_SOCKET_LOGGER_USER_AGENT_MAX 160                  ///< Longest User-Agent kept per client
 
@@ -54,6 +57,9 @@ struct WSLoggerClient
     uint16_t port = 0;        ///< Remote TCP port
     String name;              ///< Name the client gave itself (?client=...), empty if none
     String userAgent;         ///< User-Agent of the connection request, empty if none
+    String user;              ///< User whose access token the client connected with, empty if none
+    String token;             ///< That access token - checked again when the users change (never reported)
+    bool byLoggerToken = false; ///< Connected with the logger token
     uint32_t connectedAt = 0; ///< millis() when the connection was opened
     uint32_t packets = 0;     ///< Radio packets sent to the client
     uint64_t bytes = 0;       ///< Payload bytes of these packets
@@ -97,11 +103,13 @@ public:
 private:
     static constexpr const char *TAG = "WSLogger"; ///< Log tag for WebSocket logger
 
+    ESP32SvelteKit *_sveltekit;         ///< Framework instance (security settings)
     SecurityManager *_securityManager;  ///< Security manager for connection filtering
     PsychicHttpServer *_server;         ///< HTTP server instance
     PsychicWebSocketHandler _webSocket; ///< WebSocket handler
     WSLoggerSettingsService _settings;  ///< Logger settings service
     std::vector<int> _droppedSockets;   ///< Clients being disconnected after a failed send (sending task only)
+    String _loggerTokenInUse;           ///< The logger token the connected clients were admitted with (guarded by _clientsMutex)
 
     QueueHandle_t _queue = nullptr;             ///< Packets on their way to the clients
     TaskHandle_t _sendTaskHandle = nullptr;     ///< The task that sends them
@@ -124,11 +132,23 @@ private:
     /// WEB_SOCKET_LOGGER_SEND_TIMEOUT_MS is disconnected.
     void _send(cc1101_packet_t *packet);
 
-    /// Remember name and User-Agent of an accepted connection request for its socket
-    void _rememberRequest(PsychicRequest *request);
+    /**
+     * @brief Decide about a connection request and remember who it is
+     *
+     * Admitted: a client with the access token of a signed-in user, or with the logger token.
+     * Name, User-Agent and how the client identified itself are kept for its socket.
+     */
+    bool _admit(PsychicRequest *request);
 
     /// Close every connected client (the logger was switched off)
     void _closeAll();
+
+    /// Close the clients that could not connect any more: an access token that has ended, a
+    /// logger token that was replaced or revoked
+    void _closeClientsNoLongerAdmitted();
+
+    /// Value of a query parameter of a connection request, empty if it is not there
+    static String _queryValue(const char *query, const char *key, size_t max);
 
     /// A client name as given in the query: printable ASCII only, shortened
     static String _cleanName(const String &raw);
