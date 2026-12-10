@@ -129,6 +129,20 @@ def test_cancel_discards_the_survey(dev_gg, stopped_survey):
     assert set(made_up_only(r["discovered"])) == {sim.module_of(UNKNOWN)}, "the last finished survey stays"
 
 
+def test_sweep_is_no_alarm_line_action(dev_gg, stopped_survey):
+    """Up to v1.7.0 every sweep ended with 'alarm-line-action-finished': the Alarm Lines page announced an
+    action nobody had started, and the MQTT state of the last line action was published again."""
+    with EventStream(dev_gg, "config-check-probe", "alarm-line-action-finished") as events:
+        time.sleep(1)  # the subscription is in before the survey starts
+        t = time.time()
+        assert dev_gg.request("POST", PROBE).status_code == 202
+        assert phase(events, "started", since=t) is not None
+        time.sleep(5)  # the gateway's own sweep (about 3 s) is over
+        assert dev_gg.post(PROBE + "/cancel")["success"] is True
+        assert phase(events, "cancelled", since=t, timeout=10) is not None
+        assert not events.since(t, "alarm-line-action-finished"), "a sweep ended as an alarm line action"
+
+
 def test_full_survey_marks_the_silent_module_out_of_range(dev_gg, stopped_survey):
     """Run to its end (about a minute): a registered module that did not answer is marked as out of range."""
     with EventStream(dev_gg, "config-check-probe") as events:

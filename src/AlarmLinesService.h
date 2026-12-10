@@ -497,6 +497,7 @@ private:
 
     // Transmission state
     volatile bool _isTransmitting;              ///< Current transmission status
+    volatile bool _txIsProbeSweep = false;      ///< The queued transmission is a Signal Probe sweep, not an alarm line action
     volatile uint32_t _transmissionTimeElapsed; ///< Elapsed transmission time
     volatile uint32_t _lastTXLoop;              ///< Last transmission loop timestamp
 

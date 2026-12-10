@@ -327,6 +327,7 @@ void AlarmLinesService::_txLoop()
         if (xSemaphoreTake(_txSemaphore, portMAX_DELAY) == pdTRUE)
         {
             _isTransmitting = true;
+            const bool probeSweep = _txIsProbeSweep;
             _cc1101Ctrl->setTransmitting(true); // surface TX state to the Web UI radio indicator
 
             // Temporarily disable RX monitoring to avoid interference
@@ -423,8 +424,11 @@ void AlarmLinesService::_txLoop()
             _isTransmitting = false;
             _cc1101Ctrl->setTransmitting(false); // back to listening - update the radio indicator
 
-            // Notify clients of transmission completion
-            _emitActionFinishedEvent(timedOut);
+            // Notify clients of transmission completion. A Signal Probe sweep is no alarm line
+            // action: nothing was announced as started, and the MQTT state of the last action
+            // must not be published again.
+            if (!probeSweep)
+                _emitActionFinishedEvent(timedOut);
 
             // Restore RF controller to receive state
             cc1101_set_rx_state();
@@ -818,6 +822,7 @@ esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const Stri
     // Record last action context for MQTT result publishing
     _lastActionLineId = lineIdHostOrder;
     _lastActionType = action;
+    _txIsProbeSweep = false;
 
     ESP_LOGI(TAG, "Action '%s' triggered successfully for line ID %lu ('%s').", action.c_str(), lineIdHostOrder, lineName.c_str());
 
@@ -882,6 +887,7 @@ esp_err_t AlarmLinesService::transmitConfigCheckProbe()
     // Sequence number only (offset 23). The Remaining-TX-Time field (offset 1-2) is written per iteration by the TX
     // loop. No line-ID write: the probe is wildcard/broadcast, Line-ID stays 0xFFFFFFFF.
     _txBuffer[23] = incPcktSeqNum();
+    _txIsProbeSweep = true;
 
     ESP_LOGI(TAG, "ConfigCheckProbe sweep queued (~%d ms window).", ALARMLINES_CONFIGCHECKPROBE_SWEEP_MS);
 
