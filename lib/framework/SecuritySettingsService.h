@@ -53,24 +53,82 @@ class SecuritySettings
 public:
     String jwtSecret;
     std::list<User> users;
+    /// The highest token number given to a user so far. It only goes up, so no number is given twice.
+    uint32_t tokenCounter = 0;
 
+    /// What the HTTP endpoint shows: secret and users
     static void read(SecuritySettings &settings, JsonObject &root)
+    {
+        write(settings, root, false);
+    }
+
+    /// What is stored: the token numbers as well
+    static void readStored(SecuritySettings &settings, JsonObject &root)
+    {
+        write(settings, root, true);
+    }
+
+    /**
+     * From the HTTP endpoint. The tokens of a user end with a change of the password: a user whose
+     * password changes gets the next token number, and so does a user that is new - a user that is
+     * deleted and created again must not make the tokens of its predecessor valid again. Who keeps
+     * name and password keeps the number. Numbers in the request are ignored.
+     */
+    static StateUpdateResult update(JsonObject &root, SecuritySettings &settings, const String &originID)
+    {
+        const std::list<User> before = settings.users;
+        apply(root, settings, false);
+        for (User &user : settings.users)
+        {
+            const User *old = nullptr;
+            for (const User &candidate : before)
+            {
+                if (candidate.username == user.username)
+                {
+                    old = &candidate;
+                    break;
+                }
+            }
+            user.tokenVersion = (old != nullptr && old->password == user.password) ? old->tokenVersion : ++settings.tokenCounter;
+        }
+        return StateUpdateResult::CHANGED;
+    }
+
+    /// From the file: the token numbers as they were stored (none: 0, as before they existed)
+    static StateUpdateResult updateStored(JsonObject &root, SecuritySettings &settings, const String &originID)
+    {
+        apply(root, settings, true);
+        settings.tokenCounter = root["token_counter"] | 0;
+        for (const User &user : settings.users)
+        {
+            if (user.tokenVersion > settings.tokenCounter)
+                settings.tokenCounter = user.tokenVersion;
+        }
+        return StateUpdateResult::CHANGED;
+    }
+
+private:
+    static void write(SecuritySettings &settings, JsonObject &root, bool stored)
     {
         // secret
         root["jwt_secret"] = settings.jwtSecret;
+        if (stored)
+            root["token_counter"] = settings.tokenCounter;
 
         // users
         JsonArray users = root["users"].to<JsonArray>();
-        for (User user : settings.users)
+        for (const User &user : settings.users)
         {
             JsonObject userRoot = users.add<JsonObject>();
             userRoot["username"] = user.username;
             userRoot["password"] = user.password;
             userRoot["admin"] = user.admin;
+            if (stored)
+                userRoot["token_version"] = user.tokenVersion;
         }
     }
 
-    static StateUpdateResult update(JsonObject &root, SecuritySettings &settings, const String& originID)
+    static void apply(JsonObject &root, SecuritySettings &settings, bool stored)
     {
         // secret
         settings.jwtSecret = root["jwt_secret"] | SettingValue::format(FACTORY_JWT_SECRET);
@@ -81,7 +139,8 @@ public:
         {
             for (JsonVariant user : root["users"].as<JsonArray>())
             {
-                settings.users.push_back(User(user["username"], user["password"], user["admin"]));
+                settings.users.push_back(User(user["username"], user["password"], user["admin"],
+                                              stored ? (user["token_version"] | 0) : 0));
             }
         }
         else
@@ -89,7 +148,6 @@ public:
             settings.users.push_back(User(FACTORY_ADMIN_USERNAME, FACTORY_ADMIN_PASSWORD, true));
             settings.users.push_back(User(FACTORY_GUEST_USERNAME, FACTORY_GUEST_PASSWORD, false));
         }
-        return StateUpdateResult::CHANGED;
     }
 };
 
@@ -103,6 +161,7 @@ public:
     // Functions to implement SecurityManager
     Authentication authenticate(const String &username, const String &password);
     Authentication authenticateRequest(PsychicRequest *request);
+    Authentication authenticateToken(const String &token);
     String generateJWT(User *user);
 
     PsychicRequestFilterFunction filterRequest(AuthenticationPredicate predicate);
@@ -141,6 +200,7 @@ public:
 
     // minimal set of functions to support framework with security settings disabled
     Authentication authenticateRequest(PsychicRequest *request);
+    Authentication authenticateToken(const String &token);
     PsychicRequestFilterFunction filterRequest(AuthenticationPredicate predicate);
     PsychicHttpRequestCallback wrapRequest(PsychicHttpRequestCallback onRequest, AuthenticationPredicate predicate);
     PsychicJsonRequestCallback wrapCallback(PsychicJsonRequestCallback onRequest, AuthenticationPredicate predicate);

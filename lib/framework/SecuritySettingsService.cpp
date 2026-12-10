@@ -18,7 +18,7 @@
 
 SecuritySettingsService::SecuritySettingsService(PsychicHttpServer *server, FS *fs) : _server(server),
                                                                                       _httpEndpoint(SecuritySettings::read, SecuritySettings::update, this, server, SECURITY_SETTINGS_PATH, this),
-                                                                                      _fsPersistence(SecuritySettings::read, SecuritySettings::update, this, fs, SECURITY_SETTINGS_FILE),
+                                                                                      _fsPersistence(SecuritySettings::readStored, SecuritySettings::updateStored, this, fs, SECURITY_SETTINGS_FILE),
                                                                                       _jwtHandler(FACTORY_JWT_SECRET)
 {
     addUpdateHandler([&](const String &originId)
@@ -62,6 +62,12 @@ Authentication SecuritySettingsService::authenticateRequest(PsychicRequest *requ
     return Authentication();
 }
 
+Authentication SecuritySettingsService::authenticateToken(const String &token)
+{
+    String jwt = token;
+    return authenticateJWT(jwt);
+}
+
 void SecuritySettingsService::configureJWTHandler()
 {
     _jwtHandler.setSecret(_state.jwtSecret);
@@ -102,6 +108,10 @@ inline void populateJWTPayload(JsonObject &payload, User *user)
 {
     payload["username"] = user->username;
     payload["admin"] = user->admin;
+    // The token number of the user: a token is valid while the user still has it. Left out while
+    // it is 0, so the tokens issued before the numbers existed stay valid until the password changes.
+    if (user->tokenVersion != 0)
+        payload["v"] = user->tokenVersion;
 }
 
 boolean SecuritySettingsService::validatePayload(JsonObject &parsedPayload, User *user)
@@ -215,6 +225,11 @@ PsychicRequestFilterFunction SecuritySettingsService::filterRequest(Authenticati
 
 // Return the admin user on all request - disabling security features
 Authentication SecuritySettingsService::authenticateRequest(PsychicRequest *request)
+{
+    return Authentication(ADMIN_USER);
+}
+
+Authentication SecuritySettingsService::authenticateToken(const String &token)
 {
     return Authentication(ADMIN_USER);
 }

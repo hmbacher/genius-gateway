@@ -1,5 +1,10 @@
 # v1.8.0
 
+## Security
+- **A new password ends the access tokens of that user**: a token held only the name of the user and the administrator right, so every sign-in returned the same token and it stayed valid whatever happened to the password. A token now ends when the password of its user is changed, and the open connections of that user are closed. The tokens of the other users are not touched, and nobody is signed out by the update. Tokens still have no expiry date
+- **A user created again does not inherit tokens**: the tokens of a deleted user were valid for a new user of the same name
+- **Gateway settings and radio pins over the event stream**: every signed-in user got the events `gateway-settings` and `cc1101-pins` by subscribing, while their HTTP endpoints answer administrators only. The two events are for administrators now
+
 ## Bugfixes
 - **Local time of a new gateway was an hour behind**: the time zone a gateway starts with was named Europe/Berlin, but its rule was London's. The time was right as soon as the time settings had been saved once
 - **Signal Probe ended as an alarm line action**: after every sweep of a Signal Probe the Alarm Lines page announced "The triggered action finished successfully", and the transmission state of the last line action was published over MQTT again

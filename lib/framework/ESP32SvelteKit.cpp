@@ -259,6 +259,11 @@ void ESP32SvelteKit::begin()
 #if FT_ENABLED(FT_SECURITY)
     _authenticationService.begin();
     _securitySettingsService.begin();
+    // A connection of the event socket is checked when it is opened. When users, passwords or the
+    // secret change, the connections whose token has just ended are closed.
+    _securitySettingsService.addUpdateHandler([this](const String &originId)
+                                              { _socket.closeClientsWithInvalidToken(); },
+                                              false);
 #endif
 
 #if FT_ENABLED(FT_SLEEP)

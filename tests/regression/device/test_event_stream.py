@@ -78,20 +78,39 @@ def test_unknown_event_is_ignored(dev_gg):
 
 @pytest.mark.parametrize("who", ["guest_gg", "dev_gg"], ids=["non-admin user", "administrator"])
 def test_gateway_settings_cannot_be_changed_over_the_event_stream(request, dev_gg, who):
-    """The event only reports the settings; changing them is for administrators over REST. Up to v1.6.1 any
-    signed-in client changed them by sending the event. A harmless switch is tried, and put back if it moved."""
+    """The event only reports the settings, and only to administrators; changing them is for administrators
+    over REST. Up to v1.6.1 any signed-in client changed them by sending the event. A harmless switch is
+    tried, and put back if it moved."""
     found = dev_gg.get("/rest/gateway-settings")
     key = "add_alarm_line_from_line_test_packet"
     try:
         with EventStream(request.getfixturevalue(who), "gateway-settings") as stream:
             reported = stream.wait("gateway-settings", timeout=5)
-            assert reported is not None and reported.data == found, "the settings are reported to a subscriber"
+            if who == "dev_gg":
+                assert reported is not None and reported.data == found, "the settings are reported to a subscriber"
+            else:
+                assert reported is None, "the settings are for administrators"
             stream._send({"event": "gateway-settings", "data": dict(found, **{key: not found[key]})})
             time.sleep(2)
         assert dev_gg.get("/rest/gateway-settings") == found
     finally:
         if dev_gg.get("/rest/gateway-settings") != found:
             dev_gg.post("/rest/gateway-settings", found)
+
+
+@pytest.mark.parametrize("event, path", [("gateway-settings", "/rest/gateway-settings"),
+                                         ("cc1101-pins", "/rest/cc1101-pins")])
+def test_what_only_administrators_read_is_not_reported_to_other_users(dev_gg, guest_gg, event, path):
+    """Up to v1.7.0 every signed-in user got these two states by subscribing, while their REST endpoints
+    answer administrators only."""
+    assert guest_gg.request("GET", path).status_code == 401
+    with EventStream(guest_gg, event, "rssi") as stream:
+        assert stream.wait("rssi", timeout=5 * RSSI_EVERY_S) is not None, "the connection itself works"
+        time.sleep(2)
+        assert not stream.since(0, event), "reported to a user who is no administrator"
+    with EventStream(dev_gg, event) as stream:
+        reported = stream.wait(event, timeout=5)
+        assert reported is not None and reported.data == dev_gg.get(path)
 
 
 def test_features_event_carries_the_flags(dev_gg):

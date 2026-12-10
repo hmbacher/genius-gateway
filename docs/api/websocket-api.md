@@ -433,7 +433,7 @@ Set-up state of the radio
 ### `cc1101-pins`
 Pin configuration of the radio
 
-**Trigger:** Sent to a new subscriber right away and whenever the configuration changes
+**Trigger:** Sent to a new subscriber right away and whenever the configuration changes. For administrators only, like the HTTP endpoint: the subscription of another user is ignored. Up to v1.7.0 every signed-in user got this event
 
 **Data Format:** the object of [`GET /rest/cc1101-pins`](http-api.md#restcc1101-pins)
 
@@ -444,7 +444,7 @@ Report only: a message with this event name sent by a client is ignored. The pin
 ### `gateway-settings`
 Gateway settings
 
-**Trigger:** Sent to a new subscriber right away and whenever the settings change
+**Trigger:** Sent to a new subscriber right away and whenever the settings change. For administrators only, like the HTTP endpoint: the subscription of another user is ignored. Up to v1.7.0 every signed-in user got this event
 
 **Data Format:** the object of [`GET /rest/gateway-settings`](http-api.md#restgateway-settings)
 

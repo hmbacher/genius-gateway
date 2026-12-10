@@ -1440,7 +1440,7 @@ or 401 Unauthorized if invalid
 #### `/rest/generateToken`
 - **Method:** GET
 - **Auth:** 🛡️ Admin
-- **Description:** Generate an access token for a user, without that user's password. The token is what a sign-in of the user returns: it carries the user's rights and - like every access token - does not expire
+- **Description:** Generate an access token for a user, without that user's password. The token is what a sign-in of the user returns: it carries the user's rights and - like every access token - has no expiry date. It ends when the password of the user changes, when the user is deleted or loses or gains the administrator right, and when the JWT secret changes
 - **Query Parameter:** `username` - Name of the user the token is for
 
 **Response:** 200 OK with the token; 400 without `username`; 401 if there is no such user
