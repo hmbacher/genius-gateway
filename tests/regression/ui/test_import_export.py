@@ -106,7 +106,7 @@ def test_old_module_loses_its_unreliable_line_in_a_version_1_file(webui, admin, 
     load(admin, write(tmp_path_factory, "v1.json", {"version": 1, "devices": [device, manual]}))
     finish_import(admin)
     old = dev_gg.device(OLD)["radioModule"]
-    assert not old.get("lineCharacter") and not old.get("lineId"), "Line required"
+    assert not old.get("lineCharacter") and not old.get("lineId"), "Line not known"
     kept = dev_gg.device(NEW)["radioModule"]
     assert (kept.get("lineCharacter"), kept.get("lineNumber")) == ("B", 2), "a line entered by hand stays"
 

@@ -69,7 +69,7 @@ def test_list_marks_the_detector(webui, admin, detector):
     webui.goto(admin, "/gateway/smoke-detectors", "button[aria-label='Show activity log']", settle=1500)
     tips = admin.evaluate("() => [...document.querySelectorAll('[data-tip]')].map(e => e.getAttribute('data-tip'))")
     assert "FM Basis / FM Pro modules do not answer the range test" in tips
-    assert "Line required" in admin.locator("body").inner_text(), "rotary position not entered yet"
+    assert "Line not known" in admin.locator("body").inner_text(), "rotary position not entered yet"
 
 
 def test_details_show_a_learned_line_and_its_source(webui, admin, dev_gg, detector):

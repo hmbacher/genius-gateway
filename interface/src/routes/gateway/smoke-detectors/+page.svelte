@@ -1023,7 +1023,7 @@
 		if (fromVersion < 2) {
 			// Old FM modules (FM.Basis / FM.Pro) cannot expose a trustworthy line. Earlier
 			// backups stored the unreliable acoustic line; purge it unless entered by hand,
-			// so the device surfaces as "Line required".
+			// so the device surfaces as "Line not known".
 			for (const dev of data.devices) {
 				const rm = dev.radioModule;
 				if (isOldFmModule(rm.model) && !rm.lineManual) {
