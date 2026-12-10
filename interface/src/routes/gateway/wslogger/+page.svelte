@@ -17,7 +17,14 @@
 	import IconLink from '~icons/tabler/link';
 	import IconSettings from '~icons/tabler/adjustments';
 	import IconSave from '~icons/tabler/device-floppy';
-	import IconWarning from '~icons/tabler/alert-triangle';
+	import IconKey from '~icons/tabler/key';
+	import IconKeyOff from '~icons/tabler/key-off';
+	import IconRefresh from '~icons/tabler/refresh';
+	import IconCopy from '~icons/tabler/copy';
+	import IconCancel from '~icons/tabler/x';
+	import { modals } from 'svelte-modals';
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import InfoPopover from '$lib/components/InfoPopover.svelte';
 
 	/** How often the status (and the connected clients) is fetched while the page is open. */
 	const POLL_MS = 2000;
@@ -35,7 +42,73 @@
 	let fetchedAt = $state(0);
 	let now = $state(Date.now());
 
-	const loggerUrl = `ws://${window.location.host}/ws/logger`;
+	const wsProtocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+
+	/** The logger token; '' if there is none, null until the gateway answered. */
+	let loggerToken = $state<string | null>(null);
+	/** What a tool connects to: with the logger token, if there is one. */
+	let loggerUrl = $derived(
+		`${wsProtocol}://${window.location.host}/ws/logger?access_token=${loggerToken || '<token>'}`
+	);
+
+	async function tokenRequest(method: 'GET' | 'POST' | 'DELETE') {
+		try {
+			const response = await fetch('/rest/wslogger/token', { method, headers: headers() });
+			if (!response.ok) throw new Error(String(response.status));
+			loggerToken = ((await response.json()) as { token: string }).token;
+			if (method === 'POST') notifications.success('New logger token generated.', 3000);
+			if (method === 'DELETE') notifications.success('Logger token revoked.', 3000);
+		} catch (error) {
+			console.error('Error on the logger token:', error);
+			if (method !== 'GET') notifications.error('The logger token could not be changed.', 3000);
+		}
+	}
+
+	/** A new token: asked first when it replaces one, since tools with the old one are disconnected. */
+	function generateToken() {
+		if (!loggerToken) {
+			tokenRequest('POST');
+			return;
+		}
+		modals.open(ConfirmDialog, {
+			title: 'Replace logger token',
+			message:
+				'Tools that connect with the present token are disconnected and must be given the new one. Replace the token?',
+			labels: {
+				cancel: { label: 'Abort', icon: IconCancel },
+				confirm: { label: 'Replace', icon: IconRefresh }
+			},
+			onConfirm: () => {
+				modals.close();
+				tokenRequest('POST');
+			}
+		});
+	}
+
+	function revokeToken() {
+		modals.open(ConfirmDialog, {
+			title: 'Revoke logger token',
+			message:
+				'Tools that connect with the token are disconnected. Only signed-in users can connect then. Revoke the token?',
+			labels: {
+				cancel: { label: 'Abort', icon: IconCancel },
+				confirm: { label: 'Revoke', icon: IconKeyOff }
+			},
+			onConfirm: () => {
+				modals.close();
+				tokenRequest('DELETE');
+			}
+		});
+	}
+
+	async function copyUrl() {
+		try {
+			await navigator.clipboard.writeText(loggerUrl);
+			notifications.success('URL copied.', 2000);
+		} catch {
+			notifications.error('Copying needs HTTPS - select the URL instead.', 4000);
+		}
+	}
 
 	function headers(): HeadersInit {
 		return {
@@ -91,6 +164,7 @@
 	onMount(() => {
 		getWSLoggerSettings();
 		getStatus();
+		tokenRequest('GET');
 		const poll = setInterval(getStatus, POLL_MS);
 		const tick = setInterval(() => (now = Date.now()), 1000);
 		return () => {
@@ -105,7 +179,8 @@
 		class="mx-0 my-1 flex flex-col space-y-4
      sm:mx-8 sm:my-8"
 	>
-		<SettingsCard collapsible={false}>
+		<!-- The explanation of the logger token opens below its icon: it must not be cut off at the edge of the card -->
+		<SettingsCard collapsible={false} overflowX="visible" overflowY="visible">
 			{#snippet icon()}
 				<IconLogger class="h-6 w-6" />
 			{/snippet}
@@ -144,9 +219,66 @@
 							<div class="mask mask-hexagon bg-primary h-auto w-10 shrink-0">
 								<IconLink class="text-primary-content h-auto w-full scale-75" />
 							</div>
-							<div class="min-w-0">
+							<div class="min-w-0 flex-1">
 								<div class="font-bold">URL</div>
-								<div class="text-sm break-all opacity-75"><code>{loggerUrl}</code></div>
+								<div class="text-sm break-all opacity-75" data-testid="wslogger-url">
+									<code>{loggerUrl}</code>
+								</div>
+							</div>
+							{#if loggerToken}
+								<div class="tooltip tooltip-left" data-tip="Copy the URL with the token">
+									<button class="btn btn-ghost btn-sm btn-circle" aria-label="Copy URL" onclick={copyUrl}>
+										<IconCopy class="h-5 w-5" />
+									</button>
+								</div>
+							{/if}
+						</div>
+
+						<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+							<div
+								class="mask mask-hexagon h-auto w-10 shrink-0 {loggerToken ? 'bg-primary' : 'bg-base-300'}"
+							>
+								<IconKey
+									class="h-auto w-full scale-75 {loggerToken
+										? 'text-primary-content'
+										: 'text-base-content/60'}"
+								/>
+							</div>
+							<div class="min-w-0 flex-1">
+								<div class="flex items-center gap-1 font-bold">
+									Logger Token
+									<InfoPopover label="About the logger token">
+										<p>
+											The packet stream is only sent to clients that identify themselves. The Packet
+											Visualizer does so as the user who is signed in.
+										</p>
+										<p class="mt-2">
+											A tool without a login connects with the logger token: append it to the URL as
+											<code>access_token</code>. There is one token; a new one replaces it.
+										</p>
+									</InfoPopover>
+								</div>
+								<div class="text-sm break-all opacity-75" data-testid="wslogger-token">
+									{#if loggerToken === null}
+										...
+									{:else if loggerToken}
+										<code>{loggerToken}</code>
+									{:else}
+										None - only signed-in users can connect
+									{/if}
+								</div>
+							</div>
+							<div class="flex shrink-0 gap-1">
+								<button class="btn btn-primary btn-sm gap-1" onclick={generateToken} data-testid="wslogger-token-generate">
+									<IconRefresh class="h-4 w-4" />
+									{loggerToken ? 'Replace' : 'Generate'}
+								</button>
+								{#if loggerToken}
+									<button class="btn btn-sm gap-1" onclick={revokeToken} data-testid="wslogger-token-revoke">
+										<IconKeyOff class="h-4 w-4" />
+										Revoke
+									</button>
+								{/if}
 							</div>
 						</div>
 
@@ -197,19 +329,7 @@
 							</label>
 						</div>
 					</div>
-					{#if f.current.wsLoggerEnabled}
-						<div
-							class="alert alert-warning shadow-md mt-1"
-							transition:slide|local={{ duration: 300, easing: cubicOut }}
-						>
-							<IconWarning class="h-6 w-6 shrink-0" />
-							<span>
-								Be aware that Genius packets are sent to the connected logging clients synchronously
-								on receiving them. A slow network connection or connecting multiple clients can
-								significantly impact packet reception/processing and lead to packet miss.
-							</span>
-						</div>
-					{:else if f.isDirty('wsLoggerEnabled')}
+					{#if !f.current.wsLoggerEnabled && f.isDirty('wsLoggerEnabled')}
 						<div
 							class="alert alert-info shadow-md mt-1"
 							transition:slide|local={{ duration: 300, easing: cubicOut }}

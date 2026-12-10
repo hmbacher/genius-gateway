@@ -748,6 +748,8 @@ export type CC1101ProbeResult = {
 
 export type WSLoggerSettings = {
 	wsLoggerEnabled: boolean;
+	/** A logger token exists (the token itself: GET /rest/wslogger/token, administrators). */
+	accessTokenSet?: boolean;
 };
 
 /** One client connected to the WebSocket logger (GET /rest/wslogger/clients). */
@@ -760,6 +762,10 @@ export type WSLoggerClient = {
 	name?: string;
 	/** User-Agent of the connection request. */
 	userAgent?: string;
+	/** User whose access token the client connected with. */
+	user?: string;
+	/** The client connected with the logger token. */
+	loggerToken?: boolean;
 	/** Age of the connection when the list was made. */
 	connectedMs: number;
 	/** Radio packets sent to the client, every repetition counted. */

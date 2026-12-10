@@ -275,9 +275,13 @@
 		}
 
 		const ws_protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-		// Named, so the WebSocket Logger page lists it as the Packet Visualizer
+		// Named, so the WebSocket Logger page lists it as the Packet Visualizer. The logger admits a
+		// client with the access token of a signed-in user (a browser cannot send it as a header).
+		const token = page.data.features.security
+			? '&access_token=' + encodeURIComponent($user.bearer_token)
+			: '';
 		const socket = new WebSocket(
-			`${ws_protocol}://${window.location.host}/ws/logger?client=packet-visualizer`
+			`${ws_protocol}://${window.location.host}/ws/logger?client=packet-visualizer${token}`
 		);
 		ws = socket;
 		socket.binaryType = 'arraybuffer';
