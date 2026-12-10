@@ -244,6 +244,91 @@ export function resolveLineSetting(line: AlarmLine, devices: GeniusDevice[]): Re
 	return { code, source, detectorCodes, rotary, mismatched, emphasized, label: lineCodeText(code), tooltip };
 }
 
+/**
+ * Collective alarm lines (letter H): the letters (0 = A) each one is paired with. H.7 is paired with
+ * the other collective alarm lines as well. A collective alarm crosses between paired lines in both
+ * directions, whatever the alarm line ID; for the lines A - G only the letter counts.
+ */
+const COLLECTIVE_PAIRS: Record<number, number[]> = {
+	0: [0, 1],
+	1: [2, 3],
+	2: [4, 5],
+	4: [0, 1, 2],
+	5: [3, 4, 5],
+	7: [0, 1, 2, 3, 4, 5, 6]
+};
+
+/** True for the line setting of a collective alarm line (H.x). */
+export function isCollectiveLineCode(code: number): boolean {
+	return code >> 4 === 7 && isValidLineCode(code);
+}
+
+/** True iff a collective alarm crosses between the two line settings. */
+export function areLinesPaired(a: number, b: number): boolean {
+	if (!isValidLineCode(a) || !isValidLineCode(b)) return false;
+	const ca = isCollectiveLineCode(a);
+	const cb = isCollectiveLineCode(b);
+	if (ca && cb) return a !== b && ((a & 0x0f) === 7 || (b & 0x0f) === 7);
+	if (ca) return COLLECTIVE_PAIRS[a & 0x0f].includes(b >> 4);
+	if (cb) return COLLECTIVE_PAIRS[b & 0x0f].includes(a >> 4);
+	return false;
+}
+
+/** What a collective alarm line is paired with, as text: "A, B" - "all lines" for H.7. */
+export function collectivePairsText(code: number): string {
+	if (!isCollectiveLineCode(code)) return '';
+	if ((code & 0x0f) === 7) return 'all lines';
+	return COLLECTIVE_PAIRS[code & 0x0f].map((l) => String.fromCharCode(65 + l)).join(', ');
+}
+
+/** What the Alarm Lines page shows about the collective alarm of an alarm line. */
+export type CollectivePairing = {
+	/** Next to the line setting: "A, B" for a collective line, "H.0, H.7" for a line paired with those. */
+	short: string;
+	tooltip: string;
+	/** The alarm lines on the gateway this one is paired with. */
+	partners: AlarmLine[];
+};
+
+/**
+ * Collective alarm pairing of the alarm lines, by alarm line ID. A collective alarm line always has
+ * an entry; another line only while a collective alarm line it is paired with is on the gateway. A
+ * line whose setting is not known (A.0 assumed) has none.
+ */
+export function collectivePairings(
+	lines: AlarmLine[],
+	devices: GeniusDevice[],
+	broadcastId = 0xffffffff
+): Map<number, CollectivePairing> {
+	const known = lines
+		.filter((l) => l.id !== broadcastId)
+		.map((line) => ({ line, ls: resolveLineSetting(line, devices) }))
+		.filter((e) => e.ls.source !== 'fallback');
+	const named = (e: { line: AlarmLine; ls: ResolvedLineSetting }) => `${e.line.name} (${e.ls.label})`;
+	const result = new Map<number, CollectivePairing>();
+	for (const own of known) {
+		const partners = known.filter((e) => e.line.id !== own.line.id && areLinesPaired(own.ls.code, e.ls.code));
+		if (isCollectiveLineCode(own.ls.code)) {
+			const pairs = collectivePairsText(own.ls.code);
+			const whom = pairs === 'all lines' ? 'all lines' : `the lines set to ${pairs.replace(/, ([A-G])$/, ' or $1')}`;
+			result.set(own.line.id, {
+				short: pairs,
+				tooltip:
+					`Collective alarm line: a collective alarm crosses between it and ${whom}` +
+					(partners.length > 0 ? ` - here: ${partners.map(named).join(', ')}` : ' - none of them is on the gateway'),
+				partners: partners.map((e) => e.line)
+			});
+		} else if (partners.length > 0) {
+			result.set(own.line.id, {
+				short: [...new Set(partners.map((e) => e.ls.label))].join(', '),
+				tooltip: `A collective alarm crosses between this line and ${partners.map(named).join(', ')}`,
+				partners: partners.map((e) => e.line)
+			});
+		}
+	}
+	return result;
+}
+
 /** CSS classes of the line setting on the Alarm Lines page. */
 export function lineSettingClass(ls: ResolvedLineSetting): string {
 	if (ls.mismatched.length > 0) return 'badge badge-warning badge-sm font-semibold';

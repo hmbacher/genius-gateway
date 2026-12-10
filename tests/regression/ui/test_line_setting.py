@@ -136,6 +136,25 @@ def test_every_case_shows_value_colour_and_tooltip(webui, page):
     assert shown(cells(webui, page)) == EXPECTED
 
 
+def test_collective_alarm_pairing_is_shown(webui, page):
+    """H.0 is paired with the lines set to A or B: it names them, and they name it. A line whose setting is not
+    known (A.0 assumed) and the lines of other letters show nothing."""
+    got = {line: (v[0], v[2]) for line, v in cells(webui, page, "line-pairing").items()}
+    paired = {B + 1: "A.3", B + 2: "A.1", B + 3: "A.0", B + 5: "B.2", B + 8: "A.1"}
+    name = {line_id: line_name for line_id, line_name, _, _ in LINES}
+    assert set(got) == set(paired) | {B + 10}, "only the collective alarm line and the lines paired with it"
+    for line in paired:
+        assert got[line] == ("H.0", "A collective alarm crosses between this line and %s (H.0)" % name[B + 10])
+    label, tip = got[B + 10]
+    assert label == "A, B"
+    assert tip.startswith("Collective alarm line: a collective alarm crosses between it and the lines set to "
+                          "A or B - here: "), tip
+    for line, setting in paired.items():
+        assert "%s (%s)" % (name[line], setting) in tip
+    for line in (B + 4, B + 6, B + 7, B + 9):
+        assert name[line] not in tip, "not paired with H.0"
+
+
 def test_detectors_set_differently_carry_their_line(webui, page):
     webui.goto(page, "/gateway/alarm-lines", "[data-testid=line-setting]", settle=1500)
     badges = page.evaluate(READ_BADGES)

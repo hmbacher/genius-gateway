@@ -6,6 +6,7 @@
 - **`features` event without data**: the event carried `null` instead of the feature flags, and every new subscription sent it to all subscribers again
 
 ## Web Interface
+- **Collective alarm lines show what they are paired with**: on the Alarm Lines page a line set to H.0, H.1, H.2, H.4, H.5 or H.7 names the lines a collective alarm crosses to - `A, B` for H.0 - and the alarm lines on the gateway that fall under them; those lines name the collective alarm line in turn
 - **"Line not known" instead of "Line required"**: the list of smoke detectors marked an old radio module without a rotary position as if an entry was missing. The entry is optional since v1.7.0 - the next radio packet of the module brings the position
 
 ## Development

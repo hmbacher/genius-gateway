@@ -44,8 +44,10 @@
 		resolveLineSetting,
 		lineSettingClass,
 		detectorLineBadge,
-		lineMismatchWarningHtml
+		lineMismatchWarningHtml,
+		collectivePairings
 	} from '$lib/genius/line';
+	import Link from '~icons/tabler/link';
 
 	const BROADCAST_ID = 0xffffffff; // 4294967295
 
@@ -99,6 +101,9 @@
 	// Line test, fire alarm and commissioning are sent over the radio: not offered while one of them
 	// is under way, and not while the radio is switched off (the banner below the top bar says why).
 	let sendDisabled = $derived(isActionActive || cc1101Status.off);
+
+	// Collective alarm (line setting H.x): which alarm lines a collective alarm crosses between
+	let pairings = $derived(collectivePairings(alarmLines.lines, geniusDevices.devices, BROADCAST_ID));
 
 	function resetActiveActions() {
 		activeActions.lineTestStart.fill(false);
@@ -662,6 +667,15 @@
 															><span class="{lineSettingClass(ls)} whitespace-nowrap" data-testid="line-setting-mobile">{ls.label}</span></span
 														>{:else}<span class="{lineSettingClass(ls)} whitespace-nowrap" data-testid="line-setting-mobile">{ls.label}</span>{/if}
 													</div>
+													{@const cp = pairings.get(line.id)}
+													{#if cp}
+														<div class="tooltip tooltip-top flex items-center" data-tip={cp.tooltip}>
+															<span
+																class="flex items-center gap-0.5 text-xs whitespace-nowrap text-base-content/60"
+																data-testid="line-pairing-mobile"><Link class="h-3 w-3" />{cp.short}</span
+															>
+														</div>
+													{/if}
 												{/if}
 												{#if line.id !== BROADCAST_ID}
 													{#if line.acquisition === AlarmLineAcquisition.Manual}
@@ -910,7 +924,7 @@
 													{/if}
 												</div>
 											{/if}
-											<div class="flex justify-center">
+											<div class="flex flex-col items-center justify-center gap-0.5">
 												{#if line.id !== BROADCAST_ID}
 													{#if !geniusDevices.isLoaded}
 														<SpinnerSmall />
@@ -924,6 +938,15 @@
 																><span class="{lineSettingClass(ls)} whitespace-nowrap" data-testid="line-setting">{ls.label}</span></span
 															>{:else}<span class="{lineSettingClass(ls)} whitespace-nowrap" data-testid="line-setting">{ls.label}</span>{/if}
 														</div>
+														{@const cp = pairings.get(line.id)}
+														{#if cp}
+															<div class="tooltip tooltip-top" data-tip={cp.tooltip}>
+																<span
+																	class="flex items-center gap-0.5 text-xs whitespace-nowrap text-base-content/60"
+																	data-testid="line-pairing"><Link class="h-3 w-3" />{cp.short}</span
+																>
+															</div>
+														{/if}
 													{/if}
 												{/if}
 											</div>

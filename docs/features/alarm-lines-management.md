@@ -67,6 +67,12 @@ The line setting is shown as a coloured badge as soon as it matters - when the l
 
 The colour names refer to the light theme of the web interface; its dark theme shows the same badges in its own shades.
 
+Below the line setting a :tabler-link: tells where a **collective alarm** crosses to (see [collective alarm lines](../reverse-engineering/protocol-analysis.md#collective-alarm-lines)):
+
+- A collective alarm line (`H.0`, `H.1`, `H.2`, `H.4`, `H.5`, `H.7`) shows the letters it is paired with - `A, B` for H.0, *all lines* for H.7. Hover over it for the alarm lines on the gateway that fall under them
+- Another line shows the collective alarm lines on the gateway it is paired with, for example `H.0`
+- A line whose setting is not known (A.0 assumed) shows nothing
+
 #### Source
 How the alarm line was added. The column shows an icon; hover over it for the tooltip:
 
