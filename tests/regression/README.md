@@ -180,7 +180,7 @@ v1.6.0 is no longer on GitHub: put `Genius-Gateway_<target>_1-6-0.bin` and its `
 
 `upgrade/test_github_update.py` has the firmware under test update itself from GitHub, as the Firmware
 Update page starts it: asked for a file that is not there and for one that is no firmware, it has to say
-so and go on as before; asked for a release (`--github-update-to`, default `1.6.2`), it has to download
+so and go on as before; asked for a release (`--github-update-to`, default `1.7.0`), it has to download
 it, report the progress, restart and run it. The release is older than the firmware under test, so this
 is a downgrade - what is tested is the download and the installation. Then the saved flash is written
 back.

@@ -30,9 +30,9 @@ def pytest_addoption(parser):
     group.addoption("--upgrade-from", default="1.4.0,1.5.0,1.6.0,1.6.2",
                     help="Old releases the upgrade stage starts from, separated by commas "
                          "(default: 1.4.0,1.5.0,1.6.0,1.6.2)")
-    group.addoption("--github-update-to", default="1.6.2",
+    group.addoption("--github-update-to", default="1.7.0",
                     help="Release the gateway is told to download from GitHub and install by itself "
-                         "(default: 1.6.2)")
+                         "(default: 1.7.0)")
     group.addoption("--profile", choices=("quick", "full", "release"), default="full",
                     help="quick: without the radio stage, the upgrade stage and the tests marked slow - for a "
                          "check during development. full (default): every stage; one that cannot run is "
