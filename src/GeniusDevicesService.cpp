@@ -3243,7 +3243,7 @@ GeniusDevicesService::importBegin(String &tokenOut)
     _importSession.staging.clear();
     _importSession.staging.reserve(GATEWAY_MAX_DEVICES);
     tokenOut = _importSession.token;
-    ESP_LOGI(GeniusDevices::TAG, "Import session %s started.", _importSession.token.c_str());
+    ESP_LOGI(GeniusDevices::TAG, "Import session started.");
 
     xSemaphoreGiveRecursive(_importMutex);
     return ImportResult::OK;
@@ -3256,8 +3256,8 @@ GeniusDevicesService::importChunk(const String &token, JsonArray devices)
     // Useful when troubleshooting reports where the chunk request appears to "hang":
     // absence of this line means PsychicHttp blocked before invoking the callback
     // (body recv, JSON parse, etc.), not anything in our code.
-    ESP_LOGI(GeniusDevices::TAG, "importChunk: token=%s incoming=%u devices, staged=%u",
-             token.c_str(), (unsigned)devices.size(), (unsigned)_importSession.staging.size());
+    ESP_LOGI(GeniusDevices::TAG, "importChunk: incoming=%u devices, staged=%u",
+             (unsigned)devices.size(), (unsigned)_importSession.staging.size());
 
     xSemaphoreTakeRecursive(_importMutex, portMAX_DELAY);
     _expireImportSessionIfStale();
