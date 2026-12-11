@@ -20,6 +20,7 @@
 #include <WiFi.h>
 #include <IPUtils.h>
 #include <SettingValue.h>
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -425,6 +426,52 @@ public:
     void unpublishAll();
 
     // ========================================================================
+    // Leftovers of sub-devices
+    // ========================================================================
+
+    /// Asked for every leftover before it is cleared; false keeps it on the broker
+    using LeftoverGuard = std::function<bool(const String &subDeviceId)>;
+
+    /**
+     * @brief Clear what sub-devices that no longer exist left behind on the broker
+     *
+     * A sub-device that is removed while MQTT is connected takes its retained topics with
+     * it (removeSubDevice()). Removed while the broker is not reachable - or by a firmware
+     * that did not clean up - its discovery configs and states stay, and Home Assistant
+     * keeps showing the device for good.
+     *
+     * With this enabled, the publish task looks for such leftovers after every publishAll(),
+     * that is after every MQTT connect:
+     *  1. For a few seconds it subscribes to the topics below the base topic of this device.
+     *     Every name on the level of the sub-devices that starts with `idPrefix`, has a
+     *     retained topic and is not a registered sub-device is a leftover.
+     *  2. For each leftover it subscribes to the topics of that sub-device and to its
+     *     discovery configs ({prefix}+/{id}/+/config), and clears what the broker retains
+     *     there. A config is only cleared if it points to the base topic of this device:
+     *     another device that uses the same sub-device id keeps its entities.
+     *
+     * Only the base topic of this device and the config topics of the leftovers are
+     * subscribed to, never the discovery prefix as a whole. A publish request that arrives
+     * meanwhile ends the search; the publish that follows starts it again.
+     *
+     * @param idPrefix What the ids of the sub-devices that may be cleared start with
+     * @param mayClear Called in the publish task for every leftover, without a lock held.
+     *                 Return false while the list the sub-devices come from is not known to
+     *                 be complete - a list that could not be read must not cost its devices
+     *                 their entries in Home Assistant.
+     */
+    void enableLeftoverSweep(const String &idPrefix, LeftoverGuard mayClear = nullptr);
+
+    /**
+     * @brief Have the publish task look for leftovers now, without publishing
+     *
+     * For the moment the sub-devices are complete - MQTT may have connected before
+     * the lists they come from were read. Nothing happens while MQTT is not connected:
+     * the connect brings its own search.
+     */
+    void requestLeftoverSweep();
+
+    // ========================================================================
     // Registry lock
     // ========================================================================
 
@@ -595,8 +642,28 @@ private:
 
     // Persistent publish task (started by begin())
     TaskHandle_t _publishTaskHandle;
+    std::atomic<bool> _publishRequested{false}; ///< The task was woken to publish, not only to look for leftovers
     static void _publishTaskImpl(void *param);
     void _publishTask();
+
+    // Leftover sweep (see enableLeftoverSweep). The MQTT task collects under _sweepMutex,
+    // the publish task evaluates; the registry lock is never taken in the MQTT task.
+    enum class SweepPhase : uint8_t { IDLE, FIND_IDS, FIND_TOPICS };
+    String _sweepIdPrefix;
+    LeftoverGuard _sweepGuard;
+    bool _sweepRegistered = false;                  ///< Message callback registered with the MQTT client
+    std::atomic<SweepPhase> _sweepPhase{SweepPhase::IDLE};
+    SemaphoreHandle_t _sweepMutex;
+    std::string _sweepBase;                         ///< "{base topic}/"
+    std::string _sweepConfigPrefix;                 ///< The discovery prefix
+    std::string _sweepNamePrefix;                   ///< What the ids of the sub-devices start with
+    std::set<std::string> _sweepIds;                ///< FIND_IDS: ids seen; FIND_TOPICS: the leftovers
+    std::vector<std::string> _sweepTopics;          ///< FIND_TOPICS: retained topics to clear
+    /// Runs after publishAll(). @return true if a publish request ended it early
+    bool _sweepLeftovers();
+    /// Wait in the publish task. @return true if a publish request arrived meanwhile
+    bool _sweepWait(uint32_t ms);
+    void _sweepOnMessage(const char *topic, const char *payload, int retain);
 
     // Serialises the registry (callbacks, main device, sub-devices) between the
     // publish task and the tasks that add, remove or modify HA objects. See Lock.

@@ -153,7 +153,7 @@
 				notifications.success('Smoke detector deleted.', 3000);
 				// the MQTT connection went down between the question and the deletion
 				if (answer.haInformed === false && !warned && gone) {
-					tellNotInformed('smoke detector', [gone.location]);
+					tellNotInformed('smoke detector', [gone.location], geniusDevices.devices.length);
 				}
 				return true;
 			}
@@ -329,7 +329,7 @@
 				`You are about to permanently delete all <strong>${count} smoke detector${count !== 1 ? 's' : ''}</strong> ` +
 				`including their complete alarm history.<br><br>` +
 				`<strong>This action cannot be undone.</strong> Export a backup using the save button before proceeding.` +
-				(cutOff ? cutOffWarning('smoke detector', names) : ''),
+				(cutOff ? cutOffWarning('smoke detector', names, 0) : ''),
 			labels: {
 				cancel: { label: 'Cancel', icon: Cancel },
 				confirm: { label: 'Delete all', icon: DeleteAll }
@@ -339,7 +339,7 @@
 				modals.close();
 				const result = await replaceAllDevices([]);
 				if (!result.ok) notifications.error(result.error ?? 'Import failed.', 4000);
-				else if (result.haInformed === false && !cutOff) tellNotInformed('smoke detector', names);
+				else if (result.haInformed === false && !cutOff) tellNotInformed('smoke detector', names, 0);
 			}
 		});
 	}
@@ -355,7 +355,9 @@
 				' (' +
 				escapeHtml(device.location) +
 				')"?' +
-				(cutOff ? cutOffWarning('smoke detector', [device.location]) : ''),
+				(cutOff
+					? cutOffWarning('smoke detector', [device.location], geniusDevices.devices.length - 1)
+					: ''),
 			labels: {
 				cancel: { label: 'Abort', icon: Cancel },
 				confirm: { label: 'Yes', icon: Check }
@@ -1161,7 +1163,7 @@
 							message:
 								`The import removes <strong>${dropped.length}</strong> smoke detector${dropped.length === 1 ? '' : 's'} ` +
 								`of the gateway that ${dropped.length === 1 ? 'is' : 'are'} not in the file.` +
-								cutOffWarning('smoke detector', dropped),
+								cutOffWarning('smoke detector', dropped, importedGeniusDevices.devices.length),
 							labels: {
 								cancel: { label: 'Cancel', icon: Cancel },
 								confirm: { label: 'Import', icon: Load }

@@ -179,6 +179,23 @@ void GeniusGateway::begin()
                                         return _geniusDevices.lineCodeOfLine(lineId, code, mixed); });
     _alarmLines.begin();
     _alarmLines.refreshLineCodeCache();
+    /* Smoke detectors and alarm lines that were removed while the broker was not reachable are
+     * still in Home Assistant. With both lists read, the gateway looks for what the broker retains
+     * for sub-devices it does not have and clears it - now, should MQTT be connected already, and
+     * after every connect. Each list answers for its own kind; any other name is left alone. */
+    _sveltekit->getHAService()->enableLeftoverSweep("genius-", [this](const String &id)
+                                                    {
+                                                        static const char *LINE = "genius-alarmline-";
+                                                        const bool line = id.startsWith(LINE);
+                                                        const String number = id.substring(line ? strlen(LINE) : strlen("genius-"));
+                                                        if (number.isEmpty())
+                                                            return false;
+                                                        for (char c : number)
+                                                            if (c < '0' || c > '9')
+                                                                return false;
+                                                        return line ? _alarmLines.haLeftoversMayBeCleared()
+                                                                    : _geniusDevices.haLeftoversMayBeCleared(); });
+    _sveltekit->getHAService()->requestLeftoverSweep();
     _geniusDevices.addUpdateHandler([this](const String &originId)
                                     { _alarmLines.refreshLineCodeCache(); },
                                     false);

@@ -375,6 +375,14 @@ public:
     /// Initialize the alarm lines service
     void begin();
 
+    /**
+     * Whether an alarm line that Home Assistant knows and this gateway does not may be removed
+     * there (HAService::enableLeftoverSweep). Not before the list is read and its lines are
+     * registered, and not with an empty list: a list that was emptied cannot be told from one
+     * that was lost.
+     */
+    bool haLeftoversMayBeCleared();
+
     /// Select the inter-send pacing mode for alarm-line transmissions.
     void setTxTimingMode(TxTimingMode mode) { _txTimingMode = mode; }
     /// Current inter-send pacing mode.
@@ -609,6 +617,7 @@ private:
      * Called from the state update handler and once from begin().
      */
     void _syncAlarmLineSubDevices(bool forHttpRequest = false);
+    std::atomic<bool> _haSubDevicesReady{false};   ///< The lines read at the start are registered as HA sub-devices
     std::atomic<bool> _removalNotAnnounced{false}; ///< A line was removed over HTTP while Home Assistant could not be told
 
     /**

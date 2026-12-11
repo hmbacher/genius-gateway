@@ -26,6 +26,7 @@ HAService::HAService(PsychicMqttClient *mqttClient)
       _enabled(false),
       _renameEntityIds(false),
       _publishTaskHandle(nullptr),
+      _sweepMutex(xSemaphoreCreateMutex()),
       _registryMutex(xSemaphoreCreateRecursiveMutex()),
       _topicMutex(xSemaphoreCreateMutex()),
       _nextSubscriptionId(1)
@@ -71,6 +72,7 @@ void HAService::begin()
                                {
                                    if (_publishTaskHandle != nullptr)
                                    {
+                                       _publishRequested = true;
                                        xTaskNotifyGive(_publishTaskHandle);
                                    } });
     }
@@ -85,12 +87,257 @@ void HAService::_publishTaskImpl(void *param)
 
 void HAService::_publishTask()
 {
+    bool requested = false;
     while (true)
     {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        ESP_LOGI(TAG, "Publish requested (MQTT connect or settings change) - invoking publishAll()");
-        publishAll();
+        if (!requested)
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        // Woken for a publish, or only to look for leftovers (requestLeftoverSweep())
+        if (_publishRequested.exchange(false))
+        {
+            ESP_LOGI(TAG, "Publish requested (MQTT connect or settings change) - invoking publishAll()");
+            publishAll();
+        }
+        requested = _sweepLeftovers();
     }
+}
+
+// ============================================================================
+// Leftovers of sub-devices
+// ============================================================================
+
+#define HA_SWEEP_FIND_IDS_MS 5000    ///< The broker gets this long to deliver what it retains
+#define HA_SWEEP_FIND_TOPICS_MS 3000 ///< ... and this long for the topics of the leftovers
+#define HA_SWEEP_MAX_IDS 300         ///< Names noted in the first step (bounds the memory)
+#define HA_SWEEP_MAX_LEFTOVERS 20    ///< Leftovers cleared per run; the next connect takes the rest
+#define HA_SWEEP_MAX_TOPICS 400      ///< Topics cleared per run
+
+void HAService::enableLeftoverSweep(const String &idPrefix, LeftoverGuard mayClear)
+{
+    Lock guard(this);
+    _sweepIdPrefix = idPrefix;
+    _sweepGuard = std::move(mayClear);
+    if (!_sweepRegistered && _mqttClient != nullptr && !idPrefix.isEmpty())
+    {
+        _sweepRegistered = true;
+        _mqttClient->onMessage([this](char *topic, char *payload, int retain, int qos, bool dup)
+                               { _sweepOnMessage(topic, payload, retain); });
+    }
+}
+
+void HAService::_sweepOnMessage(const char *topic, const char *payload, int retain)
+{
+    // MQTT task: every message the device receives passes here. All but the retained ones of a
+    // running sweep leave at once - what the device publishes itself comes back without the flag.
+    const SweepPhase phase = _sweepPhase.load();
+    if (phase == SweepPhase::IDLE || !retain || topic == nullptr || payload == nullptr || payload[0] == '\0')
+        return;
+
+    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+    const size_t baseLength = _sweepBase.size();
+    if (baseLength != 0 && strncmp(topic, _sweepBase.c_str(), baseLength) == 0)
+    {
+        // {base}/{sub-device id}/...
+        const char *id = topic + baseLength;
+        const char *end = strchr(id, '/');
+        if (end != nullptr && end != id)
+        {
+            const std::string name(id, end - id);
+            if (phase == SweepPhase::FIND_IDS)
+            {
+                // The entities of the main device have their topics on this level as well
+                if (name.rfind(_sweepNamePrefix, 0) == 0 && _sweepIds.size() < HA_SWEEP_MAX_IDS)
+                    _sweepIds.insert(name);
+            }
+            else if (_sweepIds.count(name) != 0 && _sweepTopics.size() < HA_SWEEP_MAX_TOPICS)
+            {
+                _sweepTopics.emplace_back(topic);
+            }
+        }
+    }
+    else if (phase == SweepPhase::FIND_TOPICS && !_sweepConfigPrefix.empty() &&
+             strncmp(topic, _sweepConfigPrefix.c_str(), _sweepConfigPrefix.size()) == 0)
+    {
+        // {prefix}{component}/{sub-device id}/{object id}/config
+        const char *component = topic + _sweepConfigPrefix.size();
+        const char *id = strchr(component, '/');
+        const char *object = id != nullptr ? strchr(id + 1, '/') : nullptr;
+        if (object != nullptr && strcmp(strrchr(topic, '/'), "/config") == 0)
+        {
+            const std::string name(id + 1, object - id - 1);
+            // Ours only if it points to our base topic - another device may use the same id
+            const std::string own = _sweepBase + name;
+            const char *found = _sweepIds.count(name) != 0 ? strstr(payload, own.c_str()) : nullptr;
+            if (found != nullptr && (found[own.size()] == '"' || found[own.size()] == '/') &&
+                _sweepTopics.size() < HA_SWEEP_MAX_TOPICS)
+                _sweepTopics.emplace_back(topic);
+        }
+    }
+    xSemaphoreGive(_sweepMutex);
+}
+
+bool HAService::_sweepWait(uint32_t ms)
+{
+    return ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms)) != 0;
+}
+
+bool HAService::_sweepLeftovers()
+{
+    String idPrefix, base, discoveryPrefix;
+    LeftoverGuard mayClear;
+    {
+        Lock guard(this);
+        idPrefix = _sweepIdPrefix;
+        mayClear = _sweepGuard;
+        base = getBaseTopic() + "/";
+        discoveryPrefix = _discoveryPrefix;
+    }
+    // Wildcards in a prefix would subscribe to more than the device's own topics
+    if (idPrefix.isEmpty() || !isReady() || base.indexOf('#') >= 0 || base.indexOf('+') >= 0 ||
+        discoveryPrefix.isEmpty() || discoveryPrefix.indexOf('#') >= 0 || discoveryPrefix.indexOf('+') >= 0)
+        return false;
+
+    // The message callback is switched off before anything is unsubscribed or published
+    std::vector<String> subscribed;
+    auto finish = [&]()
+    {
+        _sweepPhase = SweepPhase::IDLE;
+        if (_mqttClient->connected())
+            for (const String &filter : subscribed)
+                _mqttClient->unsubscribe(filter.c_str());
+        subscribed.clear();
+        xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+        _sweepIds.clear();
+        _sweepTopics.clear();
+        xSemaphoreGive(_sweepMutex);
+    };
+    auto subscribe = [&](const String &filter)
+    {
+        subscribed.push_back(filter);
+        return _mqttClient->subscribe(filter.c_str(), 0) != -1;
+    };
+
+    // --- 1. Which sub-devices does the broker have topics for? ---------------------------------
+    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+    _sweepBase = base.c_str();
+    _sweepConfigPrefix = discoveryPrefix.c_str();
+    _sweepNamePrefix = idPrefix.c_str();
+    _sweepIds.clear();
+    _sweepTopics.clear();
+    xSemaphoreGive(_sweepMutex);
+    _sweepPhase = SweepPhase::FIND_IDS; // before subscribing: the retained messages follow at once
+    if (!subscribe(base + "+/#"))
+    {
+        ESP_LOGW(TAG, "Could not subscribe to look for leftovers of sub-devices");
+        finish();
+        return false;
+    }
+    const bool interrupted = _sweepWait(HA_SWEEP_FIND_IDS_MS);
+    _sweepPhase = SweepPhase::IDLE;
+    if (_mqttClient->connected())
+        _mqttClient->unsubscribe(subscribed.back().c_str());
+    subscribed.clear();
+    if (interrupted || !isReady())
+    {
+        finish();
+        return interrupted;
+    }
+
+    std::set<std::string> seen;
+    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+    seen.swap(_sweepIds);
+    xSemaphoreGive(_sweepMutex);
+
+    // Leftovers: named like the sub-devices that may be cleared, and not registered
+    auto registered = [this](const std::string &id)
+    {
+        for (const auto &dev : _subDevices)
+            if (dev && dev->getDeviceId() == id.c_str())
+                return true;
+        return false;
+    };
+    std::vector<std::string> candidates;
+    {
+        Lock guard(this);
+        for (const std::string &id : seen)
+            if (id.rfind(idPrefix.c_str(), 0) == 0 && !registered(id))
+                candidates.push_back(id);
+    }
+    std::set<std::string> leftovers;
+    size_t kept = 0;
+    for (const std::string &id : candidates)
+    {
+        if (mayClear && !mayClear(String(id.c_str())))
+            kept++;
+        else if (leftovers.size() < HA_SWEEP_MAX_LEFTOVERS)
+            leftovers.insert(id);
+    }
+    if (kept != 0)
+        ESP_LOGW(TAG, "%u sub-devices on the broker are not known here and are left alone: their kind is not known, or its list is empty or incomplete",
+                 (unsigned)kept);
+    if (leftovers.empty())
+    {
+        finish();
+        return false;
+    }
+
+    // --- 2. What does the broker retain for them? ----------------------------------------------
+    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+    _sweepIds = leftovers;
+    xSemaphoreGive(_sweepMutex);
+    _sweepPhase = SweepPhase::FIND_TOPICS;
+    bool ok = true;
+    for (const std::string &id : leftovers)
+    {
+        ok = ok && subscribe(base + id.c_str() + "/#");
+        ok = ok && subscribe(discoveryPrefix + "+/" + id.c_str() + "/+/config");
+    }
+    if (!ok)
+        ESP_LOGW(TAG, "Could not subscribe to the topics of leftover sub-devices");
+    const bool requested = ok && _sweepWait(HA_SWEEP_FIND_TOPICS_MS);
+    if (!ok || requested || !isReady())
+    {
+        finish();
+        return requested;
+    }
+
+    std::vector<std::string> topics;
+    _sweepPhase = SweepPhase::IDLE;
+    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+    topics.swap(_sweepTopics);
+    xSemaphoreGive(_sweepMutex);
+    finish(); // unsubscribed: the clears do not come back
+
+    // A sub-device registered since is no leftover any more. The registry lock keeps one from being
+    // added - and published - while its old topics are cleared.
+    size_t cleared = 0;
+    std::set<std::string> gone;
+    {
+        Lock guard(this);
+        for (const std::string &topic : topics)
+        {
+            // {base}{id}/... or {prefix}{component}/{id}/{object}/config
+            std::string id;
+            if (topic.compare(0, base.length(), base.c_str()) == 0)
+                id = topic.substr(base.length(), topic.find('/', base.length()) - base.length());
+            else
+            {
+                const size_t start = topic.find('/', discoveryPrefix.length()) + 1;
+                id = topic.substr(start, topic.find('/', start) - start);
+            }
+            if (leftovers.count(id) == 0 || registered(id) || !isReady())
+                continue;
+            if (_mqttClient->publish(topic.c_str(), 0, true, "", 0, false) != -1)
+            {
+                cleared++;
+                gone.insert(id);
+            }
+        }
+    }
+    if (cleared != 0)
+        ESP_LOGI(TAG, "Cleared %u retained topics of %u sub-devices that no longer exist",
+                 (unsigned)cleared, (unsigned)gone.size());
+    return false;
 }
 
 // ============================================================================
@@ -591,10 +838,19 @@ void HAService::publishAll()
     }
 }
 
-void HAService::requestPublishAll()
+void HAService::requestLeftoverSweep()
 {
     if (_publishTaskHandle != nullptr)
         xTaskNotifyGive(_publishTaskHandle);
+}
+
+void HAService::requestPublishAll()
+{
+    if (_publishTaskHandle != nullptr)
+    {
+        _publishRequested = true;
+        xTaskNotifyGive(_publishTaskHandle);
+    }
     else
         publishAll();
 }

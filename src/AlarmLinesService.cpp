@@ -298,6 +298,18 @@ void AlarmLinesService::begin()
 
     // Register sub-devices for all lines already loaded from FS
     _syncAlarmLineSubDevices();
+    _haSubDevicesReady = true;
+}
+
+bool AlarmLinesService::haLeftoversMayBeCleared()
+{
+    if (!_haSubDevicesReady.load())
+        return false;
+
+    beginTransaction();
+    const bool any = !_state.lines.empty();
+    endTransaction();
+    return any;
 }
 
 // ============================================================================

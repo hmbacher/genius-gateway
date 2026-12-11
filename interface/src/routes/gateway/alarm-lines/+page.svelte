@@ -228,7 +228,7 @@
 				delete answer.haInformed;
 				alarmLines = answer;
 				if (!informed && !opts.warned && opts.removed?.length) {
-					tellNotInformed('alarm line', opts.removed);
+					tellNotInformed('alarm line', opts.removed, alarmLines.lines.length);
 				}
 				return true;
 			} else {
@@ -285,7 +285,7 @@
 				' (' +
 				line.id +
 				')"?' +
-				(cutOff ? cutOffWarning('alarm line', [line.name]) : ''),
+				(cutOff ? cutOffWarning('alarm line', [line.name], alarmLines.lines.length - 1) : ''),
 			labels: {
 				cancel: { label: 'Abort', icon: Cancel },
 				confirm: { label: 'Yes', icon: Check }
@@ -503,7 +503,8 @@
 		if (cutOff) {
 			message += cutOffWarning(
 				'alarm line',
-				removed.map((l) => l.name)
+				removed.map((l) => l.name),
+				fromFile.lines.length
 			);
 		}
 

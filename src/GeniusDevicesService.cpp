@@ -447,6 +447,7 @@ void GeniusDevicesService::begin()
     /* Register sub-devices for devices already loaded from FS. MQTT is not up yet, so a pending
      * entity-ID rename is not requested here - the first connect runs the comparison again. */
     _syncSmokeDetectorSubDevices(false);
+    _haSubDevicesReady = true;
 
     // Heap snapshot after all HA sub-devices are constructed - useful for verifying
     // PSRAM-routing sdkconfig changes actually moved allocations off internal RAM.
@@ -2482,6 +2483,17 @@ void GeniusDevicesService::_syncLinkEntities(const GeniusDevice &device)
     if (_haService->isReady())
         link->publishAll();
     it->second.link = std::move(link);
+}
+
+bool GeniusDevicesService::haLeftoversMayBeCleared()
+{
+    if (!_haSubDevicesReady.load() || !_fsPersistence.unreadableElements().empty())
+        return false;
+
+    beginTransaction();
+    const bool any = !_state.devices.empty();
+    endTransaction();
+    return any;
 }
 
 void GeniusDevicesService::_removeSmokeDetectorSubDevice(uint32_t deviceId)

@@ -149,6 +149,18 @@ Multiple Genius Gateway instances can share the same MQTT broker without entity 
 
     The gateway clears its own old retained messages on the first MQTT connect after the upgrade, so no manual broker cleanup is normally needed. See [Home Assistant Integration](../setup/connections.md#home-assistant-integration) for the details and the two things worth verifying afterwards.
 
+### Removed Smoke Detectors and Alarm Lines {#leftovers}
+
+When a smoke detector or an alarm line is removed from the gateway, the gateway clears its discovery messages and states on the broker, and Home Assistant removes the device. If the broker is not connected at that moment, the messages stay - they are retained - and Home Assistant keeps showing the device.
+
+The gateway makes up for it. After every MQTT connect and every change of the Home Assistant settings it looks at what the broker retains below its own base topic. A smoke detector or an alarm line that has topics there but is not known to the gateway is a leftover: the gateway clears its states and its discovery messages, and the device disappears from Home Assistant. This takes about ten seconds after the connect.
+
+The gateway is careful with what it clears:
+
+- **Its own topics only** - a discovery message is cleared only if it points to the base topic of this gateway. Another gateway on the same broker that knows the same smoke detector keeps its entities.
+- **Not with an empty list** - while the gateway has no smoke detector at all, it clears no smoke detector, and likewise for alarm lines: an emptied list cannot be told from a lost one. After **Delete all** with the broker not connected, remove the devices in Home Assistant by hand - or they go once the gateway has a smoke detector again.
+- **Not while a smoke detector is unreadable** - if the gateway could not read the file of a detector at its start, that detector is missing, not removed. Nothing is cleared until the notice about it has been acknowledged.
+
 ### Configuration Requirements
 
 To enable Home Assistant MQTT Discovery integration in Genius Gateway:
