@@ -40,8 +40,7 @@
 	let entries = $state.raw<Entry[]>([]);
 	let loaded = $state(false);
 	let failed = $state(false);
-	/** The level of the firmware and the highest level this user may read; null until the gateway answered. */
-	let firmwareLevel = $state<number | null>(null);
+	/** The highest level this user may read; null until the gateway answered. */
 	let allowed = $state<number | null>(null);
 
 	let showLevel = $state(5);
@@ -140,7 +139,6 @@
 			if (!response.ok) throw new Error(String(response.status));
 			const arrived = Date.now();
 			const data = (await response.json()) as LogRead;
-			firmwareLevel = data.level;
 			allowed = data.allowed;
 			if (noteClock(data.now, arrived) && position > 0) {
 				restarted(); // the answer is for a number of the run before: ask again from the start
@@ -246,26 +244,26 @@
 		<span>Log</span>
 	{/snippet}
 	{#snippet actions()}
-		<div class="tooltip tooltip-left" data-tip="Download the lines shown">
+		<div class="tooltip tooltip-left" data-tip="Save the lines shown to a file">
 			<button
-				class="btn btn-sm gap-1"
+				class="btn btn-primary btn-md"
+				aria-label="Save the lines shown to a file"
 				onclick={download}
 				disabled={shown.length === 0}
 				data-testid="log-download"
 			>
-				<IconDownload class="h-4 w-4" />
-				Download
+				<IconDownload class="h-6 w-6" />
 			</button>
 		</div>
 		<div class="tooltip tooltip-left" data-tip="Empty this view - the gateway keeps its lines">
 			<button
-				class="btn btn-sm gap-1"
+				class="btn btn-primary btn-md"
+				aria-label="Empty this view"
 				onclick={clear}
 				disabled={entries.length === 0}
 				data-testid="log-clear"
 			>
-				<IconClear class="h-4 w-4" />
-				Clear
+				<IconClear class="h-6 w-6" />
 			</button>
 		</div>
 	{/snippet}
@@ -348,26 +346,15 @@
 			{/if}
 		</div>
 
-		<div class="flex flex-wrap justify-between gap-x-4 text-sm opacity-75">
-			<span data-testid="log-count">
-				{#if drawn.length < shown.length}
-					The last {drawn.length} of {shown.length} lines
-				{:else}
-					{shown.length} {shown.length === 1 ? 'line' : 'lines'}
-				{/if}
-				{#if shown.length < entries.length}
-					({entries.length - shown.length} hidden by the filter)
-				{/if}
-			</span>
-			<span data-testid="log-level-note">
-				{#if firmwareLevel !== null}
-					The gateway logs up to {logLevelName(
-						firmwareLevel
-					)}{#if !isAdmin && allowed !== null && allowed < firmwareLevel}, your account reads up to {logLevelName(
-							allowed
-						)}{/if}
-				{/if}
-			</span>
+		<div class="text-sm opacity-75" data-testid="log-count">
+			{#if drawn.length < shown.length}
+				The last {drawn.length} of {shown.length} lines
+			{:else}
+				{shown.length} {shown.length === 1 ? 'line' : 'lines'}
+			{/if}
+			{#if shown.length < entries.length}
+				({entries.length - shown.length} hidden by the filter)
+			{/if}
 		</div>
 	{/if}
 </SettingsCard>

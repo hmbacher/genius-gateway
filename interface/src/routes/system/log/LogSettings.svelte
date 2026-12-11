@@ -270,12 +270,14 @@
 							</p>
 						</InfoPopover>
 					</div>
-					{#if status}
+					<!-- Said only when there is something to say: files on the gateway, or an output that is
+					     on and has not written yet -->
+					{#if status && (status.file.files > 0 || f.baseline.file_level > 0)}
 						<div class="text-sm opacity-75" data-testid="log-file-status">
 							{#if status.file.files === 0}
-								No files
+								Nothing written yet
 							{:else}
-								{size(status.file.bytes)} in {status.file.files}
+								{size(status.file.bytes)} stored in {status.file.files}
 								{status.file.files === 1 ? 'file' : 'files'}
 							{/if}
 							{#if status.file.dropped > 0}
@@ -287,25 +289,33 @@
 				</div>
 				<div class="flex flex-wrap items-center justify-end gap-2">
 					{#if status && status.file.files > 0}
-						<button
-							type="button"
-							class="btn btn-sm gap-1"
-							onclick={downloadFiles}
-							disabled={downloading}
-							data-testid="log-file-download"
-						>
-							<IconDownload class="h-4 w-4" />
-							Download
-						</button>
-						<button
-							type="button"
-							class="btn btn-sm gap-1"
-							onclick={deleteFiles}
-							data-testid="log-file-delete"
-						>
-							<IconTrash class="h-4 w-4" />
-							Delete
-						</button>
+						<div class="tooltip tooltip-left" data-tip="Download the log files">
+							<button
+								type="button"
+								class="btn btn-primary btn-md"
+								aria-label="Download the log files"
+								onclick={downloadFiles}
+								disabled={downloading}
+								data-testid="log-file-download"
+							>
+								{#if downloading}
+									<span class="loading loading-spinner h-6 w-6"></span>
+								{:else}
+									<IconDownload class="h-6 w-6" />
+								{/if}
+							</button>
+						</div>
+						<div class="tooltip tooltip-left" data-tip="Delete the log files">
+							<button
+								type="button"
+								class="btn btn-error btn-md"
+								aria-label="Delete the log files"
+								onclick={deleteFiles}
+								data-testid="log-file-delete"
+							>
+								<IconTrash class="h-6 w-6" />
+							</button>
+						</div>
 					{/if}
 					{@render levelSelect('file_level', fileMaxLevel, true)}
 				</div>
@@ -338,8 +348,9 @@
 				{@render levelSelect('syslog_level', syslogMaxLevel, true)}
 			</div>
 			{#if f.current.syslog_level > 0 || f.isDirty('syslog_host') || f.isDirty('syslog_port')}
+				<!-- Indented on both sides: these belong to the output above, not to the card -->
 				<div
-					class="flex flex-wrap gap-2"
+					class="flex flex-wrap gap-2 px-4"
 					transition:slide|local={{ duration: 300, easing: cubicOut }}
 				>
 					<div class="min-w-0 flex-1">

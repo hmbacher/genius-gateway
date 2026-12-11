@@ -171,8 +171,8 @@ The page starts with the lines the gateway still holds and adds new ones as they
 
 - **Show up to** hides the lines above a level, **Filter by text** all lines that do not contain the text. Both only change what the page shows.
 - The view follows the newest line. Scroll up to read on in peace; **Newest** takes you back.
-- **Download** saves the lines shown as a text file - the thing to attach to a bug report.
-- **Clear** empties the view. The gateway keeps its lines.
+- :tabler-download: saves the lines shown as a text file - the thing to attach to a bug report.
+- :tabler-eraser: empties the view. The gateway keeps its lines.
 
 The gateway holds the log in a buffer of 64 KB in RAM, some hundred lines; older lines make room for new ones, and a restart starts with an empty buffer. Only log files and a syslog server keep more.
 
@@ -199,7 +199,7 @@ Each output takes the lines up to a level of its own, or none (**Off**). An outp
 
 **Serial Port** - the USB port of the gateway. Lines are printed as fast as the connected computer reads them. Without a reader none is printed and nothing waits; a reader that connects gets what the buffer still holds.
 
-**Files** - log lines in files on the gateway, which are still there after a restart or a power cut. Off by default. The files take up to 512 KB; the oldest lines make room for new ones. The page shows how much there is, **Download** saves all of it as one text file, **Delete** removes the files. A factory reset removes them as well.
+**Files** - log lines in files on the gateway, which are still there after a restart or a power cut. Off by default. The files take up to 512 KB; the oldest lines make room for new ones. Once there are files, the page shows how much is stored; :tabler-download: saves all of it as one text file, :tabler-trash: removes the files. A factory reset removes them as well.
 
 !!! warning "Not for good at Debug"
     Writing wears the flash memory. At Info the gateway writes a few lines a day, at Debug all the time. The files take no Verbose lines for that reason.

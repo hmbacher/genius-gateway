@@ -66,7 +66,6 @@ def test_lines_held_by_the_gateway_are_shown_and_new_ones_follow(webui, admin, d
     webui.goto(admin, "/system/log", LINES)
     shown(admin, "ui-before-open").first.wait_for(timeout=15000)
     assert shown(admin, "ui-before-open").first.get_attribute("data-level") == "2"
-    assert "The gateway logs up to Info" in admin.locator("[data-testid=log-level-note]").inner_text()
 
     log_settings(level=DEBUG)
     provoke(dev_gg, "ui-while-open")
@@ -150,7 +149,6 @@ def test_a_guest_reads_up_to_the_guest_level_and_has_no_settings(webui, guest, d
     levels = guest.locator(ROWS).evaluate_all("rows => rows.map(row => Number(row.dataset.level))")
     assert levels and max(levels) <= INFO, "a guest sees lines above the guest level"
     assert shown(guest, "ui-not-for-guests").count() == 0
-    assert "your account reads up to Info" in guest.locator("[data-testid=log-level-note]").inner_text()
     assert guest.locator("[data-testid=log-settings-save]").count() == 0, "a guest has the log settings"
     assert guest.locator("[data-testid=log-show-level] option").all_inner_texts() == ["Error", "Warning", "Info"]
 
