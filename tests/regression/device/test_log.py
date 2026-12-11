@@ -348,7 +348,7 @@ def test_lines_in_the_files_are_counted_also_after_a_restart(dev_gg, log_setting
         pytest.skip("Dev-GG holds log files and this test deletes all of them - delete them yourself "
                     "(System > Log) to have it run")
     try:
-        log_settings(level=INFO, file_level=INFO)
+        log_settings(level=DEBUG, file_level=DEBUG)  # the idle gateway logs nothing at info
         provoke(dev_gg, "counted")
         assert wait_for(lambda: dev_gg.get(STATUS)["file"].get("lines", 0) > 0, timeout=30), "no line counted"
         status = dev_gg.get(STATUS)["file"]
@@ -356,7 +356,7 @@ def test_lines_in_the_files_are_counted_also_after_a_restart(dev_gg, log_setting
         assert re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}$|\+\d+\.\d{3}$", status["since"]), status["since"]
         assert status["lines"] <= len(dev_gg.request("GET", FILE).text.splitlines())
 
-        log_settings(file_level=0)  # nothing is added from here on - what is not written yet still is
+        log_settings(level=INFO, file_level=0)  # nothing is added from here on - what is not written yet still is
         time.sleep(12)
         before = dev_gg.get(STATUS)["file"]
         assert before["lines"] == len(dev_gg.request("GET", FILE).text.splitlines())
