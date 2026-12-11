@@ -21,6 +21,8 @@ Both endpoints take a token in one of two ways:
 
 `/ws/events` takes the JWT token of a user (from [`POST /rest/signIn`](http-api.md#restsignin)). `/ws/logger` takes the JWT token of any user as well, or the [logger token](#logger-token) of the gateway.
 
+Without a valid token the gateway answers the WebSocket handshake with `403 Forbidden`.
+
 ---
 
 ## WebSocket Endpoints
@@ -745,8 +747,9 @@ For further details, also see [WebSocket Logging Interface](../features/websocke
 ### Error Handling
 
 **Connection Errors:**
-- Without a valid token a connection is not accepted: it gets neither a client ID nor packets and is closed. The WebSocket handshake itself is answered before the token is checked, so the refusal shows as a connection that closes right after it opened, not as an HTTP status
-- While the logger is disabled (via `/rest/wslogger` settings), a connection is not accepted in the same way
+- Without a valid token the handshake is answered with `403 Forbidden` and no WebSocket is opened
+- While the logger is disabled (via `/rest/wslogger` settings), a connection is refused in the same way
+- Up to v1.7.0 the gateway answered the handshake before it checked: a refused connection opened and was closed again at once
 
 **Stream Errors:**
 - Connection drops if logger is disabled during active session

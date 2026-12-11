@@ -129,6 +129,11 @@ PsychicEndpoint* PsychicHttpServer::on(const char* uri, http_method method, Psyc
     .is_websocket = handler->isWebSocket(),
     .supported_subprotocol = handler->getSubprotocol()
   };
+#ifdef CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT
+  // A WebSocket the filter refuses is not opened at all
+  if (handler->isWebSocket())
+    my_uri.ws_pre_handshake_cb = PsychicEndpoint::wsPreHandshakeCallback;
+#endif
   
   // Register endpoint with ESP-IDF server
   esp_err_t ret = httpd_register_uri_handler(this->server, &my_uri);

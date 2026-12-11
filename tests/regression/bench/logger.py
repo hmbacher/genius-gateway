@@ -29,12 +29,38 @@ def connect_logger(gateway, query="", token=None, as_header=False, **kw):
         raise ConnectionError("logger refused the connection: %s" % type(e).__name__) from None
 
 
-def is_usable(ws, wait=3):
-    """Whether an opened logger connection is one the gateway serves. The web server answers the WebSocket
-    handshake before the logger can refuse a client: a refused connection opens, gets nothing and is closed."""
+def is_refused(gateway, query="", token=None, wait=3, **kw):
+    """Whether the gateway refuses this logger client. Since v1.8.0 the handshake is answered with an HTTP
+    error; a firmware before that answered the handshake first, so that a refused connection opened, got
+    nothing and was closed. Both count."""
+    try:
+        ws = connect_logger(gateway, query, token, **kw)
+    except ConnectionError:
+        return True
     try:
         ws.settimeout(wait)
         first = ws.recv()
-        return bool(ws.connected and first)
+        return not (ws.connected and first)
     except Exception:  # noqa: BLE001 - closed or reset is the refusal
-        return False
+        return True
+    finally:
+        try:
+            ws.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def handshake_status(gateway, query="", token=None):
+    """The HTTP status the gateway answers the WebSocket handshake of a logger client with: 101 if it is
+    admitted."""
+    token = Secret(gateway.session.headers["Authorization"].split(" ", 1)[1] if token is None else token)
+    url = gateway.ws_base + "/ws/logger" + query
+    if token:
+        url += ("&" if "?" in url else "?") + "access_token=" + token
+    try:
+        websocket.create_connection(url, timeout=5).close()
+        return 101
+    except websocket.WebSocketBadStatusException as e:
+        return e.status_code
+    except Exception as e:  # noqa: BLE001 - the URL holds the token: never let it reach a report
+        raise ConnectionError("no answer to the handshake: %s" % type(e).__name__) from None

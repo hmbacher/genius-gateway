@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from bench.logger import TOKEN, connect_logger, is_usable
+from bench.logger import TOKEN, connect_logger, handshake_status, is_refused
 
 pytestmark = pytest.mark.device
 
@@ -130,9 +130,8 @@ def test_switching_off_disconnects_and_refuses_clients(dev_gg, logger_enabled, c
     assert off["enabled"] is False
     assert not any(c["port"] == port for c in off["clients"])
 
-    # The web server answers the WebSocket handshake before the logger can refuse it:
-    # a refused connection opens, but is unusable and never listed.
-    assert not is_usable(connect_logger(dev_gg, "?client=regression-while-off"))
+    # A refused client gets no connection and is never listed
+    assert is_refused(dev_gg, "?client=regression-while-off")
     assert not any(c.get("name") == "regression-while-off" for c in dev_gg.get(CLIENTS)["clients"])
 
 
@@ -157,8 +156,16 @@ def logger_token(dev_gg):
 @pytest.mark.parametrize("token", ["", "not-a-token", "0" * 32], ids=["none", "nonsense", "wrong logger token"])
 def test_client_without_a_valid_token_is_refused(dev_gg, logger_enabled, logger_token, token):
     name = "regression-refused"
-    assert not is_usable(connect_logger(dev_gg, "?client=" + name, token=token))
+    assert is_refused(dev_gg, "?client=" + name, token=token)
     assert listed(dev_gg, name) is None
+
+
+def test_refused_client_gets_an_http_error(dev_gg, logger_enabled):
+    """The handshake of a refused client is answered with an error, not with a connection that opens and is
+    closed again - a tool sees why it does not get in."""
+    assert handshake_status(dev_gg, "?client=regression-status") == 101
+    assert handshake_status(dev_gg, "?client=regression-status", token="not-a-token") == 403
+    assert handshake_status(dev_gg, "?client=regression-status", token="") == 403
 
 
 def test_every_signed_in_user_is_admitted(dev_gg, guest_gg, logger_enabled, connect):
@@ -210,7 +217,7 @@ def test_replaced_token_disconnects_its_clients(dev_gg, logger_enabled, logger_t
 
     assert listed(dev_gg, "regression-old-token") is None, "the tool with the old token is disconnected"
     assert listed(dev_gg, "regression-user") is not None, "a signed-in user stays"
-    assert not is_usable(connect_logger(dev_gg, "?client=regression-old-token", token=logger_token))
+    assert is_refused(dev_gg, "?client=regression-old-token", token=logger_token)
     connect("?client=regression-new-token", token=replaced)
 
 
@@ -224,9 +231,9 @@ def test_revoked_token_admits_nobody(dev_gg, logger_enabled, logger_token, conne
     assert dev_gg.get(SETTINGS)["accessTokenSet"] is False
     assert dev_gg.get(TOKEN)["token"] == ""
     assert listed(dev_gg, "regression-revoked") is None
-    assert not is_usable(connect_logger(dev_gg, "?client=regression-late", token=logger_token))
+    assert is_refused(dev_gg, "?client=regression-late", token=logger_token)
     # No token at all is not "the empty token"
-    assert not is_usable(connect_logger(dev_gg, "?client=regression-empty", token=""))
+    assert is_refused(dev_gg, "?client=regression-empty", token="")
 
 
 @pytest.mark.slow

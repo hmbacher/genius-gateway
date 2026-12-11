@@ -67,6 +67,25 @@ esp_err_t PsychicEndpoint::requestCallback(httpd_req_t *req)
     return request.reply(500, "text/html", "No handler registered.");
 }
 
+// The server answers the handshake of a WebSocket (101 Switching Protocols) before it calls the
+// handler, so a client the filter refuses got a connection that opened and was closed again. With
+// CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT the server asks here first: a refused client gets an
+// HTTP error and no WebSocket. The filter runs once more in requestCallback().
+esp_err_t PsychicEndpoint::wsPreHandshakeCallback(httpd_req_t *req)
+{
+  PsychicEndpoint *self = (PsychicEndpoint *)req->user_ctx;
+  PsychicHandler *handler = self->handler();
+  if (handler == NULL)
+    return ESP_OK;
+
+  PsychicRequest request(self->_server, req);
+  if (handler->filter(&request))
+    return ESP_OK;
+
+  httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not allowed");
+  return ESP_FAIL;
+}
+
 PsychicEndpoint* PsychicEndpoint::setFilter(PsychicRequestFilterFunction fn) {
   _handler->setFilter(fn);
   return this;
