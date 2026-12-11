@@ -99,6 +99,8 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | --- | --- |
 | `test_access_rights.py` | Who may read what: nobody without a login, the non-admin user the status pages, the administrator everything |
 | `test_write_rights.py` | Who may change what, and what a login is worth: wrong password, forged and unsigned tokens, every changing endpoint refused for the non-admin user |
+| `test_event_stream_reconnect.py` | A client of the event stream breaks off and the next one connects at the same moment, 200 times: every new connection is kept |
+| `test_ha_leftovers.py` | Retained topics of a smoke detector and an alarm line the gateway does not have are cleared after a full publish - not those of another gateway, and nothing with an empty list |
 | `test_token_end.py` | A new password ends the tokens of that user and closes its connections; a user created again does not inherit tokens |
 | `test_settings.py` | Settings over REST are checked by the firmware, not only by the page: MQTT topics, report settings, visualizer and logger settings |
 | `test_system_endpoints.py` | Status endpoints say what is true: system status, features, the release check and why it fails, WiFi, time, migrations, radio pins |
