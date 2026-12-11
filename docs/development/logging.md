@@ -18,9 +18,13 @@ Since v1.8.0 the log of the gateway is complete and adjustable while it runs: ev
 | --- | --- | --- |
 | `-D CORE_DEBUG_LEVEL=5` | `platformio.ini`, `[env]` | The lines of the application and of the Arduino core are compiled in up to verbose |
 | `-D USE_ESP_IDF_LOG` | `platformio.ini`, `[env]` | `ESP_LOGx` and `log_x` go through the log of the ESP-IDF instead of straight to the serial port: one level at run time (`esp_log_level_set`), one output function (`esp_log_set_vprintf`), one format |
-| `CONFIG_LOG_MAXIMUM_LEVEL_VERBOSE=y` | `custom_sdkconfig` of the boards with PSRAM | The lines of the ESP-IDF libraries are compiled in up to verbose. `CONFIG_LOG_DEFAULT_LEVEL` stays at error: that is what is logged before the application starts |
+| `CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y` | `custom_sdkconfig` of the boards with PSRAM | The lines of the ESP-IDF libraries are compiled in up to debug. `CONFIG_LOG_DEFAULT_LEVEL` stays at error: that is what is logged before the application starts |
 
-With all lines in it, the log itself and its page the firmware grew by about 100 KB, to 3,099,296 bytes - 243 KB of the app partition are free. The fonts of the PDF report gave up 261 KB for it (see [Reduced Fonts](frontend-bundles.md#reduced-fonts)).
+The two build flags are not there to be changed: the level is a setting of the running gateway. With a lower `CORE_DEBUG_LEVEL` the Log page would offer levels the firmware has no lines for, and without `USE_ESP_IDF_LOG` every line would be printed by the task that logs it, past the buffer. `LogBuffer.cpp` stops such a build with an `#error` that says so.
+
+**The libraries stop at debug.** Their verbose lines are the steps of loops that run all the time - the MQTT client looking for data every 20 ms, every access to the flash, every datagram sent. Compiled in, they were 175 lines a second on an idle gateway, pushed everything else out of the buffer within seconds and made the outputs log about themselves (see [The log does not feed itself](#from-a-log-macro-to-an-output)). At verbose level the firmware therefore logs what the libraries log at debug, and every step of the application on top. The application's level is not bound by that of the libraries: `CORE_DEBUG_LEVEL` decides for the code compiled with the application, `CONFIG_LOG_MAXIMUM_LEVEL` for the libraries of the ESP-IDF, and the level set at run time applies to both.
+
+With these lines in it, the log itself and its page the firmware grew by about 100 KB, to 3,089,968 bytes - 252 KB of the app partition are free (the verbose lines of the libraries would be another 9 KB). The fonts of the PDF report gave up 261 KB for it (see [Reduced Fonts](frontend-bundles.md#reduced-fonts)).
 
 The board without a custom configuration of the ESP-IDF (`esp32-s3-devkitc-1`) uses the prebuilt libraries of the Arduino core, which hold their lines up to error only; the application and the core log at every level there as well.
 
@@ -64,20 +68,20 @@ flowchart LR
 | --- | --- | --- |
 | Serial port | Writes what the port takes at once, the rest in the next pass | Waits at its cursor; with no reader for long, the ring overwrites what it did not print (reported in the output) |
 | Files | Formats the lines into a block of 8 KB in RAM; the [writer task](persistence.md) appends the block to the newest file when it is half full, or after 10 s. The files read the ring with a cursor of their own | Waits at its cursor while the block is full - the writer task takes it when it gets to it. A line the ring is about to give up while there is still no room is left out; the file gets a line that says how many are missing there, and the status counts them |
-| Syslog | One UDP datagram per line, sent without waiting. Up to debug (below) | A datagram the network does not take is left out (counted) |
+| Syslog | One UDP datagram per line, sent without waiting | A datagram the network does not take is left out (counted) |
 | Web interface | Up to 40 lines per event, sent like every event | A client that does not take an event within a second is disconnected, as with every event |
 
 **The log does not feed itself.** What the libraries log about sending a line would be the next line to send. The task of the LogService, the writer task while it writes a log block, and the HTTP server while it answers a log request are limited to info level for that time (`LogBuffer::limitTask`, `LogBuffer::Quiet`) - the lines above are not produced.
 
 What cannot be limited is what the HTTP server logs before it knows what a request is for: at debug level about 80 lines per request - how it read the request, every header, and every address it compared. The ring holds the lines of a dozen requests then.
 
-And what other tasks log about the work an output gives them. For a UDP datagram the network stack logs about five lines at verbose level: with the syslog server at verbose an idle gateway logged 970 lines a second instead of 175 - each line sent made the next five. At debug level it logs none, so **the syslog server gets lines up to debug** (`LOG_SYSLOG_MAX_LEVEL`). An event to the web interface carries up to 40 lines and adds about 30 lines a second at verbose; the files add none.
+And what other tasks log about the work an output gives them - which is why the libraries stop at debug. With their verbose lines compiled in, the network stack logged about five lines for a UDP datagram: with the syslog server at verbose an idle gateway logged 970 lines a second instead of 175, each line sent made the next five. At debug level it logs none for a datagram, and a syslog server at verbose changes nothing about the ten lines a second an idle gateway logs (see [What It Costs](#what-it-costs)).
 
-A reader below the level of the firmware steps over the lines above its level inside the ring, without a copy (`LogBuffer::read(..., highest)`) - that is what lets the files at debug keep up while the ring is filled with verbose lines, a full turn of it per second. So the Log page asks for nothing while it is open: new lines and the state of the outputs (`log-status`) come as events over the connection it has anyway, and a request is made only to catch up on lines it missed.
+A reader below the level of the firmware steps over the lines above its level inside the ring, without a copy (`LogBuffer::read(..., highest)`), so an output set to warnings is not kept busy by a firmware that logs at debug. And the Log page asks for nothing while it is open: new lines and the state of the outputs (`log-status`) come as events over the connection it has anyway, and a request is made only to catch up on lines it missed.
 
 ## Log Files
 
-The files are a ring of eight files of 64 KB in `/log` (`log-000001.txt`, ...). A block is appended to the newest; a full file starts the next one, and the oldest is removed when there are more than eight or when the file system has less than 192 KB left. The files take lines up to debug: at verbose an idle gateway logs around ten thousand lines per minute, which is about 1 MB of flash written every minute.
+The files are a ring of eight files of 64 KB in `/log` (`log-000001.txt`, ...). A block is appended to the newest; a full file starts the next one, and the oldest is removed when there are more than eight or when the file system has less than 192 KB left. The files take lines up to debug (`LOG_FILE_MAX_LEVEL`).
 
 A line in a file has the time of day once the clock is set, before that the seconds since the start:
 
@@ -94,28 +98,28 @@ What is logged right before a crash reaches no output - the task that carries th
 
 Measured on a gateway with PSRAM (`gg-v1_0`), 2026-12-11.
 
-**The reception.** A radio module sends the copies of a frame 10 ms apart. [`rf/test_reception_while_logging.py`](https://github.com/hmbacher/genius-gateway/blob/main/tests/regression/rf/test_reception_while_logging.py) sends 300 copies and counts those that reach a logger client, with every output switched on: the serial port at verbose with a reader, the files and a syslog server at debug, and a reader of the `log` events.
+**The reception.** A radio module sends the copies of a frame 10 ms apart. [`rf/test_reception_while_logging.py`](https://github.com/hmbacher/genius-gateway/blob/main/tests/regression/rf/test_reception_while_logging.py) sends 300 copies and counts those that reach a logger client, with every output switched on: the serial port and a syslog server at verbose, the files at debug, and a reader of the `log` events.
 
 | Level of the firmware | Copies received | Longest time between two copies read | Lines logged meanwhile |
 | --- | --- | --- | --- |
-| Info | 300 of 300 | 10.4 ms | 3 |
-| Debug | 300 of 300 | 11.3 ms | about 650 |
-| Verbose | 300 of 300 | 14.2 ms | about 16,700 |
-| Verbose, an alarm (written to flash at once) | 300 of 300 | 13.4 ms | |
+| Info | 300 of 300 | 10.7 ms | 3 |
+| Debug | 300 of 300 | 10.4 ms | about 480 |
+| Verbose | 300 of 300 | 10.4 ms | about 640 |
+| Verbose, an alarm (written to flash at once) | 300 of 300 | 10.5 ms | |
 
 The radio chip buffers 64 bytes; the test fails if two copies are read more than 30 ms apart.
 
 **Lines per second on an idle gateway**
 
-| Level of the firmware | No output | Event reader | Syslog at debug | Files at debug |
+| Level of the firmware | No output | Event reader | Syslog at that level | Files at debug |
 | --- | --- | --- | --- | --- |
 | Info | 0 | 0 | 0 | 0 |
-| Debug | 20 | 10 | 10 | 20 |
-| Verbose | 200 | 215 | 195 | 185 |
+| Debug | 10 | 10 | 11 | 11 |
+| Verbose | 11 | 22 | 10 | 11 |
 
-The differences within a row are those from one measurement of ten seconds to the next. With a syslog server at verbose it was 970 - which is why there is none.
+One measurement of ten seconds differs from the next - single ones went up to 30 lines a second. With the verbose lines of the libraries compiled in, the last row was 175 to 215, and 970 with a syslog server at verbose.
 
-**What the outputs take.** Up to debug level no line was left out of the files in these runs. At verbose level the gateway logs about 250 debug lines a second while it receives, some 20 KB - more than the writer task gets onto the flash next to everything else: of the 8,900 lines for the files in one run of the test 3,500 were left out, all of them while the firmware logged at verbose, and the files say where. Verbose is for the live view and the serial port.
+**What the outputs take.** No line was left out of the files in these runs, at any level of the firmware, and the network took every line for the syslog server. (With the verbose lines of the libraries the files lost 3,500 of 8,900 lines of one run at verbose level: the ring was filled once a second.) Should a line be missing, it is counted, and the file says where.
 
 **One HTTP request** is about 80 lines at debug level (above). The ring of 64 KB holds about 1,000 lines.
 

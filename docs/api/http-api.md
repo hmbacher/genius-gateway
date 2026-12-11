@@ -1429,18 +1429,17 @@ Levels are numbers everywhere: `1` error, `2` warning, `3` info, `4` debug, `5` 
   "syslog_host": "",
   "syslog_port": 514,
   "guest_level": 3,
-  "file_max_level": 4,
-  "syslog_max_level": 4
+  "file_max_level": 4
 }
 ```
 
 - `level` - what the firmware logs at all, application and libraries alike (1-5). Takes effect at once
 - `serial_level` - of that, what goes to the serial port (0-5)
-- `syslog_level` - ... and to the syslog server (0 to `syslog_max_level`)
+- `syslog_level` - ... and to the syslog server (0-5)
 - `file_level` - ... and to the log files (0 to `file_max_level`)
 - `syslog_host`, `syslog_port` - name or address of the syslog server and its UDP port. A host is required while `syslog_level` is not 0
 - `guest_level` - up to which level users without administrator rights read the log (0-5)
-- `file_max_level`, `syslog_max_level` - read only: the highest level the files and the syslog server take. Not Verbose: writing wears the flash, and sending a line makes the network software log several Verbose lines
+- `file_max_level` - read only: the highest level the files take
 
 **POST Response:** 200 OK with the settings, 400 for a value out of range - nothing is changed then.
 

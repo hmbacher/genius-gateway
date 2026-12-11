@@ -4,8 +4,8 @@
 The gateway now has a log that can be read and set while it runs - on the new page **System > Log**. Up to v1.7.0 the log went to the serial port only, at the one level the firmware was built with.
 
 - **Log page**: the lines the gateway holds and new ones as they are logged, with a filter by level and by text and a download. Every signed-in user can read it
-- **Log level, set on the running gateway**: Error, Warning, Info (the default), Debug or Verbose - for the application and for the libraries it is built on alike (WiFi, HTTP server, MQTT, TLS). Takes effect when saved, without a restart
-- **Outputs with a level of their own**: the serial port, log files on the gateway (off by default; 512 KB, the oldest lines make room, still there after a restart or a power cut), and a syslog server in the network (off by default; UDP, RFC 5424). The files and the syslog server take lines up to Debug
+- **Log level, set on the running gateway**: Error, Warning, Info (the default), Debug or Verbose - for the application and for the libraries it is built on alike (WiFi, HTTP server, MQTT, TLS). The libraries log up to Debug; Verbose adds every step of the application. Takes effect when saved, without a restart
+- **Outputs with a level of their own**: the serial port, log files on the gateway (off by default; 512 KB, the oldest lines make room, still there after a restart or a power cut), and a syslog server in the network (off by default; UDP, RFC 5424). The files take lines up to Debug
 - **What guests read**: users without administrator rights read the log up to a level an administrator sets (Info by default), or not at all
 - **The last lines before a crash**: after a crash or a watchdog restart the gateway logs the lines again that it logged right before - they reach the files and the syslog server that way
 - **Access tokens are not logged**: at Debug the HTTP server logs the address and the headers of every request; a token in them, the values of the headers and the content of a request nobody read are replaced by `***` before the line is stored
@@ -30,6 +30,7 @@ See **[Log](https://hmbacher.github.io/genius-gateway/setup/system/#log)** and, 
 - **Signal Probe ended as an alarm line action**: after every sweep of a Signal Probe the Alarm Lines page announced "The triggered action finished successfully", and the transmission state of the last line action was published over MQTT again
 - **A new WebSocket connection could be closed right after it opened**: when a client of the event stream or of the WebSocket logger broke off, the gateway asked its web server to close that connection. If the connection had ended there by itself in the meantime and a new client connected at that moment, the request hit the new client. The web interface connected again by itself, a tool saw a reset connection. Rare in normal use; provoked in a test, 10 of 200 new connections were closed that way, now none
 - **`features` event without data**: the event carried `null` instead of the feature flags, and every new subscription sent it to all subscribers again
+- **Connections are closed the way the web server asks for**: before it closes a connection - before a restart above all - the server waits up to 2 s for the browser to confirm what was sent last (SO_LINGER). The network software was built without that option, so every connection was closed at once. It is built with it now
 
 ## Web Interface
 - **Collective alarm lines show what they are paired with**: on the Alarm Lines page a line set to H.0, H.1, H.2, H.4, H.5 or H.7 names the lines a collective alarm crosses to - `A, B` for H.0 - and the alarm lines on the gateway that fall under them; those lines name the collective alarm line in turn
@@ -41,6 +42,7 @@ See **[Log](https://hmbacher.github.io/genius-gateway/setup/system/#log)** and, 
 ## Development
 - **Dev server no longer reloads on the first visit of a page**: the dependencies it found one by one are named up front
 - **Regression suite**: the firmware under test downloads v1.7.0 from GitHub (`--github-update-to`)
+- **`CORE_DEBUG_LEVEL` and `USE_ESP_IDF_LOG` are fixed**: the log level is a setting of the running gateway now. A build with other values of these two flags stops with an error that says so - it would offer levels it has no lines for, or print past the log from the task that receives
 
 # v1.7.0
 
