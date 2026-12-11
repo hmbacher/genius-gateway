@@ -17,6 +17,8 @@
 #include <stdarg.h>
 #include <string.h>
 #include "esp_heap_caps.h"
+#include "esp_private/cache_utils.h"
+#include "esp_rom_sys.h"
 #include "esp_timer.h"
 
 #define LOG_ENTRY_HEADER 7     ///< length (2), level (1), time in ms (4)
@@ -187,7 +189,7 @@ namespace
     }
 
     /// A complete line as the log wrote it -> level, text without level, time, colour and line end
-    void commit(char *line, size_t length, bool locked)
+    void commit(char *line, size_t length, bool locked, int levelIfNotSaid = ESP_LOG_INFO)
     {
         while (length > 0 && (line[length - 1] == '\n' || line[length - 1] == '\r'))
             length--;
@@ -198,9 +200,11 @@ namespace
         int level = levelAt(line, &text);
         if (level < 0)
         { // not written by ESP_LOGx: keep it as it is
-            level = ESP_LOG_INFO;
+            level = levelIfNotSaid;
             text = line;
         }
+        if (level > currentLevel.load(std::memory_order_relaxed))
+            return; // only possible for what did not pass the level check of the log itself
         length -= text - line;
         length = LogBuffer::maskSecrets((char *)text, length);
         if (length == 0)
@@ -313,6 +317,50 @@ namespace
         return wanted;
     }
 
+    // What goes around the log: the printf of the ROM. The Arduino core prints its report about
+    // the chip with it before and after setup() (at debug level and above, decided at build time),
+    // the ESP-IDF its early and interrupt logs. Sent to the USB port directly, every character
+    // waits for a reader - the start took three minutes with none connected. It is collected
+    // into lines here instead and stored like any other: by its level if the line says one, as
+    // debug otherwise.
+    char rawLine[LOG_LINE_MAX]; // under the lock
+    size_t rawLength = 0;
+
+    void rawStore(char c)
+    {
+        portENTER_CRITICAL(&lock);
+        if (c == '\n' || rawLength >= LOG_LINE_MAX - 1)
+        {
+            if (rawLength > 0 && ring != nullptr)
+                commit(rawLine, rawLength, true, ESP_LOG_DEBUG);
+            rawLength = 0;
+        }
+        if (c != '\n' && c != '\r')
+            rawLine[rawLength++] = c;
+        portEXIT_CRITICAL(&lock);
+    }
+
+    // In RAM, and nothing but RAM is touched before the checks: this is also called in interrupt
+    // handlers and while the flash is written, where code and data outside the RAM are out of reach
+    void IRAM_ATTR rawChar(char c)
+    {
+        if (xPortInIsrContext() || !spi_flash_cache_enabled())
+            return;
+        rawStore(c);
+    }
+
+    void takeOverRawOutput()
+    {
+        esp_rom_install_channel_putc(1, rawChar);
+        esp_rom_install_channel_putc(2, nullptr);
+    }
+
+    // As early as code of the application runs at all: before the Arduino core prints its report
+    __attribute__((constructor)) void takeOverRawOutputAtStart()
+    {
+        takeOverRawOutput();
+    }
+
     inline bool tokenChar(char c)
     {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' ||
@@ -372,6 +420,7 @@ void LogBuffer::begin()
 {
     if (installed)
         return;
+    takeOverRawOutput(); // again: whatever was set up since the start may have installed its own
     const size_t size = psramFound() ? LOG_BUFFER_BYTES : LOG_BUFFER_BYTES_NO_PSRAM;
     ring = (uint8_t *)heap_caps_malloc_prefer(size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
     if (ring == nullptr)

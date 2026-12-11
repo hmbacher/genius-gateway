@@ -54,6 +54,11 @@
  * reads them from the ring with a cursor of its own, at its own pace (LogService does). A reader
  * that falls behind loses the lines the ring gave up meanwhile, and is told how many.
  *
+ * What is printed around the log - the printf of the ROM, used by the Arduino core for its
+ * report at the start and by the ESP-IDF for early and interrupt logs - is taken over from the
+ * start of the application on: outside of interrupt handlers it is stored like the other lines
+ * (as debug, if a line names no level), and it never waits for the serial port either.
+ *
  * The newest lines are stored a second time in memory that survives a restart: the lines right
  * before a crash reached no output, and are there to be read after it (previousRun()).
  *
