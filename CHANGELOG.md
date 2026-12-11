@@ -5,7 +5,7 @@ The gateway now has a log that can be read and set while it runs - on the new pa
 
 - **Log page**: the lines the gateway holds and new ones as they are logged, with a filter by level and by text and a download. Every signed-in user can read it
 - **Log level, set on the running gateway**: Error, Warning, Info (the default), Debug or Verbose - for the application and for the libraries it is built on alike (WiFi, HTTP server, MQTT, TLS). The libraries log up to Debug; Verbose adds every step of the application. Takes effect when saved, without a restart
-- **Outputs with a level of their own**: the serial port, log files on the gateway (off by default; 512 KB, the oldest lines make room, still there after a restart or a power cut), and a syslog server in the network (off by default; UDP, RFC 5424). The files take lines up to Debug
+- **Outputs with a level of their own**: the serial port, log files on the gateway (off by default; 512 KB, the oldest lines make room, still there after a restart or a power cut), and a syslog server in the network (off by default; UDP, RFC 5424)
 - **What guests read**: users without administrator rights read the log up to a level an administrator sets (Info by default), or not at all
 - **The last lines before a crash**: after a crash or a watchdog restart the gateway logs the lines again that it logged right before - they reach the files and the syslog server that way
 - **Access tokens are not logged**: at Debug the HTTP server logs the address and the headers of every request; a token in them, the values of the headers and the content of a request nobody read are replaced by `***` before the line is stored
@@ -42,7 +42,7 @@ See **[Log](https://hmbacher.github.io/genius-gateway/setup/system/#log)** and, 
 ## Development
 - **Dev server no longer reloads on the first visit of a page**: the dependencies it found one by one are named up front
 - **Regression suite**: the firmware under test downloads v1.7.0 from GitHub (`--github-update-to`)
-- **`CORE_DEBUG_LEVEL` and `USE_ESP_IDF_LOG` are fixed**: the log level is a setting of the running gateway now. A build with other values of these two flags stops with an error that says so - it would offer levels it has no lines for, or print past the log from the task that receives
+- **`CORE_DEBUG_LEVEL` and `USE_ESP_IDF_LOG`**: the log level is a setting of the running gateway now, and the firmware is built with every log line (`CORE_DEBUG_LEVEL=5`). A firmware built with a lower value offers and uses the levels up to it. `USE_ESP_IDF_LOG` has to stay - a build without it stops with an error that says why: every line would be printed past the log by the task that logs it
 
 # v1.7.0
 

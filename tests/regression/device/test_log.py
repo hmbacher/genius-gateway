@@ -34,7 +34,7 @@ FILE_LINE = re.compile(r"^[EWIDV] \((\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}|\+\d+
 
 def writable(settings):
     """The settings without what the gateway only reports."""
-    return {k: v for k, v in settings.items() if not k.endswith("_max_level")}
+    return {k: v for k, v in settings.items() if k != "max_level"}
 
 
 @pytest.fixture
@@ -88,8 +88,8 @@ def test_settings_are_for_administrators(dev_gg, guest_gg, anonymous_gg):
     settings = dev_gg.get(SETTINGS)
     assert set(writable(settings)) == {"level", "serial_level", "file_level", "syslog_level", "syslog_host",
                                        "syslog_port", "guest_level"}
-    assert settings["file_max_level"] == DEBUG, "the files take up to debug"
-    assert "syslog_max_level" not in settings, "the syslog server gets every level"
+    assert settings["max_level"] == VERBOSE, "the firmware under test is built with every log line"
+    assert "file_max_level" not in settings and "syslog_max_level" not in settings, "every output gets every level"
     for other in (guest_gg, anonymous_gg):
         assert other.request("GET", SETTINGS).status_code in REFUSED
         assert other.request("POST", SETTINGS, json=writable(settings)).status_code in REFUSED
@@ -101,7 +101,7 @@ def test_settings_are_for_administrators(dev_gg, guest_gg, anonymous_gg):
 
 
 @pytest.mark.parametrize("wrong", [
-    {"level": 0}, {"level": 6}, {"serial_level": 6}, {"file_level": 5}, {"syslog_level": -1}, {"syslog_level": 6}, {"guest_level": 6},
+    {"level": 0}, {"level": 6}, {"serial_level": 6}, {"file_level": 6}, {"syslog_level": -1}, {"syslog_level": 6}, {"guest_level": 6},
     {"syslog_port": 0}, {"syslog_port": 70000}, {"syslog_level": INFO, "syslog_host": ""},
     {"syslog_host": "two words"},
 ])
@@ -110,6 +110,20 @@ def test_wrong_values_are_refused(dev_gg, log_settings, wrong):
     answer = dev_gg.request("POST", SETTINGS, json=dict(writable(before), **wrong))
     assert answer.status_code == 400, "accepted: %s" % wrong
     assert dev_gg.get(SETTINGS) == before
+
+
+def test_no_level_above_the_one_the_firmware_was_built_with(dev_gg, log_settings):
+    """A firmware built with a lower CORE_DEBUG_LEVEL has no lines above it: `max_level` says so, the page
+    offers the levels up to it, and a higher level that is sent all the same is stored as the highest."""
+    built = dev_gg.get(SETTINGS)["max_level"]
+    assert ERROR <= built <= VERBOSE
+    answer = dev_gg.request("POST", SETTINGS, json=dict(writable(dev_gg.get(SETTINGS)), level=VERBOSE,
+                                                         serial_level=VERBOSE, guest_level=VERBOSE))
+    assert answer.status_code == 200
+    stored = dev_gg.get(SETTINGS)
+    assert (stored["level"], stored["serial_level"], stored["guest_level"]) == (built, built, built)
+    assert dev_gg.get(STATUS)["level"] == built
+    assert dev_gg.get(READ)["allowed"] == built, "an administrator reads up to the level the firmware has"
 
 
 def test_saved_settings_are_read_back_and_applied(dev_gg, log_settings):
@@ -306,11 +320,14 @@ def test_files_take_lines_and_are_downloaded_and_deleted(dev_gg, guest_gg, log_s
         assert not [line for line in as_guest.text.splitlines() if line[:1] in "IDV"], \
             "the download of a guest holds lines above the guest level"
 
-        # The files never take lines above debug, whatever the firmware logs
-        log_settings(level=VERBOSE)
-        time.sleep(3)
-        log_settings(level=DEBUG)
-        assert not [line for line in dev_gg.request("GET", FILE).text.splitlines() if line.startswith("V ")]
+        # The files take every level. At verbose a client of the event stream makes the application log
+        # verbose lines (the frame it sent, the event it gets).
+        log_settings(level=VERBOSE, file_level=VERBOSE)
+        with EventStream(dev_gg, "analytics"):
+            time.sleep(3)
+        log_settings(level=DEBUG, file_level=DEBUG)
+        assert wait_for(lambda: [line for line in dev_gg.request("GET", FILE).text.splitlines()
+                                 if line.startswith("V ")], timeout=30), "no verbose line in the files"
         status = dev_gg.get(STATUS)["file"]
         assert status["bytes"] <= status["max_bytes"] + 8192 and status["dropped"] == had["dropped"]
     finally:

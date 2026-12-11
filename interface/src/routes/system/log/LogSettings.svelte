@@ -23,7 +23,7 @@
 	import IconTrash from '~icons/tabler/trash';
 	import IconCancel from '~icons/tabler/x';
 
-	type Form = Omit<LogSettings, 'file_max_level'>;
+	type Form = Omit<LogSettings, 'max_level'>;
 
 	const defaults: Form = {
 		level: 3,
@@ -37,7 +37,8 @@
 
 	const f = createDirtyState<Form>({ ...defaults });
 	let settingsLoaded = $state(false);
-	let fileMaxLevel = $state(4);
+	/** The highest level the firmware was built with: the levels above it are not offered. */
+	let maxLevel = $state(5);
 	let status = $state<LogStatus | null>(null);
 	let downloading = $state(false);
 
@@ -56,8 +57,8 @@
 	}
 
 	function adopt(settings: LogSettings) {
-		const { file_max_level, ...form } = settings;
-		if (file_max_level !== undefined) fileMaxLevel = file_max_level;
+		const { max_level, ...form } = settings;
+		if (max_level !== undefined) maxLevel = max_level;
 		f.reset(form);
 	}
 
@@ -229,9 +230,15 @@
 							<b>Debug</b> and <b>Verbose</b> are for finding faults: they produce hundreds to thousands
 							of lines per minute, and the buffer of the gateway holds the last few hundred lines.
 						</p>
+						{#if maxLevel < 5}
+							<p class="mt-2" data-testid="log-built-up-to">
+								This firmware was built with the log lines up to <b>{logLevelName(maxLevel)}</b> - there
+								is nothing to log above it.
+							</p>
+						{/if}
 					</InfoPopover>
 				</div>
-				{@render levelSelect('level', 5, false)}
+				{@render levelSelect('level', maxLevel, false)}
 			</div>
 
 			<div class="divider my-0">Outputs</div>
@@ -249,7 +256,7 @@
 					</div>
 					{@render limited(f.current.serial_level)}
 				</div>
-				{@render levelSelect('serial_level', 5, true)}
+				{@render levelSelect('serial_level', maxLevel, true)}
 			</div>
 
 			<div class="flex flex-wrap items-center justify-between gap-2">
@@ -315,7 +322,7 @@
 							</button>
 						</div>
 					{/if}
-					{@render levelSelect('file_level', fileMaxLevel, true)}
+					{@render levelSelect('file_level', maxLevel, true)}
 				</div>
 			</div>
 
@@ -342,7 +349,7 @@
 					{/if}
 					{@render limited(f.current.syslog_level)}
 				</div>
-				{@render levelSelect('syslog_level', 5, true)}
+				{@render levelSelect('syslog_level', maxLevel, true)}
 			</div>
 			{#if f.current.syslog_level > 0 || f.isDirty('syslog_host') || f.isDirty('syslog_port')}
 				<!-- Indented on both sides: these belong to the output above, not to the card -->
@@ -406,7 +413,7 @@
 						</div>
 						{@render limited(f.current.guest_level)}
 					</div>
-					{@render levelSelect('guest_level', 5, true)}
+					{@render levelSelect('guest_level', maxLevel, true)}
 				</div>
 			{/if}
 

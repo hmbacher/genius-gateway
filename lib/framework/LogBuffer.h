@@ -27,6 +27,11 @@
 #define LOG_BUFFER_BYTES_NO_PSRAM (8 * 1024)
 #endif
 
+/// The highest level this firmware has lines for: the one it was built with (-D CORE_DEBUG_LEVEL
+/// in platformio.ini, 5 = verbose). The lines above it are not in the binary, so the device
+/// neither offers nor uses a level above it. At least error: the libraries always have those.
+#define LOG_BUILD_MAX_LEVEL (ARDUHAL_LOG_LEVEL < 1 ? 1 : ARDUHAL_LOG_LEVEL > 5 ? 5 : ARDUHAL_LOG_LEVEL)
+
 /// Longest line kept; the rest of a longer one is cut
 #ifndef LOG_LINE_MAX
 #define LOG_LINE_MAX 256

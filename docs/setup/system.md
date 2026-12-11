@@ -190,6 +190,8 @@ The **Log Level** decides what the gateway logs at all - for the application and
 | Debug | ... and details of the work, including those of the libraries (WiFi, HTTP server, MQTT) |
 | Verbose | ... and every step of the application. The libraries have nothing to add above Debug |
 
+A firmware you built yourself with fewer log lines (`CORE_DEBUG_LEVEL` below 5 in `platformio.ini`) offers the levels up to the one it was built with, here and for the outputs.
+
 !!! note "Debug and Verbose are for finding a fault"
     A gateway with nothing to do logs no line at Info and some hundred lines per minute at Debug and Verbose; a single request to the web interface is about 80 lines. The buffer then holds the last minute at best. Reception of the smoke detectors is not affected by the level: a line is stored in RAM and nothing else, and everything that takes time is done by a task that only runs when nothing else does.
 
@@ -202,7 +204,7 @@ Each output takes the lines up to a level of its own, or none (**Off**). An outp
 **Files** - log lines in files on the gateway, which are still there after a restart or a power cut. Off by default. The files take up to 512 KB; the oldest lines make room for new ones. Once there are files, the page shows how much is stored; :tabler-download: saves all of it as one text file, :tabler-trash: removes the files. A factory reset removes them as well.
 
 !!! warning "Not for good at Debug"
-    Writing wears the flash memory. At Info the gateway writes a few lines a day, at Debug all the time. The files take lines up to Debug.
+    Writing wears the flash memory. At Info the gateway writes a few lines a day, at Debug and Verbose all the time.
 
 **Syslog Server** - every line as a message to a syslog server in the network: UDP, in the format of RFC 5424, port 514 unless set otherwise. Off by default. The page shows the address the messages go to and how many were sent. A line the network does not take at once is not sent again.
 

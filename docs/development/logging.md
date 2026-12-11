@@ -20,7 +20,10 @@ Since v1.8.0 the log of the gateway is complete and adjustable while it runs: ev
 | `-D USE_ESP_IDF_LOG` | `platformio.ini`, `[env]` | `ESP_LOGx` and `log_x` go through the log of the ESP-IDF instead of straight to the serial port: one level at run time (`esp_log_level_set`), one output function (`esp_log_set_vprintf`), one format |
 | `CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y` | `custom_sdkconfig` of the boards with PSRAM | The lines of the ESP-IDF libraries are compiled in up to debug. `CONFIG_LOG_DEFAULT_LEVEL` stays at error: that is what is logged before the application starts |
 
-The two build flags are not there to be changed: the level is a setting of the running gateway. With a lower `CORE_DEBUG_LEVEL` the Log page would offer levels the firmware has no lines for, and without `USE_ESP_IDF_LOG` every line would be printed by the task that logs it, past the buffer. `LogBuffer.cpp` stops such a build with an `#error` that says so.
+The level is a setting of the running gateway, so there is no need to change the two build flags to get more or less output. What happens if they are changed all the same:
+
+- **A lower `CORE_DEBUG_LEVEL`** leaves the lines above it out of the firmware. The gateway then offers and uses the levels up to it: the settings carry the read-only `max_level` (`LOG_BUILD_MAX_LEVEL`), the Log page lists the levels up to it for the firmware, the outputs and the guests, and a higher level that is sent or was stored by another build is stored as the highest there is.
+- **Without `USE_ESP_IDF_LOG`** every line would be printed by the task that logs it, past the buffer - the firmware would look the same and lose frames. `LogBuffer.cpp` stops such a build with an `#error` that says so.
 
 **The libraries stop at debug.** Their verbose lines are the steps of loops that run all the time - the MQTT client looking for data every 20 ms, every access to the flash, every datagram sent. Compiled in, they were 175 lines a second on an idle gateway, pushed everything else out of the buffer within seconds and made the outputs log about themselves (see [The log does not feed itself](#from-a-log-macro-to-an-output)). At verbose level the firmware therefore logs what the libraries log at debug, and every step of the application on top. The application's level is not bound by that of the libraries: `CORE_DEBUG_LEVEL` decides for the code compiled with the application, `CONFIG_LOG_MAXIMUM_LEVEL` for the libraries of the ESP-IDF, and the level set at run time applies to both.
 
@@ -81,7 +84,7 @@ A reader below the level of the firmware steps over the lines above its level in
 
 ## Log Files
 
-The files are a ring of eight files of 64 KB in `/log` (`log-000001.txt`, ...). A block is appended to the newest; a full file starts the next one, and the oldest is removed when there are more than eight or when the file system has less than 192 KB left. The files take lines up to debug (`LOG_FILE_MAX_LEVEL`).
+The files are a ring of eight files of 64 KB in `/log` (`log-000001.txt`, ...). A block is appended to the newest; a full file starts the next one, and the oldest is removed when there are more than eight or when the file system has less than 192 KB left. The files take every level, like the other outputs.
 
 A line in a file has the time of day once the clock is set, before that the seconds since the start:
 
@@ -98,7 +101,7 @@ What is logged right before a crash reaches no output - the task that carries th
 
 Measured on a gateway with PSRAM (`gg-v1_0`), 2026-12-11.
 
-**The reception.** A radio module sends the copies of a frame 10 ms apart. [`rf/test_reception_while_logging.py`](https://github.com/hmbacher/genius-gateway/blob/main/tests/regression/rf/test_reception_while_logging.py) sends 300 copies and counts those that reach a logger client, with every output switched on: the serial port and a syslog server at verbose, the files at debug, and a reader of the `log` events.
+**The reception.** A radio module sends the copies of a frame 10 ms apart. [`rf/test_reception_while_logging.py`](https://github.com/hmbacher/genius-gateway/blob/main/tests/regression/rf/test_reception_while_logging.py) sends 300 copies and counts those that reach a logger client, with every output switched on: the serial port, the files and a syslog server at verbose, and a reader of the `log` events.
 
 | Level of the firmware | Copies received | Longest time between two copies read | Lines logged meanwhile |
 | --- | --- | --- | --- |
@@ -111,7 +114,7 @@ The radio chip buffers 64 bytes; the test fails if two copies are read more than
 
 **Lines per second on an idle gateway**
 
-| Level of the firmware | No output | Event reader | Syslog at that level | Files at debug |
+| Level of the firmware | No output | Event reader | Syslog at that level | Files at that level |
 | --- | --- | --- | --- | --- |
 | Info | 0 | 0 | 0 | 0 |
 | Debug | 10 | 10 | 11 | 11 |

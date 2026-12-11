@@ -21,15 +21,12 @@
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
 
-// The level of the log is set on the running device, not by the build: every line has to be in
-// the firmware, and every line has to take the way through the log of the ESP-IDF. A build with
-// other values would look the same and do something else - levels on offer that bring no lines,
-// or lines printed by the task that logs them (17 ms for a long one, in the reception task too).
+// Every line has to take the way through the log of the ESP-IDF. Without this flag the build
+// would look the same and print each line from the task that logs it, past the buffer - 17 ms
+// for a long one, in the reception task too. (CORE_DEBUG_LEVEL may be lowered: the device then
+// offers the levels up to it, see LOG_BUILD_MAX_LEVEL.)
 #if !defined(USE_ESP_IDF_LOG)
 #error "Build flag -D USE_ESP_IDF_LOG is missing: without it log lines are printed by the task that logs them, past the log buffer. See the L O G block in platformio.ini."
-#endif
-#if !defined(CORE_DEBUG_LEVEL) || CORE_DEBUG_LEVEL != 5
-#error "Build flag -D CORE_DEBUG_LEVEL=5 must stay as it is: the log level is a setting of the running device (System > Log), not of the build. See the L O G block in platformio.ini."
 #endif
 
 #define LOG_ENTRY_HEADER 7     ///< length (2), level (1), time in ms (4)
@@ -529,6 +526,8 @@ bool LogBuffer::active()
 
 void LogBuffer::setLevel(esp_log_level_t level)
 {
+    if (level > LOG_BUILD_MAX_LEVEL)
+        level = (esp_log_level_t)LOG_BUILD_MAX_LEVEL; // the lines above are not in the firmware
     currentLevel = level;
     // "*" also clears every level that was set for a single tag: one level for all of it
     esp_log_level_set("*", level);

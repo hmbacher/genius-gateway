@@ -840,15 +840,14 @@ export type LogSettings = {
 	/** What the firmware logs at all (1-5). */
 	level: number;
 	serial_level: number;
-	/** 0 to file_max_level. */
 	file_level: number;
 	syslog_level: number;
 	syslog_host: string;
 	syslog_port: number;
 	/** What users without administrator rights may read. */
 	guest_level: number;
-	/** Read only: the highest level the files take. */
-	file_max_level?: number;
+	/** Read only: the highest level the firmware was built with - levels above it are stored as this one. */
+	max_level?: number;
 };
 
 /** A log line as the gateway sends it: number, milliseconds since the start, level, "tag: message". */

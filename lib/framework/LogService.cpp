@@ -167,7 +167,7 @@ void LogSettings::read(LogSettings &settings, JsonObject &root)
     root["syslog_host"] = settings.syslogHost;
     root["syslog_port"] = settings.syslogPort;
     root["guest_level"] = settings.guestLevel;
-    root["file_max_level"] = LOG_FILE_MAX_LEVEL; // read only: what the interface offers
+    root["max_level"] = LOG_BUILD_MAX_LEVEL; // read only: the highest level the firmware was built with
 }
 
 StateUpdateResult LogSettings::update(JsonObject &root, LogSettings &settings, const String &originId)
@@ -184,7 +184,7 @@ StateUpdateResult LogSettings::update(JsonObject &root, LogSettings &settings, c
     auto within = [](int value, int lowest, int highest)
     { return value >= lowest && value <= highest; };
     if (!within(level, ESP_LOG_ERROR, ESP_LOG_VERBOSE) || !within(serialLevel, 0, ESP_LOG_VERBOSE) ||
-        !within(fileLevel, 0, LOG_FILE_MAX_LEVEL) || !within(syslogLevel, 0, ESP_LOG_VERBOSE) ||
+        !within(fileLevel, 0, ESP_LOG_VERBOSE) || !within(syslogLevel, 0, ESP_LOG_VERBOSE) ||
         !within(guestLevel, 0, ESP_LOG_VERBOSE) || syslogPort < 1 || syslogPort > 65535 || syslogHost.length() > 253 ||
         syslogHost.indexOf(' ') >= 0)
     {
@@ -195,13 +195,17 @@ StateUpdateResult LogSettings::update(JsonObject &root, LogSettings &settings, c
         return StateUpdateResult::ERROR; // a server to send to is part of switching it on
     }
 
-    settings.level = level;
-    settings.serialLevel = serialLevel;
-    settings.fileLevel = fileLevel;
-    settings.syslogLevel = syslogLevel;
+    // A level this firmware has no lines for (built with a lower CORE_DEBUG_LEVEL) becomes the
+    // highest it has - also for settings saved by another build. The answer says what was stored.
+    auto built = [](int value)
+    { return value > LOG_BUILD_MAX_LEVEL ? LOG_BUILD_MAX_LEVEL : value; };
+    settings.level = built(level);
+    settings.serialLevel = built(serialLevel);
+    settings.fileLevel = built(fileLevel);
+    settings.syslogLevel = built(syslogLevel);
     settings.syslogHost = syslogHost;
     settings.syslogPort = syslogPort;
-    settings.guestLevel = guestLevel;
+    settings.guestLevel = built(guestLevel);
     return StateUpdateResult::CHANGED;
 }
 
@@ -719,7 +723,7 @@ int LogService::allowedLevel(PsychicRequest *request)
 {
     Authentication authentication = _securityManager->authenticateRequest(request);
     if (AuthenticationPredicates::IS_ADMIN(authentication))
-        return ESP_LOG_VERBOSE;
+        return LOG_BUILD_MAX_LEVEL;
     return _guestLevel;
 }
 

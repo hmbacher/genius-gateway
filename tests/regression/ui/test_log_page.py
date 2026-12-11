@@ -19,7 +19,7 @@ ROWS = LINES + " div[data-level]"
 
 
 def writable(settings):
-    return {k: v for k, v in settings.items() if not k.endswith("_max_level")}
+    return {k: v for k, v in settings.items() if k != "max_level"}
 
 
 @pytest.fixture

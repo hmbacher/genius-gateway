@@ -52,10 +52,6 @@
 #ifndef LOG_FILE_BYTES
 #define LOG_FILE_BYTES (64 * 1024)
 #endif
-/// The highest level the files take.
-#ifndef LOG_FILE_MAX_LEVEL
-#define LOG_FILE_MAX_LEVEL 4
-#endif
 /// Lines wait in RAM until this much is collected or LOG_FILE_MAX_DELAY_MS passed, and are written in one piece
 #ifndef LOG_FILE_BLOCK_BYTES
 #define LOG_FILE_BLOCK_BYTES 8192
@@ -97,7 +93,7 @@ class LogSettings
 public:
     uint8_t level = FACTORY_LOG_LEVEL;              ///< What the firmware logs at all (1-5)
     uint8_t serialLevel = FACTORY_LOG_SERIAL_LEVEL; ///< Of that, what goes to the serial port (0-5)
-    uint8_t fileLevel = FACTORY_LOG_FILE_LEVEL;     ///< ... to the files (0-LOG_FILE_MAX_LEVEL)
+    uint8_t fileLevel = FACTORY_LOG_FILE_LEVEL;     ///< ... to the files (0-5)
     uint8_t syslogLevel = FACTORY_LOG_SYSLOG_LEVEL; ///< ... to the syslog server (0-5)
     String syslogHost = FACTORY_LOG_SYSLOG_HOST;
     uint16_t syslogPort = FACTORY_LOG_SYSLOG_PORT;

@@ -7,8 +7,7 @@ the 300 copies of a frame, some of them from the task that receives the radio pa
 
 Measured as in test_reception_after_a_change.py: the copies of one frame that reach a WebSocket logger client,
 and the times at which the gateway read them from the radio chip. The outputs are all on meanwhile: the serial
-port at verbose, the files at debug (their highest level), a syslog server (a UDP socket of this PC) at verbose
-and a reader of the "log" events. The log settings are put back; the log files written are deleted - the test does not run if
+port, the files and a syslog server (a UDP socket of this PC) at verbose, and a reader of the "log" events. The log settings are put back; the log files written are deleted - the test does not run if
 Dev-GG holds log files already.
 """
 import re
@@ -88,8 +87,8 @@ def all_outputs(dev_gg):
     probe.close()
     server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     server.bind((own_address, 0))
-    writable = {k: v for k, v in found.items() if not k.endswith("_max_level")}
-    outputs = dict(writable, serial_level=VERBOSE, file_level=DEBUG, syslog_level=VERBOSE, syslog_host=own_address,
+    writable = {k: v for k, v in found.items() if k != "max_level"}
+    outputs = dict(writable, serial_level=VERBOSE, file_level=VERBOSE, syslog_level=VERBOSE, syslog_host=own_address,
                    syslog_port=server.getsockname()[1], guest_level=found["guest_level"])
 
     def set_level(level):
@@ -159,8 +158,8 @@ def test_an_alarm_at_verbose_level(dev_gg, copies, simulator, registered, all_ou
 
 
 def test_the_files_took_what_was_logged(dev_gg, all_outputs):
-    """After the tests above: the files hold lines up to debug and stay in their size, and no line was left
-    out (checked above). Would one be missing, it is counted and the file says where."""
+    """After the tests above: the files hold the lines of every level and stay in their size, and no line was
+    left out (checked above). Would one be missing, it is counted and the file says where."""
     all_outputs(INFO)
     with EventStream(dev_gg, "gg-test-no-such-event"):  # a warning line: with the next line the files are told
         time.sleep(0.5)                                 # how many were missing before it
@@ -169,7 +168,7 @@ def test_the_files_took_what_was_logged(dev_gg, all_outputs):
     assert status["file"]["bytes"] > 10000, status["file"]
     assert status["file"]["bytes"] <= status["file"]["max_bytes"] + 8192
     text = dev_gg.request("GET", FILE).text
-    assert "\nD (" in text and "\nV (" not in text
+    assert "\nD (" in text and "\nV (" in text
     told = sum(int(count) for count in re.findall(r": (\d+) lines are missing here", text))
     left_out = status["file"]["dropped"] - all_outputs.left_out_before
     assert told == left_out, "the files say %d lines are missing, the status %d" % (told, left_out)
