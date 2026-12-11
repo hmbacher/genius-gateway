@@ -13,6 +13,7 @@ PsychicHttpServer::PsychicHttpServer() :
 {
   maxRequestBodySize = MAX_REQUEST_BODY_SIZE;
   maxUploadSize = MAX_UPLOAD_SIZE;
+  _clientsLock = xSemaphoreCreateRecursiveMutex();
 
   defaultEndpoint = new PsychicEndpoint(this, HTTP_GET, "");
   onNotFound(PsychicHttpServer::defaultNotFoundHandler);
@@ -280,16 +281,28 @@ PsychicStaticFileHandler* PsychicHttpServer::serveStatic(const char* uri, fs::FS
   return handler;
 }
 
+void PsychicHttpServer::lockClients() {
+  xSemaphoreTakeRecursive(_clientsLock, portMAX_DELAY);
+}
+
+void PsychicHttpServer::unlockClients() {
+  xSemaphoreGiveRecursive(_clientsLock);
+}
+
 void PsychicHttpServer::addClient(PsychicClient *client) {
+  PsychicClientsLock lock(this);
   _clients.push_back(client);
 }
 
 void PsychicHttpServer::removeClient(PsychicClient *client) {
+  // Waits for a task that is sending to this client: the socket is closed after this
+  PsychicClientsLock lock(this);
   _clients.remove(client);
   delete client;
 }
 
 PsychicClient * PsychicHttpServer::getClient(int socket) {
+  PsychicClientsLock lock(this);
   for (PsychicClient * client : _clients)
     if (client->socket() == socket)
       return client;

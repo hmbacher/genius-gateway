@@ -104,11 +104,14 @@ PsychicWebSocketClient * PsychicWebSocketHandler::getClient(PsychicClient *clien
 }
 
 void PsychicWebSocketHandler::addClient(PsychicClient *client) {
+  PsychicClientsLock lock(_server);
   client->_friend = new PsychicWebSocketClient(client);
   PsychicHandler::addClient(client);
 }
 
 void PsychicWebSocketHandler::removeClient(PsychicClient *client) {
+  // Waits for a task that is sending to this client
+  PsychicClientsLock lock(_server);
   PsychicHandler::removeClient(client);
   delete (PsychicWebSocketClient*)client->_friend;
   client->_friend = NULL;
@@ -140,6 +143,11 @@ bool PsychicWebSocketHandler::isWebSocket() { return true; }
 
 esp_err_t PsychicWebSocketHandler::handleRequest(PsychicRequest *request)
 {
+  // A connection that is being closed (PsychicClient::close): the read that brought us here failed.
+  // The error makes the server take the session down.
+  if (request->client()->closing)
+    return ESP_FAIL;
+
   //lookup our client
   PsychicClient *client = checkForNewClient(request->client());
 
@@ -226,6 +234,7 @@ PsychicWebSocketHandler * PsychicWebSocketHandler::onClose(PsychicWebSocketClien
 
 void PsychicWebSocketHandler::sendAll(httpd_ws_frame_t * ws_pkt)
 {
+  PsychicClientsLock lock(_server);
   for (PsychicClient *client : _clients)
   {
     //ESP_LOGD(PH_TAG, "Active client (fd=%d) -> sending async message", client->socket());

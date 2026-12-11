@@ -234,28 +234,34 @@ void WSLogger::_send(cc1101_packet_t *packet)
     // so every further packet would wait for it again.
     std::vector<int> stillDropped;
     std::vector<int> sent;
-    for (PsychicClient *client : _webSocket.getClientList())
     {
-        if (client->_friend == nullptr)
-            continue;
+        // Held while the list is walked and sent to: the HTTP server changes the list as clients come
+        // and go, and it must not close a socket - whose number a new connection would get - during
+        // a send. Released before _clientsMutex is taken.
+        PsychicClientsLock lock(_server);
+        for (PsychicClient *client : _webSocket.getClientList())
+        {
+            if (client->_friend == nullptr)
+                continue;
 
-        const int socket = client->socket();
-        if (std::find(_droppedSockets.begin(), _droppedSockets.end(), socket) != _droppedSockets.end())
-        {
-            stillDropped.push_back(socket); // disconnect is under way - do not wait for it again
-            continue;
-        }
+            const int socket = client->socket();
+            if (std::find(_droppedSockets.begin(), _droppedSockets.end(), socket) != _droppedSockets.end())
+            {
+                stillDropped.push_back(socket); // disconnect is under way - do not wait for it again
+                continue;
+            }
 
-        auto *wsClient = static_cast<PsychicWebSocketClient *>(client->_friend);
-        if (wsClient->sendMessage(HTTPD_WS_TYPE_BINARY, packet, sizeof(cc1101_packet_t)) != ESP_OK)
-        {
-            ESP_LOGW(WSLogger::TAG, "ws[%d] did not take a packet - disconnecting the client", socket);
-            stillDropped.push_back(socket);
-            client->close();
-        }
-        else
-        {
-            sent.push_back(socket);
+            auto *wsClient = static_cast<PsychicWebSocketClient *>(client->_friend);
+            if (wsClient->sendMessage(HTTPD_WS_TYPE_BINARY, packet, sizeof(cc1101_packet_t)) != ESP_OK)
+            {
+                ESP_LOGW(WSLogger::TAG, "ws[%d] did not take a packet - disconnecting the client", socket);
+                stillDropped.push_back(socket);
+                client->close();
+            }
+            else
+            {
+                sent.push_back(socket);
+            }
         }
     }
     // Forget sockets that are closed by now; their number may be handed out again.
@@ -404,6 +410,7 @@ void WSLogger::_closeClientsNoLongerAdmitted()
         }
         xSemaphoreGive(_clientsMutex);
     }
+    PsychicClientsLock lock(_server);
     for (PsychicClient *client : _webSocket.getClientList())
     {
         if (std::find(gone.begin(), gone.end(), client->socket()) != gone.end())
@@ -417,6 +424,7 @@ void WSLogger::_closeClientsNoLongerAdmitted()
 
 void WSLogger::_closeAll()
 {
+    PsychicClientsLock lock(_server);
     for (PsychicClient *client : _webSocket.getClientList())
     {
         ESP_LOGI(WSLogger::TAG, "ws[%d] logger switched off - disconnecting the client", client->socket());

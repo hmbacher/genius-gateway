@@ -16,6 +16,7 @@ class PsychicHttpServer
     std::list<PsychicEndpoint*> _endpoints;
     std::list<PsychicHandler*> _handlers;
     std::list<PsychicClient*> _clients;
+    SemaphoreHandle_t _clientsLock; // see lockClients()
 
     PsychicClientCallback _onOpen;
     PsychicClientCallback _onClose;
@@ -46,6 +47,15 @@ class PsychicHttpServer
     PsychicHandler& addHandler(PsychicHandler* handler);
     void removeHandler(PsychicHandler* handler);
 
+    // The client lists of the server and of its handlers are changed by the server task, as
+    // connections open and close. Every other task takes this lock from looking a client up until
+    // it is done with it: the client is not deleted meanwhile, and its socket is not closed - so the
+    // socket number cannot go to a new connection, which would get what was meant for the old one.
+    // The server task holds it only while it changes a list, never while it calls a callback.
+    // Recursive. See PsychicClientsLock.
+    void lockClients();
+    void unlockClients();
+
     void addClient(PsychicClient *client);
     void removeClient(PsychicClient *client);
     PsychicClient* getClient(int socket);
@@ -73,6 +83,19 @@ class PsychicHttpServer
     static void closeCallback(httpd_handle_t hd, int sockfd);
 
     PsychicStaticFileHandler* serveStatic(const char* uri, fs::FS& fs, const char* path, const char* cache_control = NULL);
+};
+
+// Holds the client lists of a server still for the lifetime of the object (PsychicHttpServer::lockClients)
+class PsychicClientsLock
+{
+  private:
+    PsychicHttpServer *_server;
+
+  public:
+    explicit PsychicClientsLock(PsychicHttpServer *server) : _server(server) { if (_server) _server->lockClients(); }
+    ~PsychicClientsLock() { if (_server) _server->unlockClients(); }
+    PsychicClientsLock(const PsychicClientsLock &) = delete;
+    PsychicClientsLock &operator=(const PsychicClientsLock &) = delete;
 };
 
 bool ON_STA_FILTER(PsychicRequest *request);

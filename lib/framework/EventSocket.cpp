@@ -123,9 +123,12 @@ void EventSocket::closeClientsWithInvalidToken()
     for (int socket : invalid)
     {
         ESP_LOGI(SVK_TAG, "ws[%d] its token is no longer valid - disconnecting the client", socket);
-        auto *client = _socket.getClient(socket);
-        if (client)
-            client->close();
+        {
+            PsychicClientsLock lock(_server); // the client stays while it is used
+            auto *client = _socket.getClient(socket);
+            if (client)
+                client->close();
+        }
         client_tokens.erase(socket);
     }
     removeSubscriptions(invalid);
@@ -265,6 +268,10 @@ void EventSocket::emitEvent(String event, JsonObject &jsonObject, const char *or
 
     auto sendTo = [&](int subscription)
     {
+        // Held from the lookup to the end of the send: the HTTP server neither deletes the client
+        // meanwhile nor closes its socket, so the frame cannot reach a new connection that got the
+        // socket number. Taken after clientSubscriptionsMutex, never the other way round.
+        PsychicClientsLock lock(_server);
         auto *client = _socket.getClient(subscription);
         if (!client)
         {

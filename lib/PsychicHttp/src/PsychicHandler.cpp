@@ -76,15 +76,19 @@ void PsychicHandler::checkForClosedClient(PsychicClient *client)
 }
 
 void PsychicHandler::addClient(PsychicClient *client) {
+  PsychicClientsLock lock(_server);
   _clients.push_back(client);
 }
 
 void PsychicHandler::removeClient(PsychicClient *client) {
+  PsychicClientsLock lock(_server);
   _clients.remove(client);
 }
 
 PsychicClient * PsychicHandler::getClient(int socket)
 {
+  PsychicClientsLock lock(_server);
+
   //make sure the server has it too.
   if (!_server->hasClient(socket))
     return NULL;
