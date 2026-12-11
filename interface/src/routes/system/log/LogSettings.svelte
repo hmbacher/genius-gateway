@@ -28,6 +28,7 @@
 	import IconRing from '~icons/tabler/repeat';
 	import IconError from '~icons/tabler/circle-x';
 	import IconWarning from '~icons/tabler/alert-triangle';
+	import IconNotice from '~icons/tabler/alert-square-rounded';
 	import { formatDateTime } from '$lib/utils/formatDate';
 	import type { Component } from 'svelte';
 
@@ -217,7 +218,12 @@
 
 {#snippet limited(level: number)}
 	{#if level > f.current.level}
-		<div class="text-warning text-xs" transition:slide|local={{ duration: 200, easing: cubicOut }}>
+		<!-- In the colour of the text: the warning colour is hardly readable on a light card -->
+		<div
+			class="flex items-center gap-1 text-xs"
+			transition:slide|local={{ duration: 200, easing: cubicOut }}
+		>
+			<IconNotice class="h-4 w-4 shrink-0" />
 			Gets lines up to {logLevelName(f.current.level)} - the log level
 		</div>
 	{/if}
