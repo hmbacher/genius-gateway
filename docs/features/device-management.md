@@ -451,6 +451,9 @@ Click the :tabler-file-type-pdf: **Generate PDF Report** button in the toolbar t
 
 The property name, address, and customer name printed on the cover page are configured in [Gateway Settings → Report Settings](gateway-settings.md#report-settings). Leaving those fields blank generates a report without a property header.
 
+!!! note "Latin script only"
+    The fonts of the report hold the Latin letters of every European language. Greek and Cyrillic letters - in a location or in the report settings - are printed as empty boxes.
+
 ### Cover Page
 
 - Gateway identification

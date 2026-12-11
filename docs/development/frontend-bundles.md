@@ -44,8 +44,9 @@ That is invisible until a transitively imported library is heavy. The smoke-dete
 
 | Asset | Raw size | Gzipped |
 | --- | --- | --- |
-| `pdfmake.min.js` | ~1.05 MB | ~330 KB |
-| `vfs_fonts.js` (Roboto regular/bold/italic/bold-italic) | ~854 KB | ~500 KB |
+| `pdfmake.min.js` | ~1.05 MB | ~350 KB |
+| `vfs_fonts.js` of pdfmake (Roboto regular/bold/italic/bold-italic) | ~854 KB | ~470 KB |
+| `vfs_fonts.js` as it is embedded since v1.8.0 ([reduced](#reduced-fonts)) | ~389 KB | ~206 KB |
 
 The original implementation used `await import('pdfmake/build/pdfmake')` in a dynamically imported file, intending to keep pdfmake out of the initial page load. Under the single-bundle strategy this had no effect: pdfmake was concatenated into the same `bundle.<hash>.js` as the SPA, inflating it from ~800 KB to ~2.7 MB raw (~250 KB → ~830 KB gzipped). Initial load on the ESP32 grew to **about 20 seconds** - unacceptable for a page the user visits every time they open the gateway, when the PDF is generated maybe once a month.
 
@@ -64,9 +65,15 @@ The fix preserves the single-bundle invariant for the SPA itself, and treats hea
 }
 ```
 
-It copies `node_modules/pdfmake/build/pdfmake.min.js` and `vfs_fonts.js` into `interface/static/pdf/`. SvelteKit's `adapter-static` copies the `static/` directory into the build output verbatim - these two files therefore appear in `build/pdf/` as plain files, not as ESM chunks, and SvelteKit never tries to bundle them.
+It copies `node_modules/pdfmake/build/pdfmake.min.js` and the font file `interface/pdf-fonts/vfs_fonts.js` into `interface/static/pdf/`. SvelteKit's `adapter-static` copies the `static/` directory into the build output verbatim - these two files therefore appear in `build/pdf/` as plain files, not as ESM chunks, and SvelteKit never tries to bundle them.
 
-`interface/static/pdf/` is gitignored. The staged files are regenerated on every build from the pdfmake version pinned in `package.json`, so `npm update pdfmake` is the only step needed to upgrade the embedded library.
+`interface/static/pdf/` is gitignored. `pdfmake.min.js` is staged on every build from the pdfmake version pinned in `package.json`, so `npm update pdfmake` is the only step needed to upgrade the embedded library.
+
+### Reduced Fonts { #reduced-fonts }
+
+The font file is the largest single part of the web interface in the firmware, and the application partition is nearly full. pdfmake ships Roboto with every script the font covers; the report is set in Latin script. [`interface/scripts/subset-pdf-fonts.py`](https://github.com/hmbacher/genius-gateway/blob/main/interface/scripts/subset-pdf-fonts.py) takes the Greek and Cyrillic letters out of pdfmake's four fonts, and the glyphs that only optional typographic features reach (small capitals, old-style figures, stylistic sets - pdfmake does not ask for them). The four styles, the Latin letters of every European language and of Vietnamese, punctuation, currency signs, kerning, ligatures and hinting stay: a Latin text is set exactly as with pdfmake's own fonts. A letter the fonts no longer hold is printed as an empty box.
+
+The result, `interface/pdf-fonts/vfs_fonts.js`, is checked in - the build needs neither Python nor fonttools. Run the script again (`pip install fonttools`, then `python scripts/subset-pdf-fonts.py` in `interface/`) only after an update of pdfmake that changes its fonts; the same fonts give the same file.
 
 ### 2. PROGMEM embedding inherits
 
