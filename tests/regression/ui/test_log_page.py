@@ -181,7 +181,7 @@ def test_settings_are_saved_from_the_page(webui, admin, dev_gg, log_settings):
 
     # An output above the log level gets no more than the log level: said next to it
     admin.locator("[data-testid=log-level]").select_option("1")
-    admin.get_by_text("Gets lines up to Error - the log level").first.wait_for(timeout=5000)
+    admin.get_by_text("Limited to Error by the Log Level").first.wait_for(timeout=5000)
     admin.locator("[data-testid=log-level]").select_option(str(DEBUG))
 
     # Verbose brings more lines of the gateway application only: said below the level

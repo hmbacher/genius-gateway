@@ -10,6 +10,7 @@
 	import type { LogSettings, LogStatus } from '$lib/types/models';
 	import { LOG_LEVELS, logLevelName } from '$lib/utils/logLevels';
 	import { createDirtyState } from '$lib/utils/dirtyState.svelte';
+	import { slideFade } from '$lib/utils/transitions';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import DirtyMarker from '$lib/components/DirtyMarker.svelte';
@@ -221,10 +222,10 @@
 		<!-- In the colour of the text: the warning colour is hardly readable on a light card -->
 		<div
 			class="flex items-center gap-1 text-xs"
-			transition:slide|local={{ duration: 200, easing: cubicOut }}
+			transition:slideFade|local={{ duration: 200, easing: cubicOut }}
 		>
 			<IconNotice class="h-4 w-4 shrink-0" />
-			Gets lines up to {logLevelName(f.current.level)} - the log level
+			Limited to {logLevelName(f.current.level)} by the Log Level
 		</div>
 	{/if}
 {/snippet}
@@ -340,7 +341,7 @@
 				</div>
 				{@render levelSelect('level', maxLevel, false)}
 				{#if f.current.level >= 5}
-					<div class="w-full" transition:slide|local={{ duration: 200, easing: cubicOut }}>
+					<div class="w-full" transition:slideFade|local={{ duration: 200, easing: cubicOut }}>
 						<div class="alert alert-warning items-start gap-2 p-2" data-testid="log-verbose-hint">
 							<IconWarning class="mt-0.5 h-5 w-5 shrink-0" />
 							<span class="text-sm">
