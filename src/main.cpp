@@ -88,7 +88,13 @@ void init_nvs()
 /// Setup ESP32 application - initialize serial, NVS, and services
 void setup()
 {
-    // start serial and filesystem
+    // From here on every log line goes into a buffer in RAM instead of straight to the serial
+    // port, and from there to wherever the log settings send it (LogService)
+    LogBuffer::begin();
+
+    // start serial and filesystem. The log is printed in pieces the port takes without waiting,
+    // so it needs room for more than the 256 bytes it has by default.
+    Serial.setTxBufferSize(4096);
     Serial.begin(SERIAL_BAUD_RATE);
 
     // Initialize NVS flash storage

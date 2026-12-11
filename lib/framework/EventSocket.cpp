@@ -222,7 +222,7 @@ void EventSocket::emitEvent(String event, JsonObject &jsonObject, const char *or
     // Only process valid events
     if (!isEventValid(String(event)))
     {
-        ESP_LOGW(SVK_TAG, "Method tried to emit unregistered event: %s", event);
+        ESP_LOGW(SVK_TAG, "Method tried to emit unregistered event: %s", event.c_str());
         return;
     }
 
@@ -278,7 +278,8 @@ void EventSocket::emitEvent(String event, JsonObject &jsonObject, const char *or
             gone.push_back(subscription);
             return;
         }
-        ESP_LOGV(SVK_TAG, "Emitting event: %s to %s[%u], Message[%d]: %s", event, client->remoteIP().toString().c_str(), client->socket(), len, output);
+        // Without the message: it is binary with MessagePack, and it is what was just logged for the event "log"
+        ESP_LOGV(SVK_TAG, "Emitting event: %s to %s[%u], %u bytes", event.c_str(), client->remoteIP().toString().c_str(), client->socket(), (unsigned)len);
         if (client->sendMessage(frameType, output, len) != ESP_OK)
         {
             // The send timed out or the connection is broken. A frame may have gone out
@@ -348,6 +349,15 @@ void EventSocket::onSubscribe(String event, SubscribeCallback callback)
     }
     subscribe_callbacks[event].push_back(callback);
     ESP_LOGI(SVK_TAG, "onSubscribe for event: %s", event.c_str());
+}
+
+bool EventSocket::hasSubscribers(const String &event)
+{
+    xSemaphoreTake(clientSubscriptionsMutex, portMAX_DELAY);
+    auto subscriptions = client_subscriptions.find(event);
+    const bool any = subscriptions != client_subscriptions.end() && !subscriptions->second.empty();
+    xSemaphoreGive(clientSubscriptionsMutex);
+    return any;
 }
 
 bool EventSocket::isEventValid(String event)

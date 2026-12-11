@@ -27,7 +27,6 @@
  * See https://github.com/hmbacher/genius-gateway/blob/main/LICENSE for details.
  */
 
-#include <DeferredLog.h>
 #include <GeniusGateway.h>
 #include <GatewaySettingsService.h>
 #include <IPUtils.h>
@@ -73,10 +72,6 @@ GeniusGateway::GeniusGateway(ESP32SvelteKit *sveltekit) : _server(sveltekit->get
 
 void GeniusGateway::begin()
 {
-    /* Log lines of the packet reception task are printed by a task of their own - before that
-     * task is created. */
-    DeferredLog::begin();
-
     /* Receiving and handling are two tasks. The reception task reads the radio chip, drops the
      * repetitions and hands every new packet over through this queue - it never waits for a lock,
      * for MQTT or for a web client. The queue is put into PSRAM by name (FreeRTOS would take it
@@ -891,7 +886,7 @@ void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
     // Only registered detectors get a status - unknown ones are never added from a status change.
     if (!_geniusDevices.isSmokeDetectorKnown(detectorSN))
     {
-        DEFER_LOGW(TAG, "Status change (set 0x%04X, cleared 0x%04X) of unknown smoke detector %lu ignored.",
+        ESP_LOGW(TAG, "Status change (set 0x%04X, cleared 0x%04X) of unknown smoke detector %lu ignored.",
                  statusSet, statusCleared, detectorSN);
         return;
     }
@@ -1024,7 +1019,7 @@ void GeniusGateway::_rx_packets()
     cc1101_packet_t packet;
     // Buffer for alarm line names - sized for reasonable line name lengths
 
-    DEFER_LOGI(pcTaskGetName(0), "Started.");
+    ESP_LOGI(pcTaskGetName(0), "Started.");
 
     while (1)
     {

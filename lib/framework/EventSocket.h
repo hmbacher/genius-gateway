@@ -82,6 +82,9 @@ public:
 
     bool isEventValid(String event);
 
+    /// Whether anybody would get the event - for a sender whose data is not worth preparing otherwise
+    bool hasSubscribers(const String &event);
+
     unsigned int getConnectedClients();
 
 private:

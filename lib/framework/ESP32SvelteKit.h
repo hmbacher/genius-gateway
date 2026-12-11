@@ -42,6 +42,7 @@
 #include <SystemStatus.h>
 #include <CoreDump.h>
 #include <HealthCheckService.h>
+#include <LogService.h>
 #include <WiFiScanner.h>
 #include <WiFiSettingsService.h>
 #include <WiFiStatus.h>
@@ -138,6 +139,11 @@ public:
     EventSocket *getSocket()
     {
         return &_socket;
+    }
+
+    LogService *getLogService()
+    {
+        return &_logService;
     }
 
 #if FT_ENABLED(FT_SECURITY)
@@ -275,6 +281,7 @@ private:
     APStatus _apStatus;
     EventSocket _socket;
     NotificationService _notificationService;
+    LogService _logService;
 #if FT_ENABLED(FT_NTP)
     NTPSettingsService _ntpSettingsService;
     NTPStatus _ntpStatus;
