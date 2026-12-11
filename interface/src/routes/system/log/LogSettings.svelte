@@ -391,10 +391,7 @@
 							<!-- First what the stored log holds that is worth a look - grey while there is none, in
 							     the colour of the text otherwise: no red and yellow, the card stays calm -,
 							     below it since when it reaches back -->
-							<div
-								class="flex flex-wrap items-center gap-x-4 font-bold"
-								data-testid="log-file-counts"
-							>
+							<div class="flex flex-wrap items-center gap-x-4" data-testid="log-file-counts">
 								{#if status.file.errors === undefined || status.file.warnings === undefined}
 									<span class="opacity-50">...</span>
 								{:else}
@@ -419,7 +416,7 @@
 								{/if}
 							</div>
 							{#if storedDetail}
-								<div class="text-sm opacity-75" data-testid="log-file-detail">{storedDetail}</div>
+								<div class="text-sm opacity-60" data-testid="log-file-detail">{storedDetail}</div>
 							{/if}
 						</div>
 						<span class="inline-flex flex-row">
