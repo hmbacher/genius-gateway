@@ -227,7 +227,11 @@
 							</div>
 							{#if loggerToken}
 								<div class="tooltip tooltip-left" data-tip="Copy the URL with the token">
-									<button class="btn btn-ghost btn-sm btn-circle" aria-label="Copy URL" onclick={copyUrl}>
+									<button
+										class="btn btn-ghost btn-sm btn-circle"
+										aria-label="Copy URL"
+										onclick={copyUrl}
+									>
 										<IconCopy class="h-5 w-5" />
 									</button>
 								</div>
@@ -236,7 +240,9 @@
 
 						<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
 							<div
-								class="mask mask-hexagon h-auto w-10 shrink-0 {loggerToken ? 'bg-primary' : 'bg-base-300'}"
+								class="mask mask-hexagon h-auto w-10 shrink-0 {loggerToken
+									? 'bg-primary'
+									: 'bg-base-300'}"
 							>
 								<IconKey
 									class="h-auto w-full scale-75 {loggerToken
@@ -249,12 +255,12 @@
 									Logger Token
 									<InfoPopover label="About the logger token">
 										<p>
-											The packet stream is only sent to clients that identify themselves. The Packet
-											Visualizer does so as the user who is signed in.
+											A logging tool needs this token to receive the packet stream: append it to the
+											URL as <code>access_token</code>.
 										</p>
 										<p class="mt-2">
-											A tool without a login connects with the logger token: append it to the URL as
-											<code>access_token</code>. There is one token; a new one replaces it.
+											There is one token. A new one replaces it - a tool that still uses the old one
+											is turned away.
 										</p>
 									</InfoPopover>
 								</div>
@@ -269,12 +275,20 @@
 								</div>
 							</div>
 							<div class="flex shrink-0 gap-1">
-								<button class="btn btn-primary btn-sm gap-1" onclick={generateToken} data-testid="wslogger-token-generate">
+								<button
+									class="btn btn-primary btn-sm gap-1"
+									onclick={generateToken}
+									data-testid="wslogger-token-generate"
+								>
 									<IconRefresh class="h-4 w-4" />
 									{loggerToken ? 'Replace' : 'Generate'}
 								</button>
 								{#if loggerToken}
-									<button class="btn btn-sm gap-1" onclick={revokeToken} data-testid="wslogger-token-revoke">
+									<button
+										class="btn btn-sm gap-1"
+										onclick={revokeToken}
+										data-testid="wslogger-token-revoke"
+									>
 										<IconKeyOff class="h-4 w-4" />
 										Revoke
 									</button>
