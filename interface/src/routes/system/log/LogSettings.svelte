@@ -5,6 +5,7 @@
 	import { modals } from 'svelte-modals';
 	import { page } from '$app/state';
 	import { user } from '$lib/stores/user';
+	import { socket } from '$lib/stores/socket';
 	import { notifications } from '$lib/components/toasts/notifications';
 	import type { LogSettings, LogStatus } from '$lib/types/models';
 	import { LOG_LEVELS, logLevelName } from '$lib/utils/logLevels';
@@ -21,9 +22,6 @@
 	import IconDownload from '~icons/tabler/download';
 	import IconTrash from '~icons/tabler/trash';
 	import IconCancel from '~icons/tabler/x';
-
-	/** How often the state of the outputs is fetched while the page is open. */
-	const POLL_MS = 3000;
 
 	type Form = Omit<LogSettings, 'file_max_level'>;
 
@@ -153,8 +151,9 @@
 	onMount(() => {
 		getSettings();
 		getStatus();
-		const poll = setInterval(getStatus, POLL_MS);
-		return () => clearInterval(poll);
+		// As an event, not asked for every few seconds: at Debug the HTTP server logs about 80 lines
+		// per request, and the page would fill the log it shows
+		return socket.on<LogStatus>('log-status', (data) => (status = data));
 	});
 </script>
 

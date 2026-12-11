@@ -266,6 +266,15 @@ Lines the buffer of the gateway held before the subscription come from `GET /res
 
 ---
 
+### `log-status`
+State of the log and its outputs
+
+**Trigger:** Every 3 seconds, for administrators only (the subscription of another user is ignored). The Log page shows it; as an event because a request over HTTP every few seconds would fill the log at Debug, where the HTTP server logs about 80 lines per request.
+
+**Data Format:** What [`GET /rest/log/status`](http-api.md#restlogstatus) answers.
+
+---
+
 ## Genius Gateway Events
 
 ### `alarm`

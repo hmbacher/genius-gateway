@@ -258,6 +258,7 @@ void LogService::beginEndpoints()
     // Two events: what a guest may read is decided line by line, and an event goes to all its subscribers alike
     _socket->registerEvent(LOG_EVENT, AuthenticationPredicates::IS_ADMIN);
     _socket->registerEvent(LOG_EVENT_GUEST);
+    _socket->registerEvent(LOG_EVENT_STATUS, AuthenticationPredicates::IS_ADMIN);
 }
 
 void LogService::applySettings()
@@ -284,6 +285,7 @@ void LogService::_task()
     _fileCursor = LogBuffer::start();
     LogBuffer::Cursor cursor = LogBuffer::start();
     replayPreviousRun();
+    uint32_t sinceStatus = 0;
 
     for (;;)
     {
@@ -292,6 +294,18 @@ void LogService::_task()
         serialPass();
         filePass();
         syslogPass();
+
+        if (++sinceStatus >= LOG_STATUS_EVENT_MS / LOG_TASK_PERIOD_MS)
+        {
+            sinceStatus = 0;
+            if (_socket->hasSubscribers(LOG_EVENT_STATUS))
+            {
+                JsonDocument status;
+                JsonObject root = status.to<JsonObject>();
+                statusInto(root);
+                _socket->emitEvent(LOG_EVENT_STATUS, root);
+            }
+        }
 
         const uint8_t syslogLevel = _syslogLevel, guestLevel = _guestLevel;
         const bool toAdmins = _socket->hasSubscribers(LOG_EVENT);
@@ -730,7 +744,12 @@ esp_err_t LogService::handleRead(PsychicRequest *request)
 esp_err_t LogService::handleStatus(PsychicRequest *request)
 {
     PsychicJsonResponse response = PsychicJsonResponse(request, false);
-    JsonObject root = response.getRoot();
+    statusInto(response.getRoot());
+    return response.send();
+}
+
+void LogService::statusInto(JsonObject root)
+{
     const LogBuffer::Counters counters = LogBuffer::counters();
     root["active"] = LogBuffer::active();
     root["level"] = (int)LogBuffer::level();
@@ -762,7 +781,6 @@ esp_err_t LogService::handleStatus(PsychicRequest *request)
     syslog["dropped"] = _syslogDropped.load();
 
     root["event_lines"] = _eventLines;
-    return response.send();
 }
 
 esp_err_t LogService::handleFile(PsychicRequest *request)

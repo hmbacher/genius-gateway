@@ -82,6 +82,11 @@
 
 #define LOG_EVENT "log"             ///< New lines, for administrators
 #define LOG_EVENT_GUEST "log-guest" ///< New lines up to the guest level, for every signed-in user
+#define LOG_EVENT_STATUS "log-status" ///< What GET /rest/log/status answers, for administrators, every LOG_STATUS_EVENT_MS
+
+/// The Log page shows the state of the outputs. As an event: a request over HTTP every few seconds
+/// would fill the log it shows at debug level - the HTTP server logs about 80 lines per request.
+#define LOG_STATUS_EVENT_MS 3000
 
 /**
  * Levels are numbers everywhere: 0 off, 1 error, 2 warning, 3 info, 4 debug, 5 verbose
@@ -200,6 +205,7 @@ private:
 
     esp_err_t handleRead(PsychicRequest *request);
     esp_err_t handleStatus(PsychicRequest *request);
+    void statusInto(JsonObject root);
     esp_err_t handleFile(PsychicRequest *request);
     esp_err_t handleFileDelete(PsychicRequest *request);
     int allowedLevel(PsychicRequest *request);

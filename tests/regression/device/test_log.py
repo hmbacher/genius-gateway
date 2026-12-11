@@ -252,6 +252,15 @@ def test_new_lines_come_as_events(dev_gg, guest_gg, log_settings):
         assert not [line for line in lines_of(guest, "log-guest") if line[2] > INFO]
 
 
+def test_the_state_of_the_outputs_comes_as_an_event(dev_gg, guest_gg):
+    """The Log page does not ask for it over HTTP: at debug level every request is some eighty lines."""
+    with EventStream(dev_gg, "log-status") as admin, EventStream(guest_gg, "log-status") as guest:
+        event = admin.wait("log-status", timeout=10)
+        assert event, "no event within ten seconds"
+        assert set(event.data) == set(dev_gg.get(STATUS))
+        assert not guest.since(0, "log-status"), "a guest got the state of the outputs"
+
+
 def test_the_log_does_not_feed_itself(dev_gg, log_settings):
     """Sending lines to a page must not produce lines: with a reader connected and nothing else going on,
     the buffer gets about as many lines as without."""
