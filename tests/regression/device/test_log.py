@@ -1,0 +1,335 @@
+"""The log of the gateway: one level for the whole firmware, and outputs with a level of their own.
+
+Every log line - of the application, the Arduino core and the ESP-IDF libraries - goes into a buffer in RAM.
+From there the lines are read over HTTP (GET /rest/log) and as events ("log" for administrators, "log-guest"
+for the others), written to files and sent to a syslog server. The level of the firmware and the levels of the
+outputs are settings of the running gateway (/rest/logSettings, administrators).
+
+The tests change the log settings of Dev-GG and put them back as found. The files test writes log files and
+deletes them again; it does not run if Dev-GG holds log files already. The syslog server is a UDP socket of
+this PC.
+
+Lines of the libraries are provoked with HTTP requests: at debug level the HTTP server logs how it reads a
+request, the address of it included.
+"""
+import re
+import socket
+import time
+from urllib.parse import urlsplit
+
+import pytest
+
+from bench.events import EventStream
+
+pytestmark = pytest.mark.device
+
+SETTINGS = "/rest/logSettings"
+READ = "/rest/log"
+STATUS = "/rest/log/status"
+FILE = "/rest/log/file"
+REFUSED = (401, 403)
+ERROR, WARNING, INFO, DEBUG, VERBOSE = 1, 2, 3, 4, 5
+FILE_LINE = re.compile(r"^[EWIDV] \((\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}|\+\d+\.\d{3})\) .+")
+
+
+def writable(settings):
+    """The settings without what the gateway only reports."""
+    return {k: v for k, v in settings.items() if k != "file_max_level"}
+
+
+@pytest.fixture
+def log_settings(dev_gg):
+    """The log settings as found, put back after the test: set(level=..., file_level=...) changes them."""
+    found = dev_gg.get(SETTINGS)
+
+    def change(**values):
+        dev_gg.post(SETTINGS, dict(writable(dev_gg.get(SETTINGS)), **values))
+
+    try:
+        yield change
+    finally:
+        dev_gg.post(SETTINGS, writable(found))
+        assert dev_gg.get(SETTINGS) == found
+
+
+def read_after(gateway, after):
+    """Every line after number `after` this user may read, and the number to go on from."""
+    lines = []
+    for _ in range(200):
+        answer = gateway.get(READ, params={"after": after})
+        lines += answer["lines"]
+        after = answer["next"]
+        if not answer["more"]:
+            return lines, after
+    raise AssertionError("the log never ends")
+
+
+def position(gateway):
+    return gateway.get(STATUS)["newest"]
+
+
+def provoke(gateway, marker):
+    """A request the HTTP server logs at debug level; `marker` is in its address."""
+    gateway.request("GET", "/rest/features", params={"gg-test": marker})
+
+
+def wait_for(condition, timeout=15, step=0.5):
+    end = time.time() + timeout
+    while True:
+        result = condition()
+        if result or time.time() >= end:
+            return result
+        time.sleep(step)
+
+
+# --- settings -----------------------------------------------------------------------------------------------
+
+def test_settings_are_for_administrators(dev_gg, guest_gg, anonymous_gg):
+    settings = dev_gg.get(SETTINGS)
+    assert set(writable(settings)) == {"level", "serial_level", "file_level", "syslog_level", "syslog_host",
+                                       "syslog_port", "guest_level"}
+    assert settings["file_max_level"] == DEBUG, "the files take up to debug"
+    for other in (guest_gg, anonymous_gg):
+        assert other.request("GET", SETTINGS).status_code in REFUSED
+        assert other.request("POST", SETTINGS, json=writable(settings)).status_code in REFUSED
+        assert other.request("GET", STATUS).status_code in REFUSED
+        assert other.request("DELETE", FILE).status_code in REFUSED
+    assert anonymous_gg.request("GET", READ).status_code in REFUSED
+    assert anonymous_gg.request("GET", FILE).status_code in REFUSED
+    assert dev_gg.get(SETTINGS) == settings
+
+
+@pytest.mark.parametrize("wrong", [
+    {"level": 0}, {"level": 6}, {"serial_level": 6}, {"file_level": 5}, {"syslog_level": -1}, {"guest_level": 6},
+    {"syslog_port": 0}, {"syslog_port": 70000}, {"syslog_level": INFO, "syslog_host": ""},
+    {"syslog_host": "two words"},
+])
+def test_wrong_values_are_refused(dev_gg, log_settings, wrong):
+    before = dev_gg.get(SETTINGS)
+    answer = dev_gg.request("POST", SETTINGS, json=dict(writable(before), **wrong))
+    assert answer.status_code == 400, "accepted: %s" % wrong
+    assert dev_gg.get(SETTINGS) == before
+
+
+def test_saved_settings_are_read_back_and_applied(dev_gg, log_settings):
+    log_settings(level=DEBUG, serial_level=WARNING, guest_level=ERROR)
+    saved = dev_gg.get(SETTINGS)
+    assert (saved["level"], saved["serial_level"], saved["guest_level"]) == (DEBUG, WARNING, ERROR)
+    assert dev_gg.get(STATUS)["level"] == DEBUG
+
+
+# --- reading ------------------------------------------------------------------------------------------------
+
+def test_lines_are_numbered_and_read_in_pieces(dev_gg, log_settings):
+    log_settings(level=DEBUG)
+    for n in range(3):
+        provoke(dev_gg, "pieces-%d" % n)
+    lines, last = read_after(dev_gg, 0)
+    assert lines, "the buffer is empty"
+    numbers = [line[0] for line in lines]
+    assert numbers == sorted(set(numbers)), "numbers repeat or are out of order"
+    for number, ms, level, text in lines:
+        assert ERROR <= level <= VERBOSE and isinstance(ms, int) and text
+    assert last >= numbers[-1]
+    # From a number on: only what came after it
+    middle = numbers[len(numbers) // 2]
+    later, _ = read_after(dev_gg, middle)
+    assert later and all(line[0] > middle for line in later)
+    # A number from a run before (higher than any of this one) starts from the oldest line
+    again = dev_gg.get(READ, params={"after": 4000000000})
+    assert again["lines"] and again["lines"][0][0] <= numbers[-1]
+
+
+def test_the_level_takes_effect_at_once_and_for_the_libraries(dev_gg, log_settings):
+    log_settings(level=INFO)
+    time.sleep(1)
+    start = position(dev_gg)
+    provoke(dev_gg, "at-info")
+    time.sleep(1)
+    lines, _ = read_after(dev_gg, start)
+    assert not [line for line in lines if line[2] > INFO], "lines above the level"
+    assert not [line for line in lines if "at-info" in line[3]]
+
+    log_settings(level=DEBUG)
+    provoke(dev_gg, "at-debug")
+    found = wait_for(lambda: [line for line in read_after(dev_gg, start)[0] if "at-debug" in line[3]])
+    assert found, "at debug level the HTTP server did not log the request"
+    assert found[0][2] == DEBUG and found[0][3].startswith("httpd"), found[0]
+
+    log_settings(level=INFO)
+    time.sleep(1)
+    start = position(dev_gg)
+    provoke(dev_gg, "at-info-again")
+    time.sleep(1)
+    assert not [line for line in read_after(dev_gg, start)[0] if line[2] > INFO]
+
+
+def test_access_tokens_never_reach_the_log(dev_gg, log_settings):
+    """The HTTP server logs addresses and headers at debug level - with a token in them, if there is one."""
+    token = dev_gg.session.headers["Authorization"].split(" ", 1)[1]
+    made_up = "gg-test.not-a-token.0123456789abcdef"
+    log_settings(level=VERBOSE)
+    start = position(dev_gg)
+    dev_gg.request("GET", "/rest/features", params={"access_token": made_up, "gg-test": "masked"})
+    found = wait_for(lambda: [line[3] for line in read_after(dev_gg, start)[0] if "masked" in line[3]])
+    log_settings(level=INFO)
+    everything = [line[3] for line in read_after(dev_gg, 0)[0]]
+    assert found, "the request was not logged at all - nothing was tested"
+    assert any("access_token=***" in text for text in found), "the address was logged without its token replaced"
+    assert not [text for text in everything if made_up in text], "a token in an address is in the log"
+    assert not [text for text in everything if token in text], "the token of the session is in the log"
+    assert not [text for text in everything if "eyJ" in text and text.count(".") >= 2 and "***" not in text]
+
+
+def test_guests_read_up_to_their_level(dev_gg, guest_gg, log_settings):
+    log_settings(level=DEBUG, guest_level=WARNING)
+    provoke(dev_gg, "for-guests")
+    time.sleep(1)
+    answer = guest_gg.get(READ, params={"after": 0})
+    assert answer["allowed"] == WARNING and answer["level"] == DEBUG
+    lines, _ = read_after(guest_gg, 0)
+    assert not [line for line in lines if line[2] > WARNING], "a guest read lines above the guest level"
+    assert [line for line in read_after(dev_gg, 0)[0] if line[2] == DEBUG], "an administrator reads all of them"
+    assert dev_gg.get(READ)["allowed"] == VERBOSE
+
+    log_settings(guest_level=0)
+    answer = guest_gg.get(READ, params={"after": 0})
+    assert answer["allowed"] == 0 and answer["lines"] == []
+    assert guest_gg.request("GET", FILE).status_code == 403
+
+
+# --- events -------------------------------------------------------------------------------------------------
+
+def lines_of(stream, name, since=0.0):
+    return [line for event in stream.since(since, name) for line in event.data["lines"]]
+
+
+def test_new_lines_come_as_events(dev_gg, guest_gg, log_settings):
+    log_settings(level=DEBUG, guest_level=INFO)
+    with EventStream(dev_gg, "log") as admin, EventStream(guest_gg, "log", "log-guest") as guest:
+        time.sleep(1)
+        provoke(dev_gg, "as-event")
+        assert admin.wait("log", lambda data: any("as-event" in line[3] for line in data["lines"])), \
+            "the administrator did not get the line"
+        event = admin.since(0, "log")[-1].data
+        assert set(event) == {"prev", "last", "now", "lines"}
+        assert event["prev"] < event["lines"][0][0] <= event["lines"][-1][0] <= event["last"]
+        # Events follow each other without a gap
+        events = [e.data for e in admin.since(0, "log")]
+        for earlier, later in zip(events, events[1:]):
+            assert later["prev"] == earlier["last"]
+
+        # Something a guest may read: saving the settings is logged at info level by the file writer
+        t = time.time()
+        log_settings(guest_level=INFO)
+        assert wait_for(lambda: lines_of(guest, "log-guest", t)), "the guest got no line"
+        assert not guest.since(0, "log"), "a guest got the event of the administrators"
+        assert not [line for line in lines_of(guest, "log-guest") if line[2] > INFO]
+
+
+def test_the_log_does_not_feed_itself(dev_gg, log_settings):
+    """Sending lines to a page must not produce lines: with a reader connected and nothing else going on,
+    the buffer gets about as many lines as without."""
+    log_settings(level=VERBOSE)
+
+    def lines_in(seconds):
+        start = position(dev_gg)
+        time.sleep(seconds)
+        return position(dev_gg) - start
+
+    alone = lines_in(10)
+    with EventStream(dev_gg, "log") as stream:
+        time.sleep(2)
+        watched = lines_in(10)
+        assert stream.since(0, "log"), "no event at verbose level"
+    log_settings(level=INFO)
+    # The two status requests of lines_in() are logged as well, in both cases
+    assert watched < alone * 1.5 + 200, "with a reader: %d lines in 10 s, without: %d" % (watched, alone)
+
+
+# --- files --------------------------------------------------------------------------------------------------
+
+def test_files_take_lines_and_are_downloaded_and_deleted(dev_gg, guest_gg, log_settings):
+    had = dev_gg.get(STATUS)["file"]
+    if had["files"]:
+        pytest.skip("Dev-GG holds %d log files and this test deletes all of them - delete them yourself "
+                    "(System > Log) to have it run" % had["files"])
+    try:
+        log_settings(level=DEBUG, file_level=DEBUG, guest_level=WARNING)
+        provoke(dev_gg, "into-the-file")
+        # Written when a block is full or after 10 s at the latest
+        assert wait_for(lambda: dev_gg.get(STATUS)["file"]["bytes"] > had["bytes"], timeout=30), "nothing written"
+        text = dev_gg.request("GET", FILE).text
+        lines = text.splitlines()
+        assert [line for line in lines if "into-the-file" in line], "the line is not in the download"
+        wrong = [line for line in lines if not FILE_LINE.match(line)]
+        assert not wrong, "lines in another format: %s" % wrong[:3]
+        assert [line for line in lines if line.startswith("D ")]
+
+        as_guest = guest_gg.request("GET", FILE)
+        assert as_guest.status_code == 200
+        assert not [line for line in as_guest.text.splitlines() if line[:1] in "IDV"], \
+            "the download of a guest holds lines above the guest level"
+
+        # The files never take lines above debug, whatever the firmware logs
+        log_settings(level=VERBOSE)
+        time.sleep(3)
+        log_settings(level=DEBUG)
+        assert not [line for line in dev_gg.request("GET", FILE).text.splitlines() if line.startswith("V ")]
+        status = dev_gg.get(STATUS)["file"]
+        assert status["bytes"] <= status["max_bytes"] + 8192 and status["dropped"] == had["dropped"]
+    finally:
+        log_settings(file_level=0)
+        time.sleep(1)
+        assert dev_gg.request("DELETE", FILE).status_code == 200
+    after = dev_gg.get(STATUS)["file"]
+    assert (after["files"], after["bytes"]) == (0, 0)
+    assert "into-the-file" not in dev_gg.request("GET", FILE).text
+
+
+# --- syslog -------------------------------------------------------------------------------------------------
+
+def test_lines_are_sent_to_a_syslog_server(dev_gg, log_settings):
+    gateway_host = urlsplit(dev_gg.base).hostname
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    probe.connect((gateway_host, 9))
+    own_address = probe.getsockname()[0]
+    probe.close()
+
+    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    server.bind((own_address, 0))
+    server.settimeout(1)
+    port = server.getsockname()[1]
+    received = []
+
+    def receive(seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            try:
+                data, sender = server.recvfrom(2048)
+            except socket.timeout:
+                continue
+            if sender[0] == gateway_host:
+                received.append(data.decode("utf-8"))
+
+    try:
+        sent_before = dev_gg.get(STATUS)["syslog"]["sent"]
+        log_settings(level=DEBUG, syslog_level=DEBUG, syslog_host=own_address, syslog_port=port)
+        receive(3)
+        provoke(dev_gg, "to-syslog")
+        receive(5)
+        status = dev_gg.get(STATUS)["syslog"]
+    finally:
+        log_settings(syslog_level=0)
+        server.close()
+    assert status["address"] == own_address
+    assert status["sent"] > sent_before, "the gateway sent nothing"
+    if not received:
+        pytest.skip("the gateway sent %d lines but none arrived - does a firewall of this PC block UDP port %d?"
+                    % (status["sent"] - sent_before, port))
+    # RFC 5424: <priority>1 time host application - - - message; facility local0 (16), severity 3 to 7
+    form = re.compile(r"^<(1[3-9]\d)>1 (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|-) (\S+) (\S+) - - - (.+)$", re.S)
+    wrong = [message for message in received if not form.match(message)]
+    assert not wrong, "not in the syslog format: %s" % wrong[:3]
+    assert {int(form.match(m).group(1)) - 128 for m in received} <= {3, 4, 6, 7}
+    assert [m for m in received if "to-syslog" in m and m.startswith("<135>")], "the debug line did not arrive"

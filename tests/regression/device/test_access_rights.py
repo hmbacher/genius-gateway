@@ -15,7 +15,8 @@ PUBLIC = ["/rest/features", "/rest/health"]
 SIGNED_IN = [
     "/rest/alarm-lines", "/rest/alarm-publishing", "/rest/apStatus", "/rest/cc1101/pin-profile",
     "/rest/cc1101/state", "/rest/cc1101/status", "/rest/config-check-probe/discovered",
-    "/rest/gateway-devices", "/rest/gateway-devices/runtime", "/rest/github-release", "/rest/migrations",
+    "/rest/gateway-devices", "/rest/gateway-devices/runtime", "/rest/github-release", "/rest/log",
+    "/rest/log/file", "/rest/migrations",
     "/rest/mqttStatus", "/rest/ntpStatus", "/rest/report-settings", "/rest/systemStatus",
     "/rest/verifyAuthorization", "/rest/wifiStatus", "/rest/wslogger",
 ]
@@ -25,7 +26,8 @@ ADMIN = [
     "/rest/cc1101-pins", "/rest/cc1101/statistics", "/rest/cc1101/valid-pins", "/rest/gateway-devices/unreadable",
     "/rest/gateway-settings",
     "/rest/haSettings",
-    "/rest/listNetworks", "/rest/ntpSettings", "/rest/packet-visualizer", "/rest/wslogger/clients",
+    "/rest/listNetworks", "/rest/log/status", "/rest/logSettings", "/rest/ntpSettings", "/rest/packet-visualizer",
+    "/rest/wslogger/clients",
 ]
 
 # Administrators only, and never read by the suite as administrator: they hold passwords or memory contents

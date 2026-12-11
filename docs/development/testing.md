@@ -83,7 +83,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_guard.py` | The safety rules themselves: wrong device refused, radio gate, frames of real modules and lines refused |
 | `test_snapshot.py` | Backup and restore of the device under test, against a gateway that only exists in memory |
 | `test_api_reference.py` | The HTTP reference against the endpoints in the source: every endpoint documented, with the login it needs |
-| `test_rx_task_logging.py` | Nothing the task that receives the radio packets runs prints a log line |
+| `test_rx_task_logging.py` | The log goes through the buffer in RAM, and nothing the task that receives the radio packets runs prints past it |
 | `test_github_limit.py` | A used-up request limit of GitHub is waited out, any other failure fails the test |
 
 ### Bench
@@ -101,6 +101,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_write_rights.py` | Who may change what, and what a login is worth: wrong password, forged and unsigned tokens, every changing endpoint refused for the non-admin user |
 | `test_event_stream_reconnect.py` | A client of the event stream breaks off and the next one connects at the same moment, 200 times: every new connection is kept |
 | `test_ha_leftovers.py` | Retained topics of a smoke detector and an alarm line the gateway does not have are cleared after a full publish - not those of another gateway, and nothing with an empty list |
+| `test_log.py` | The log: its settings are for administrators and refuse wrong values; the level applies at once, to the libraries too; access tokens never reach it; guests read up to their level; new lines come as events; files and syslog server get their lines |
 | `test_token_end.py` | A new password ends the tokens of that user and closes its connections; a user created again does not inherit tokens |
 | `test_settings.py` | Settings over REST are checked by the firmware, not only by the page: MQTT topics, report settings, visualizer and logger settings |
 | `test_system_endpoints.py` | Status endpoints say what is true: system status, features, the release check and why it fails, WiFi, time, migrations, radio pins |

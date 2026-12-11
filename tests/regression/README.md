@@ -23,7 +23,7 @@ and about running them.
 `test_github_limit.py` need no hardware at all; they also run in CI. `test_api_reference.py` holds the
 HTTP reference against the endpoints in the source - every endpoint documented, with the login check the
 code applies - and makes sure the access tests try every endpoint. `test_rx_task_logging.py` reads the
-source: nothing the reception task runs may print a log line.
+source: the log goes through the buffer in RAM, and nothing the reception task runs may print past it.
 
 ## The Bench
 
