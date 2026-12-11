@@ -2,13 +2,13 @@
 
 Every log line of the firmware and of its libraries is formatted by the task that logs it and stored in a
 buffer in RAM; everything else - the serial port, the log files, the syslog server, the web interface - is the
-work of one task of the lowest priority. At verbose level an idle gateway logs around ten thousand lines per
-minute, some of them from the task that receives the radio packets.
+work of one task of the lowest priority. At debug level the gateway logs some hundred lines while it receives
+the 300 copies of a frame, some of them from the task that receives the radio packets.
 
 Measured as in test_reception_after_a_change.py: the copies of one frame that reach a WebSocket logger client,
 and the times at which the gateway read them from the radio chip. The outputs are all on meanwhile: the serial
-port at verbose, the files at debug, a syslog server (a UDP socket of this PC) at debug and a reader of the
-"log" events. The log settings are put back; the log files written are deleted - the test does not run if
+port at verbose, the files at debug (their highest level), a syslog server (a UDP socket of this PC) at verbose
+and a reader of the "log" events. The log settings are put back; the log files written are deleted - the test does not run if
 Dev-GG holds log files already.
 """
 import re
@@ -89,7 +89,7 @@ def all_outputs(dev_gg):
     server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     server.bind((own_address, 0))
     writable = {k: v for k, v in found.items() if not k.endswith("_max_level")}
-    outputs = dict(writable, serial_level=VERBOSE, file_level=DEBUG, syslog_level=DEBUG, syslog_host=own_address,
+    outputs = dict(writable, serial_level=VERBOSE, file_level=DEBUG, syslog_level=VERBOSE, syslog_host=own_address,
                    syslog_port=server.getsockname()[1], guest_level=found["guest_level"])
 
     def set_level(level):
@@ -131,8 +131,7 @@ def test_no_copy_is_lost_to_the_log(dev_gg, copies, simulator, registered, all_o
     # ... and the log was really at work meanwhile
     assert after["level"] == level
     assert not any(logged[level:]), "lines above the level were logged: %s" % logged
-    if level <= DEBUG:
-        assert after["file"]["dropped"] == before["file"]["dropped"], "lines were left out of the files"
+    assert after["file"]["dropped"] == before["file"]["dropped"], "lines were left out of the files"
     if level >= DEBUG:
         assert sum(logged) > 20, "next to nothing was logged at %s level: %s" % (NAMES[level], logged)
         assert after["syslog"]["sent"] > before["syslog"]["sent"], "nothing went to the syslog server"
@@ -160,9 +159,8 @@ def test_an_alarm_at_verbose_level(dev_gg, copies, simulator, registered, all_ou
 
 
 def test_the_files_took_what_was_logged(dev_gg, all_outputs):
-    """After the tests above: the files hold lines up to debug and stay in their size. Up to debug level no
-    line was left out (checked above). At verbose level the gateway logs more debug lines than the flash takes
-    while it receives - what is missing is counted, and the file says where."""
+    """After the tests above: the files hold lines up to debug and stay in their size, and no line was left
+    out (checked above). Would one be missing, it is counted and the file says where."""
     all_outputs(INFO)
     with EventStream(dev_gg, "gg-test-no-such-event"):  # a warning line: with the next line the files are told
         time.sleep(0.5)                                 # how many were missing before it
@@ -175,4 +173,4 @@ def test_the_files_took_what_was_logged(dev_gg, all_outputs):
     told = sum(int(count) for count in re.findall(r": (\d+) lines are missing here", text))
     left_out = status["file"]["dropped"] - all_outputs.left_out_before
     assert told == left_out, "the files say %d lines are missing, the status %d" % (told, left_out)
-    print("lines left out of the files at verbose level: %d of %d written" % (told, text.count("\n")))
+    print("lines left out of the files: %d, written: %d" % (told, text.count("\n")))

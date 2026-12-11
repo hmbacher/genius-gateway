@@ -168,7 +168,6 @@ void LogSettings::read(LogSettings &settings, JsonObject &root)
     root["syslog_port"] = settings.syslogPort;
     root["guest_level"] = settings.guestLevel;
     root["file_max_level"] = LOG_FILE_MAX_LEVEL; // read only: what the interface offers
-    root["syslog_max_level"] = LOG_SYSLOG_MAX_LEVEL;
 }
 
 StateUpdateResult LogSettings::update(JsonObject &root, LogSettings &settings, const String &originId)
@@ -185,7 +184,7 @@ StateUpdateResult LogSettings::update(JsonObject &root, LogSettings &settings, c
     auto within = [](int value, int lowest, int highest)
     { return value >= lowest && value <= highest; };
     if (!within(level, ESP_LOG_ERROR, ESP_LOG_VERBOSE) || !within(serialLevel, 0, ESP_LOG_VERBOSE) ||
-        !within(fileLevel, 0, LOG_FILE_MAX_LEVEL) || !within(syslogLevel, 0, LOG_SYSLOG_MAX_LEVEL) ||
+        !within(fileLevel, 0, LOG_FILE_MAX_LEVEL) || !within(syslogLevel, 0, ESP_LOG_VERBOSE) ||
         !within(guestLevel, 0, ESP_LOG_VERBOSE) || syslogPort < 1 || syslogPort > 65535 || syslogHost.length() > 253 ||
         syslogHost.indexOf(' ') >= 0)
     {

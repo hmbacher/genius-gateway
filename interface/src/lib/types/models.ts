@@ -842,7 +842,6 @@ export type LogSettings = {
 	serial_level: number;
 	/** 0 to file_max_level. */
 	file_level: number;
-	/** 0 to syslog_max_level. */
 	syslog_level: number;
 	syslog_host: string;
 	syslog_port: number;
@@ -850,8 +849,6 @@ export type LogSettings = {
 	guest_level: number;
 	/** Read only: the highest level the files take. */
 	file_max_level?: number;
-	/** Read only: the highest level sent to the syslog server. */
-	syslog_max_level?: number;
 };
 
 /** A log line as the gateway sends it: number, milliseconds since the start, level, "tag: message". */

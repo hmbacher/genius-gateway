@@ -99,6 +99,19 @@ def test_the_build_sends_the_log_through_the_buffer():
     flags = [line.split(";")[0].strip() for line in ini.splitlines()]
     assert "-D USE_ESP_IDF_LOG" in flags
     assert "-D CORE_DEBUG_LEVEL=5" in flags, "every level is compiled in - the level is a setting of the device"
+    # ... and a build with other flags does not get through: it would look the same and log past the buffer
+    buffer = open(os.path.join(REPO_ROOT, "lib", "framework", "LogBuffer.cpp"), encoding="utf-8").read()
+    assert re.search(r"#if !defined\(USE_ESP_IDF_LOG\)\s*\n#error", buffer)
+    assert re.search(r"#if !defined\(CORE_DEBUG_LEVEL\) \|\| CORE_DEBUG_LEVEL != 5\s*\n#error", buffer)
+
+
+def test_the_libraries_log_up_to_debug():
+    """Their verbose lines are the steps of loops that run all the time (175 lines a second on an idle
+    gateway): they pushed everything else out of the log and made the syslog output feed itself."""
+    ini = open(os.path.join(REPO_ROOT, "platformio.ini"), encoding="utf-8").read()
+    options = [line.split(";")[0].strip() for line in ini.splitlines()]
+    assert "CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y" in options
+    assert "CONFIG_LOG_MAXIMUM_LEVEL_VERBOSE=y" not in options
 
 
 def test_the_buffer_is_installed_before_anything_else_runs():
