@@ -151,6 +151,7 @@ private:
 
     // Serial port
     LogBuffer::Cursor _serialCursor;
+    LogBuffer::Cursor _fileCursor{}; ///< The files read at their own pace: they wait for the writer task
     uint32_t _serialSkipped = 0;      ///< Lines the buffer gave up before the port took them, not reported yet
     uint32_t _serialSkippedTotal = 0; ///< ... and all of them
     char _serialOut[LOG_LINE_MAX + 128]; ///< The line being printed, as far as _serialOutSent
@@ -189,6 +190,7 @@ private:
     void _task();
     void replayPreviousRun();
     void serialPass();
+    void filePass();
     void toFile(const LogBuffer::Line &line);
     void scanFiles();
     void removeFilesLocked();

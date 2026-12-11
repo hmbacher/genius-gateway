@@ -281,6 +281,7 @@ void LogService::_task()
     LogBuffer::limitTask(xTaskGetCurrentTaskHandle(), ESP_LOG_INFO);
 
     _serialCursor = LogBuffer::start();
+    _fileCursor = LogBuffer::start();
     LogBuffer::Cursor cursor = LogBuffer::start();
     replayPreviousRun();
 
@@ -289,12 +290,13 @@ void LogService::_task()
         vTaskDelay(pdMS_TO_TICKS(LOG_TASK_PERIOD_MS));
 
         serialPass();
+        filePass();
         syslogPass();
 
-        const uint8_t fileLevel = _fileLevel, syslogLevel = _syslogLevel, guestLevel = _guestLevel;
+        const uint8_t syslogLevel = _syslogLevel, guestLevel = _guestLevel;
         const bool toAdmins = _socket->hasSubscribers(LOG_EVENT);
         const bool toGuests = guestLevel > 0 && _socket->hasSubscribers(LOG_EVENT_GUEST);
-        if (fileLevel == 0 && syslogLevel == 0 && !toAdmins && !toGuests)
+        if (syslogLevel == 0 && !toAdmins && !toGuests)
         { // nobody to carry lines to: only what comes from now on, once there is
             cursor = LogBuffer::end();
             _wasToAdmins = _wasToGuests = false;
@@ -344,8 +346,6 @@ void LogService::_task()
         {
             scanned = _line.seq;
             makePrintable(_line.text);
-            if (_line.level <= fileLevel)
-                toFile(_line);
             if (_line.level <= syslogLevel)
                 toSyslog(_line);
             if (toAdmins)
@@ -365,12 +365,40 @@ void LogService::_task()
             send(LOG_EVENT, forAdmins, adminLines, _adminsCovered);
         if (toGuests)
             send(LOG_EVENT_GUEST, forGuests, guestLines, _guestsCovered);
+    }
+}
 
-        if (_blockTouched)
+void LogService::filePass()
+{
+    const uint8_t fileLevel = _fileLevel;
+    if (fileLevel == 0 || _block == nullptr)
+    { // only what comes from now on, once the files are switched on
+        _fileCursor = LogBuffer::end();
+        return;
+    }
+    // The lines wait in the ring until the block has room for them: the writer task takes the block
+    // when it gets to it, which is not at once while it writes something else. Lines are lost only
+    // when the ring gives them up before (counted).
+    uint32_t skipped = 0;
+    bool full = false;
+    for (int n = 0; n < LOG_LINES_PER_PASS; n++)
+    {
         {
-            _blockTouched = false;
-            DeferredWriter::markDirty(this, _blockUsed > LOG_FILE_BLOCK_BYTES / 2);
+            Take block(_blockMutex);
+            full = LOG_FILE_BLOCK_BYTES - _blockUsed < LOG_LINE_MAX + 40; // a line of any length and its time
         }
+        if (full || !LogBuffer::read(_fileCursor, _line, &skipped))
+            break;
+        if (_line.level > fileLevel)
+            continue;
+        makePrintable(_line.text);
+        toFile(_line);
+    }
+    _fileDropped += skipped;
+    if (_blockTouched || full)
+    {
+        _blockTouched = false;
+        DeferredWriter::markDirty(this, full || _blockUsed > LOG_FILE_BLOCK_BYTES / 2);
     }
 }
 
