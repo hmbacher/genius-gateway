@@ -22,6 +22,8 @@
 	/** Lines the page keeps, and lines it draws - the download has all that are kept. */
 	const MAX_KEPT = 4000;
 	const MAX_DRAWN = 1000;
+	/** A start of the gateway this much later than the one known is another start (ms). */
+	const RESTART_MS = 3000;
 
 	type Entry = {
 		/** Unique on the page (the gateway counts its lines from 1 again after a restart). */
@@ -50,7 +52,6 @@
 	// Where the page is in the numbering of the gateway, and the gateway's clock
 	let position = 0;
 	let nextKey = 1;
-	let lastDeviceNow = 0;
 	/** Time of day at which the gateway started - the smallest value seen is the one with the least delay. */
 	let startedAt = Number.MAX_SAFE_INTEGER;
 	/** One after the other: an event that arrives while lines are fetched waits for them. */
@@ -76,11 +77,19 @@
 		};
 	}
 
-	/** The gateway's uptime with an answer or an event. Returns true if it started anew since the last one. */
-	function noteClock(deviceNow: number): boolean {
-		const restarted = deviceNow + 1000 < lastDeviceNow;
-		lastDeviceNow = deviceNow;
-		const started = Date.now() - deviceNow;
+	/**
+	 * The gateway's uptime with an answer or an event, and when that got here. Returns true if the
+	 * gateway started anew since.
+	 *
+	 * Every message tells when the gateway started: when it got here minus the uptime in it. The
+	 * messages of one run agree on that but for the time they were on their way. After a restart
+	 * the start is later - by the time the gateway ran before, at least. (Not by comparing the
+	 * uptime with the one before: events wait here while lines are fetched and are looked at after
+	 * an answer that is seconds younger.)
+	 */
+	function noteClock(deviceNow: number, arrived: number): boolean {
+		const started = arrived - deviceNow;
+		const restarted = started > startedAt + RESTART_MS;
 		startedAt = restarted ? started : Math.min(startedAt, started);
 		return restarted;
 	}
@@ -129,10 +138,11 @@
 		for (let request = 0; request < 100; request++) {
 			const response = await fetch(`/rest/log?after=${position}`, { headers: headers() });
 			if (!response.ok) throw new Error(String(response.status));
+			const arrived = Date.now();
 			const data = (await response.json()) as LogRead;
 			firmwareLevel = data.level;
 			allowed = data.allowed;
-			if (noteClock(data.now) && position > 0) {
+			if (noteClock(data.now, arrived) && position > 0) {
 				restarted(); // the answer is for a number of the run before: ask again from the start
 				continue;
 			}
@@ -142,8 +152,8 @@
 		}
 	}
 
-	async function handleEvent(data: LogEvent) {
-		if (noteClock(data.now) && position > 0) restarted();
+	async function handleEvent(data: LogEvent, arrived: number) {
+		if (noteClock(data.now, arrived) && position > 0) restarted();
 		if (data.prev > position) await catchUp();
 		append(data.lines);
 		position = Math.max(position, data.last);
@@ -220,9 +230,10 @@
 			scrollToNewest();
 		});
 		// Administrators get every line, the others a stream of their own up to the guest level
-		const unsubscribe = socket.on<LogEvent>(isAdmin ? 'log' : 'log-guest', (data) =>
-			enqueue(() => handleEvent(data))
-		);
+		const unsubscribe = socket.on<LogEvent>(isAdmin ? 'log' : 'log-guest', (data) => {
+			const arrived = Date.now(); // now, not when its turn comes
+			enqueue(() => handleEvent(data, arrived));
+		});
 		return unsubscribe;
 	});
 </script>
