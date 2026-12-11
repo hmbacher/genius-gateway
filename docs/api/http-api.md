@@ -1461,7 +1461,7 @@ Levels are numbers everywhere: `1` error, `2` warning, `3` info, `4` debug, `5` 
   "now": 5025310,
   "lines": [
     [412, 5018204, 3, "FSPersistence: /config/logSettings.json written by the writer task (deadline, 61 ms)."],
-    [413, 5024877, 2, "MqttSettings: MQTT disconnected"]
+    [413, 5024877, 2, "HAService: publishAll() called but MQTT is not connected"]
   ],
   "next": 413,
   "more": false
@@ -1520,7 +1520,7 @@ The same is sent as the event [`log-status`](websocket-api.md#log-status) every 
 **GET Response:** one line per log line - level, time of day (or seconds since the start while the clock was not set) and text:
 ```
 I (2026-12-11 10:31:48.123) FSPersistence: /config/logSettings.json written by the writer task (deadline, 61 ms).
-W (+12.345) MqttSettings: MQTT disconnected
+W (+12.345) HAService: publishAll() called but MQTT is not connected
 ```
 
 ---

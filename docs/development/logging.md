@@ -83,7 +83,7 @@ A line in a file has the time of day once the clock is set, before that the seco
 
 ```
 I (2026-12-11 10:31:48.123) WiFiSettingsService: WiFi connected
-W (+12.345) MqttSettings: MQTT disconnected
+W (+12.345) HAService: publishAll() called but MQTT is not connected
 ```
 
 ## The Last Lines Before a Crash

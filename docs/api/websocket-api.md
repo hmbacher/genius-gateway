@@ -252,7 +252,7 @@ New log lines
     "now": 5025310,
     "lines": [
       [412, 5018204, 3, "FSPersistence: /config/logSettings.json written by the writer task (deadline, 61 ms)."],
-      [413, 5024877, 2, "MqttSettings: MQTT disconnected"]
+      [413, 5024877, 2, "HAService: publishAll() called but MQTT is not connected"]
     ]
   }
 }
