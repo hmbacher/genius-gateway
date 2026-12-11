@@ -1047,6 +1047,11 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 | `/rest/health` | GET | ✅ | Health check |
 | `/rest/features` | GET | ✅ | Get enabled feature flags |
 | `/rest/coreDump` | GET | 🛡️ | Get core dump info |
+| `/rest/logSettings` | GET, POST | 🛡️ | Log level and outputs |
+| `/rest/log` | GET | 🔒 | Read log lines |
+| `/rest/log/status` | GET | 🛡️ | Counters of the log and state of its outputs |
+| `/rest/log/file` | GET | 🔒 | Download the log files |
+| `/rest/log/file` | DELETE | 🛡️ | Delete the log files |
 | `/rest/signIn` | POST | ✅ | Authenticate user |
 | `/rest/verifyAuthorization` | GET | 🔒 | Verify JWT token |
 | `/rest/securitySettings` | GET, POST | 🛡️ | Get/update security settings |
@@ -1401,6 +1406,117 @@ A POST may carry any subset of the pins; pins that are left out keep their value
   "status": "error",
   "message": "core dump not available"
 }
+```
+
+---
+
+### Log
+
+Levels are numbers everywhere: `1` error, `2` warning, `3` info, `4` debug, `5` verbose; `0` switches an output off.
+
+#### `/rest/logSettings`
+- **Methods:** GET, POST
+- **Auth:** 🛡️ Admin
+- **Description:** The level of the firmware and where the lines go. See [Log](../setup/system.md#log)
+
+**GET Response / POST Request:**
+```json
+{
+  "level": 3,
+  "serial_level": 3,
+  "file_level": 0,
+  "syslog_level": 0,
+  "syslog_host": "",
+  "syslog_port": 514,
+  "guest_level": 3,
+  "file_max_level": 4
+}
+```
+
+- `level` - what the firmware logs at all, application and libraries alike (1-5). Takes effect at once
+- `serial_level`, `syslog_level` - of that, what goes to the serial port and to the syslog server (0-5)
+- `file_level` - ... and to the log files (0 to `file_max_level`)
+- `syslog_host`, `syslog_port` - name or address of the syslog server and its UDP port. A host is required while `syslog_level` is not 0
+- `guest_level` - up to which level users without administrator rights read the log (0-5)
+- `file_max_level` - read only: the highest level the files take
+
+**POST Response:** 200 OK with the settings, 400 for a value out of range - nothing is changed then.
+
+#### `/rest/log`
+- **Methods:** GET
+- **Auth:** 🔒 User
+- **Description:** Lines of the buffer in RAM. The gateway numbers its lines from 1 after every start; a request asks for the lines after a number and gets the number to go on from. A user without administrator rights gets the lines up to the guest level
+
+**Query Parameters:**
+
+- `after` - number of the last line the client has; 0 or left out: from the oldest line. A number higher than the newest line (from before a restart) is taken as 0
+
+**GET Response:**
+```json
+{
+  "level": 3,
+  "allowed": 5,
+  "now": 5025310,
+  "lines": [
+    [412, 5018204, 3, "FSPersistence: /config/logSettings.json written by the writer task (deadline, 61 ms)."],
+    [413, 5024877, 2, "MqttSettings: MQTT disconnected"]
+  ],
+  "next": 413,
+  "more": false
+}
+```
+
+- `level` - the level of the firmware
+- `allowed` - the highest level the caller reads; `0`: none (`lines` is empty then)
+- `now` - milliseconds since the start of the gateway, at the time of the answer
+- `lines` - number, milliseconds since the start, level and text (`tag: message`) of each line. At most 200 lines per answer
+- `next` - the `after` of the next request
+- `more` - there are more lines than the answer holds: ask again
+
+New lines are also sent as [events](websocket-api.md#log-log-guest).
+
+#### `/rest/log/status`
+- **Methods:** GET
+- **Auth:** 🛡️ Admin
+- **Description:** What the log counted since the start, and the state of its outputs
+
+**GET Response:**
+```json
+{
+  "active": true,
+  "level": 3,
+  "newest": 413,
+  "lines": [0, 3, 410, 0, 0],
+  "overwritten": 0,
+  "cut": 0,
+  "from_isr": 0,
+  "limited": 0,
+  "serial": { "skipped": 0 },
+  "file": { "files": 2, "bytes": 81250, "max_bytes": 524288, "writes": 14, "dropped": 0 },
+  "syslog": { "address": "192.168.178.20", "sent": 413, "dropped": 0 },
+  "event_lines": 120
+}
+```
+
+- `newest` - number of the newest line
+- `lines` - lines stored, by level: error, warning, info, debug, verbose
+- `overwritten` - lines the full buffer gave up for new ones
+- `cut` - lines longer than 255 characters, stored without their end
+- `from_isr`, `limited` - lines that were not stored: logged in an interrupt handler, or details of a library logged while the log itself was being sent or written
+- `serial.skipped` - lines the buffer gave up before the serial port took them
+- `file` - number and size of the log files, the size they may reach, blocks written and lines that could not be written
+- `syslog` - the address the messages go to (empty: none found yet), messages sent and messages the network did not take
+- `event_lines` - lines sent as events
+
+#### `/rest/log/file`
+- **Methods:** GET, DELETE
+- **Auth:** GET 🔒 User, DELETE 🛡️ Admin
+- **Description:** GET downloads all log files as one text (`text/plain`), oldest line first, including the lines not written yet. A user without administrator rights gets the lines up to the guest level, or 403 if reading is switched off for guests. DELETE removes the files
+
+**GET Response:** one line per log line - level, time of day (or seconds since the start while the clock was not set) and text:
+```
+I (2026-12-11 10:31:48.123) FSPersistence: /config/logSettings.json written by the writer task (deadline, 61 ms).
+W (+12.345) MqttSettings: MQTT disconnected
 ```
 
 ---

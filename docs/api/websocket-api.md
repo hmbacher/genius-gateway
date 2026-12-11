@@ -237,6 +237,35 @@ The event is registered, but the firmware currently sends none.
 
 ---
 
+### `log`, `log-guest` {#log-log-guest}
+New log lines
+
+**Trigger:** A few times per second while lines are logged. `log` is for administrators only and holds every line; `log-guest` is for every signed-in user and holds the lines up to the guest level ([`/rest/logSettings`](http-api.md#restlogsettings)). The subscription of a user without administrator rights to `log` is ignored.
+
+**Data Format:**
+```json
+{
+  "event": "log",
+  "data": {
+    "prev": 411,
+    "last": 413,
+    "now": 5025310,
+    "lines": [
+      [412, 5018204, 3, "FSPersistence: /config/logSettings.json written by the writer task (deadline, 61 ms)."],
+      [413, 5024877, 2, "MqttSettings: MQTT disconnected"]
+    ]
+  }
+}
+```
+
+- `lines` - as in [`GET /rest/log`](http-api.md#restlog): number, milliseconds since the start, level, text
+- `prev`, `last` - the event covers the lines after number `prev` up to `last`. A client whose last line is older than `prev` missed lines - it subscribed later or was disconnected - and fetches them with `GET /rest/log?after=<its number>`
+- `now` - milliseconds since the start of the gateway. A value lower than the one before means the gateway restarted and counts its lines from 1 again
+
+Lines the buffer of the gateway held before the subscription come from `GET /rest/log`.
+
+---
+
 ## Genius Gateway Events
 
 ### `alarm`

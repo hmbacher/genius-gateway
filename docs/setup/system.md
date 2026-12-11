@@ -159,6 +159,59 @@ Line chart showing the amount of flash storage used by the file system over time
 
 Line chart showing the ESP32 chip temperature in degrees Celsius over time. Useful for monitoring thermal performance and detecting overheating conditions.
 
+## :tabler-logs: Log
+
+The Log page shows what the gateway writes down about its own work, live, and sets how much of it is written and where it goes. Every signed-in user can read the log; the settings are for administrators.
+
+![Log](../assets/images/software/gg-system-log.png)
+
+### Reading the Log
+
+The page starts with the lines the gateway still holds and adds new ones as they are logged. A line has the time of day, the level - **E**rror, **W**arning, **I**nfo, **D**ebug or **V**erbose -, the part of the firmware it comes from and the message.
+
+- **Show up to** hides the lines above a level, **Filter by text** all lines that do not contain the text. Both only change what the page shows.
+- The view follows the newest line. Scroll up to read on in peace; **Newest** takes you back.
+- **Download** saves the lines shown as a text file - the thing to attach to a bug report.
+- **Clear** empties the view. The gateway keeps its lines.
+
+The gateway holds the log in a buffer of 64 KB in RAM, some hundred lines; older lines make room for new ones, and a restart starts with an empty buffer. Only log files and a syslog server keep more.
+
+After a crash or a restart by a watchdog, the first lines of the log repeat the last lines logged before it.
+
+### Log Level
+
+The **Log Level** decides what the gateway logs at all - for the application and for the libraries it is built on alike. It takes effect when saved, without a restart.
+
+| Level | What is logged |
+|-------|----------------|
+| Error | What went wrong |
+| Warning | ... and what is unusual |
+| Info | ... and what the gateway does: start, connections, changes to the settings, alarms. The default |
+| Debug | ... and details of the work, including those of the libraries (WiFi, HTTP server, MQTT) |
+| Verbose | ... and every step of it |
+
+!!! note "Debug and Verbose are for finding a fault"
+    A gateway with nothing to do logs no line at Info, some hundred lines per minute at Debug and around ten thousand at Verbose. The buffer then holds the last seconds only. Reception of the smoke detectors is not affected by the level: a line is stored in RAM and nothing else, and everything that takes time is done by a task that only runs when nothing else does.
+
+### Outputs
+
+Each output takes the lines up to a level of its own, or none (**Off**). An output cannot get more than the log level lets through - the page says so when it is set higher.
+
+**Serial Port** - the USB port of the gateway. Lines are printed as fast as the connected computer reads them. Without a reader none is printed and nothing waits; a reader that connects gets what the buffer still holds.
+
+**Files** - log lines in files on the gateway, which are still there after a restart or a power cut. Off by default. The files take up to 512 KB; the oldest lines make room for new ones. The page shows how much there is, **Download** saves all of it as one text file, **Delete** removes the files. A factory reset removes them as well.
+
+!!! warning "Not for good at Debug"
+    Writing wears the flash memory. At Info the gateway writes a few lines a day, at Debug all the time. The files take no Verbose lines for that reason.
+
+**Syslog Server** - every line as a message to a syslog server in the network: UDP, in the format of RFC 5424, port 514 unless set otherwise. Off by default. The page shows the address the messages go to and how many were sent. A line the network does not take at once is not sent again.
+
+### Guests
+
+**Guests Read** sets up to which level users without administrator rights read the log - on the page and in the download of the files -, or switches it off for them. The default is Info.
+
+At Debug and Verbose the libraries log details of the network and of every request to the gateway. Access tokens in them are replaced by `***` before a line is stored, for every reader.
+
 ## :tabler-bug: Core Dump
 
 The Core Dump page allows you to download diagnostic information captured when the device experiences a crash or exception. This data can be helpful for debugging firmware issues.
