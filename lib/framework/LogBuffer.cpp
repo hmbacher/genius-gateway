@@ -317,12 +317,10 @@ namespace
         return wanted;
     }
 
-    // What goes around the log: the printf of the ROM. The Arduino core prints its report about
-    // the chip with it before and after setup() (at debug level and above, decided at build time),
-    // the ESP-IDF its early and interrupt logs. Sent to the USB port directly, every character
-    // waits for a reader - the start took three minutes with none connected. It is collected
-    // into lines here instead and stored like any other: by its level if the line says one, as
-    // debug otherwise.
+    // What goes around the log: the printf of the ROM, used by the Arduino core (log_printf) and
+    // by the ESP-IDF for its early and interrupt logs. Sent to the USB port directly, a character
+    // waits for a reader. It is collected into lines here instead and stored like any other: by
+    // its level if the line says one, as debug otherwise.
     char rawLine[LOG_LINE_MAX]; // under the lock
     size_t rawLength = 0;
 
@@ -355,7 +353,7 @@ namespace
         esp_rom_install_channel_putc(2, nullptr);
     }
 
-    // As early as code of the application runs at all: before the Arduino core prints its report
+    // As early as code of the application runs at all, for whatever prints before setup()
     __attribute__((constructor)) void takeOverRawOutputAtStart()
     {
         takeOverRawOutput();
@@ -414,6 +412,21 @@ size_t LogBuffer::maskSecrets(char *text, size_t length)
             break;
     }
     return length;
+}
+
+// The chip report of the Arduino core, replaced by nothing. The core prints it before and after
+// setup() once debug lines are compiled in (CORE_DEBUG_LEVEL >= 4), and for that it switches the
+// printf of the ROM to the USB port by itself. There every character waits 100 ms for a reader once
+// the port's buffer is full: plugged into a computer with no program reading the port, the start
+// took three minutes. These two definitions are linked in place of the core's (its
+// chip-debug-report.cpp is then left out of the firmware; if it ever were linked as well, the
+// build would stop with a duplicate definition instead of going wrong unnoticed).
+void printBeforeSetupInfo(void)
+{
+}
+
+void printAfterSetupInfo(void)
+{
 }
 
 void LogBuffer::begin()

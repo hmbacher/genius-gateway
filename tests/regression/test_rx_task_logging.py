@@ -108,6 +108,16 @@ def test_the_buffer_is_installed_before_anything_else_runs():
     assert statements[0] == "LogBuffer::begin();", "the first statement of setup() is %s" % statements[0]
 
 
+def test_the_chip_report_of_the_core_is_left_out():
+    """With debug lines compiled in the Arduino core prints a report around setup(), straight to the
+    USB port, where it waits for a reader: three minutes until the start went on with none."""
+    source = open(os.path.join(REPO_ROOT, "lib", "framework", "LogBuffer.cpp"), encoding="utf-8").read()
+    for name in ("printBeforeSetupInfo", "printAfterSetupInfo"):
+        found = bodies(source, name)
+        assert len(found) == 1, "%s of the core is not replaced" % name
+        assert found[0][1].split("{", 1)[1].strip("{} \t\r\n") == "", "%s does something" % name
+
+
 def test_storing_a_line_prints_nothing():
     """The output function of the log runs in the task that logs - the reception task among them."""
     source = open(os.path.join(REPO_ROOT, "lib", "framework", "LogBuffer.cpp"), encoding="utf-8").read()
