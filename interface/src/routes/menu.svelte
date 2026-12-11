@@ -27,6 +27,7 @@
 	import Metrics from '~icons/tabler/report-analytics';
 	import Bug from '~icons/tabler/bug';
 	import DatabaseImport from '~icons/tabler/database-import';
+	import Logs from '~icons/tabler/logs';
 	import { page } from '$app/state';
 	import { user } from '$lib/stores/user';
 
@@ -163,6 +164,12 @@
 					icon: Metrics,
 					href: '/system/metrics',
 					feature: page.data.features.analytics
+				},
+				{
+					title: 'Log',
+					icon: Logs,
+					href: '/system/log',
+					feature: true
 				},
 				{
 					title: 'Core Dump',

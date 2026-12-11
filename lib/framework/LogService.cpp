@@ -297,21 +297,37 @@ void LogService::_task()
         if (fileLevel == 0 && syslogLevel == 0 && !toAdmins && !toGuests)
         { // nobody to carry lines to: only what comes from now on, once there is
             cursor = LogBuffer::end();
+            _wasToAdmins = _wasToGuests = false;
             continue;
         }
 
+        // An event tells which lines it covers - all after `prev` up to `last` -, so that a page
+        // sees when it missed some (it subscribed later, or lost the connection) and fetches them.
+        const uint32_t before = cursor.seq - 1;
+        if (!toAdmins || !_wasToAdmins)
+            _adminsCovered = before;
+        if (!toGuests || !_wasToGuests)
+            _guestsCovered = before;
+        _wasToAdmins = toAdmins;
+        _wasToGuests = toGuests;
+
         JsonDocument forAdmins, forGuests;
         int adminLines = 0, guestLines = 0;
-        auto send = [&](const char *event, JsonDocument &document, int &lines)
+        uint32_t scanned = before;
+        auto send = [&](const char *event, JsonDocument &document, int &lines, uint32_t &covered)
         {
-            if (lines == 0)
-                return;
-            document["now"] = nowMs();
-            JsonObject root = document.as<JsonObject>();
-            _socket->emitEvent(event, root);
-            _eventLines += lines;
-            document.clear();
-            lines = 0;
+            if (lines > 0)
+            {
+                document["prev"] = covered;
+                document["last"] = scanned;
+                document["now"] = nowMs();
+                JsonObject root = document.as<JsonObject>();
+                _socket->emitEvent(event, root);
+                _eventLines += lines;
+                document.clear();
+                lines = 0;
+            }
+            covered = scanned; // also without an event: there was nothing for its readers up to here
         };
         auto add = [&](JsonDocument &document, int &lines)
         {
@@ -326,6 +342,7 @@ void LogService::_task()
         uint32_t skipped = 0;
         for (int n = 0; n < LOG_LINES_PER_PASS && LogBuffer::read(cursor, _line, &skipped); n++)
         {
+            scanned = _line.seq;
             makePrintable(_line.text);
             if (_line.level <= fileLevel)
                 toFile(_line);
@@ -335,17 +352,19 @@ void LogService::_task()
             {
                 add(forAdmins, adminLines);
                 if (adminLines >= LOG_LINES_PER_EVENT)
-                    send(LOG_EVENT, forAdmins, adminLines);
+                    send(LOG_EVENT, forAdmins, adminLines, _adminsCovered);
             }
             if (toGuests && _line.level <= guestLevel)
             {
                 add(forGuests, guestLines);
                 if (guestLines >= LOG_LINES_PER_EVENT)
-                    send(LOG_EVENT_GUEST, forGuests, guestLines);
+                    send(LOG_EVENT_GUEST, forGuests, guestLines, _guestsCovered);
             }
         }
-        send(LOG_EVENT, forAdmins, adminLines);
-        send(LOG_EVENT_GUEST, forGuests, guestLines);
+        if (toAdmins)
+            send(LOG_EVENT, forAdmins, adminLines, _adminsCovered);
+        if (toGuests)
+            send(LOG_EVENT_GUEST, forGuests, guestLines, _guestsCovered);
 
         if (_blockTouched)
         {

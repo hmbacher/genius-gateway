@@ -834,3 +834,62 @@ export type ReportSettings = {
 	propertyAddress: string;
 	customerName: string;
 };
+
+/** Log settings (GET/POST /rest/logSettings, administrators). Levels: 0 off, 1 error ... 5 verbose. */
+export type LogSettings = {
+	/** What the firmware logs at all (1-5). */
+	level: number;
+	serial_level: number;
+	/** 0 to file_max_level. */
+	file_level: number;
+	syslog_level: number;
+	syslog_host: string;
+	syslog_port: number;
+	/** What users without administrator rights may read. */
+	guest_level: number;
+	/** Read only: the highest level the files take. */
+	file_max_level?: number;
+};
+
+/** A log line as the gateway sends it: number, milliseconds since the start, level, "tag: message". */
+export type LogLine = [number, number, number, string];
+
+/** GET /rest/log?after=<number> */
+export type LogRead = {
+	/** The level of the firmware. */
+	level: number;
+	/** The highest level the caller may read; 0: none. */
+	allowed: number;
+	/** Milliseconds since the start of the gateway, now. */
+	now: number;
+	lines: LogLine[];
+	/** The `after` of the next request. */
+	next: number;
+	/** There are more lines than this answer holds. */
+	more: boolean;
+};
+
+/** Events "log" (administrators) and "log-guest": the lines after `prev` up to `last`. */
+export type LogEvent = {
+	prev: number;
+	last: number;
+	now: number;
+	lines: LogLine[];
+};
+
+/** GET /rest/log/status (administrators) */
+export type LogStatus = {
+	active: boolean;
+	level: number;
+	newest: number;
+	/** Lines stored since the start: error, warning, info, debug, verbose. */
+	lines: number[];
+	overwritten: number;
+	cut: number;
+	from_isr: number;
+	limited: number;
+	serial: { skipped: number };
+	file: { files: number; bytes: number; max_bytes: number; writes: number; dropped: number };
+	syslog: { address: string; sent: number; dropped: number };
+	event_lines: number;
+};

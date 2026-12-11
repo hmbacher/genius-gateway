@@ -181,6 +181,8 @@ private:
 
     // Web interface
     uint32_t _eventLines = 0;
+    bool _wasToAdmins = false, _wasToGuests = false;
+    uint32_t _adminsCovered = 0, _guestsCovered = 0; ///< Up to this line an event stream is complete
 
     void applySettings();
     static void _taskEntry(void *self);
