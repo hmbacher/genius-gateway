@@ -319,6 +319,8 @@ def test_files_take_lines_and_are_downloaded_and_deleted(dev_gg, guest_gg, log_s
         assert dev_gg.request("DELETE", FILE).status_code == 200
     after = dev_gg.get(STATUS)["file"]
     assert (after["files"], after["bytes"]) == (0, 0)
+    assert wait_for(lambda: dev_gg.get(STATUS)["file"]["dropped"] == 0, timeout=5), \
+        "lines missing in files that are deleted are still counted"
     assert "into-the-file" not in dev_gg.request("GET", FILE).text
 
 

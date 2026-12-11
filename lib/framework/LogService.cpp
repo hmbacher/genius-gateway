@@ -386,6 +386,8 @@ void LogService::_task()
 void LogService::filePass()
 {
     const uint8_t fileLevel = _fileLevel;
+    if (_fileCountAnew.exchange(false))
+        _fileDropped = _fileMissing = 0;
     if (fileLevel == 0 || _block == nullptr)
     { // only what comes from now on, once the files are switched on
         _fileCursor = LogBuffer::end();
@@ -891,6 +893,7 @@ esp_err_t LogService::handleFileDelete(PsychicRequest *request)
         removeFilesLocked();
         _blockUsed = 0;
     }
+    _fileCountAnew = true;
     ESP_LOGI(TAG, "Log files deleted");
     return request->reply(200);
 }

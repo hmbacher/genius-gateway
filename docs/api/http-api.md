@@ -1506,7 +1506,7 @@ New lines are also sent as [events](websocket-api.md#log-log-guest).
 - `cut` - lines longer than 255 characters, stored without their end
 - `from_isr`, `limited` - lines that were not stored: logged in an interrupt handler, or details of a library logged while the log itself was being sent or written
 - `serial.skipped` - lines the buffer gave up before the serial port took them
-- `file` - number and size of the log files, the size they may reach, blocks written and lines that did not reach a file - they came faster than they could be written (the file holds a line that says how many are missing where), or a write failed
+- `file` - number and size of the log files, the size they may reach, blocks written and lines that did not reach a file - they came faster than they could be written (the file holds a line that says how many are missing where), or a write failed; counted anew when the files are deleted
 - `syslog` - the address the messages go to (empty: none found yet), messages sent and messages the network did not take
 - `event_lines` - lines sent as events
 
