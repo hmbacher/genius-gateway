@@ -379,15 +379,62 @@ namespace
         text[length] = 0;
         return length;
     }
+
+    /// Replace everything from text[from] to the end of the line by ***; returns the new length
+    size_t blankRest(char *text, size_t length, size_t from)
+    {
+        if (from >= length)
+            return length;
+        if (length - from < 3) // no room is taken for granted behind the line
+        {
+            memset(text + from, '*', length - from);
+            return length;
+        }
+        memcpy(text + from, "***", 3);
+        text[from + 3] = 0;
+        return from + 3;
+    }
+
+    inline bool hexDumpChar(char c)
+    {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == ' ';
+    }
 }
 
 size_t LogBuffer::maskSecrets(char *text, size_t length)
 {
+    text[length] = 0;
+
+    // Lines that show data of a request as it came in, whatever it is. The HTTP server logs the
+    // address and the values of the headers in the pieces it read them in (128 bytes): a piece
+    // may start in the middle of a token, with nothing in front of it to recognise it by. So
+    // these are not shown at all - the names of the headers and the whole address (below) are.
+    // The same for what the HTTP and WebSocket clients of the ESP-IDF log of a login.
+    static const char *const restIsData[] = {"processing value = ", "processing url = ", "uthorization: ", "auth_response=",
+                                             "UNAUTHORIZED: "};
+    for (const char *marker : restIsData)
+    {
+        const char *found = strstr(text, marker);
+        if (found != nullptr)
+            length = blankRest(text, length, found + strlen(marker) - text);
+    }
+
+    // The body of a request nobody read (refused, or no such address) is dumped byte by byte by
+    // the HTTP server - with the password in it, if the request was to set one
+    static const char dumpedBy[] = "httpd_parse: ";
+    if (strncmp(text, dumpedBy, sizeof(dumpedBy) - 1) == 0)
+    {
+        size_t at = sizeof(dumpedBy) - 1;
+        while (at < length && hexDumpChar(text[at]))
+            at++;
+        if (at == length && length - (sizeof(dumpedBy) - 1) >= 2)
+            length = blankRest(text, length, sizeof(dumpedBy) - 1);
+    }
+
     // What carries an access token, wherever a line shows it: the URL parameter of the WebSocket
     // connections, the Authorization header, and a JSON Web Token as such (three parts of
     // base64url, the first of them always starts with "eyJ").
     static const char *const before[] = {"access_token=", "Bearer ", "bearer "};
-    text[length] = 0;
     for (const char *marker : before)
     {
         char *found = text;

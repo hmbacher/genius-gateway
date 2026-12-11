@@ -164,21 +164,45 @@ def test_the_level_takes_effect_at_once_and_for_the_libraries(dev_gg, log_settin
     assert not [line for line in read_after(dev_gg, start)[0] if line[2] > INFO]
 
 
+def pieces(secret, size=12):
+    """Every run of `size` characters of the secret: a piece of a token is as good as lost, too."""
+    return {secret[i:i + size] for i in range(len(secret) - size + 1)}
+
+
 def test_access_tokens_never_reach_the_log(dev_gg, log_settings):
-    """The HTTP server logs addresses and headers at debug level - with a token in them, if there is one."""
+    """The HTTP server logs addresses and headers at debug level - with a token in them, if there is one. It
+    logs them in the pieces it reads them in (128 bytes), so a token is looked for in pieces here: its end,
+    cut off from "Bearer " or "access_token=" by the end of a piece, was in the log."""
     token = dev_gg.session.headers["Authorization"].split(" ", 1)[1]
-    made_up = "gg-test.not-a-token.0123456789abcdef"
+    made_up = "gg-test.not-a-token." + "".join("0123456789abcdefghijklmnopqrstuvwxyz"[(i * 7) % 36] for i in range(300))
+    in_a_header = "gg-test-header-" + "".join("zyxwvutsrqponmlkjihgfedcba9876543210"[(i * 5) % 36] for i in range(200))
+    in_a_body = "gg-test-body-0123456789"
     log_settings(level=VERBOSE)
     start = position(dev_gg)
-    dev_gg.request("GET", "/rest/features", params={"access_token": made_up, "gg-test": "masked"})
+    # No padding between requests: wherever the pieces end, the tokens lie across the ends differently
+    for padding in ("", "x" * 37, "x" * 71, "x" * 109):
+        dev_gg.request("GET", "/rest/features", params={"gg-test": "masked" + padding, "access_token": made_up},
+                       headers={"X-GG-Test": in_a_header})
+    # A body nobody reads (no such address): the HTTP server dumps what it throws away
+    dev_gg.request("POST", "/rest/gg-test-no-such-address", data=in_a_body.encode() * 4,
+                   headers={"Content-Type": "text/plain"})
     found = wait_for(lambda: [line[3] for line in read_after(dev_gg, start)[0] if "masked" in line[3]])
+    time.sleep(1)
     log_settings(level=INFO)
     everything = [line[3] for line in read_after(dev_gg, 0)[0]]
     assert found, "the request was not logged at all - nothing was tested"
     assert any("access_token=***" in text for text in found), "the address was logged without its token replaced"
-    assert not [text for text in everything if made_up in text], "a token in an address is in the log"
-    assert not [text for text in everything if token in text], "the token of the session is in the log"
+    log = "\n".join(everything)
+    assert not [piece for piece in pieces(made_up) if piece in log], "a token in an address is in the log"
+    assert not [piece for piece in pieces(token) if piece in log], "the token of the session is in the log"
+    assert not [piece for piece in pieces(in_a_header) if piece in log], "the value of a header is in the log"
     assert not [text for text in everything if "eyJ" in text and text.count(".") >= 2 and "***" not in text]
+    # What is kept: the names of the headers, and that there was a value
+    assert any("processing field = X-GG-Test" in text for text in everything) or \
+        any("processing field = " in text for text in everything)
+    assert any(text.endswith("processing value = ***") for text in everything)
+    dumped = " ".join("%02x" % byte for byte in in_a_body.encode()[:8])
+    assert dumped not in log, "the body of a refused request is in the log"
 
 
 def test_guests_read_up_to_their_level(dev_gg, guest_gg, log_settings):
@@ -219,9 +243,10 @@ def test_new_lines_come_as_events(dev_gg, guest_gg, log_settings):
         for earlier, later in zip(events, events[1:]):
             assert later["prev"] == earlier["last"]
 
-        # Something a guest may read: saving the settings is logged at info level by the file writer
+        # Something a guest may read: a client that connects to the events is logged at info level
         t = time.time()
-        log_settings(guest_level=INFO)
+        with EventStream(dev_gg, "log"):
+            time.sleep(0.5)
         assert wait_for(lambda: lines_of(guest, "log-guest", t)), "the guest got no line"
         assert not guest.since(0, "log"), "a guest got the event of the administrators"
         assert not [line for line in lines_of(guest, "log-guest") if line[2] > INFO]
