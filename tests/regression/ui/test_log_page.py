@@ -1,0 +1,190 @@
+"""The Log page (System > Log): the lines of the gateway live, filters, and the log settings.
+
+The page is used as an administrator and as the non-admin user use it. Lines are provoked with requests the
+HTTP server logs at debug level. The log settings of Dev-GG are put back as found.
+"""
+import re
+import time
+
+import pytest
+
+from bench.events import EventStream
+
+pytestmark = pytest.mark.ui
+
+SETTINGS = "/rest/logSettings"
+INFO, DEBUG = 3, 4
+LINES = "[data-testid=log-lines]"
+ROWS = LINES + " div[data-level]"
+
+
+def writable(settings):
+    return {k: v for k, v in settings.items() if not k.endswith("_max_level")}
+
+
+@pytest.fixture
+def log_settings(dev_gg):
+    found = dev_gg.get(SETTINGS)
+
+    def change(**values):
+        dev_gg.post(SETTINGS, dict(writable(dev_gg.get(SETTINGS)), **values))
+
+    try:
+        yield change
+    finally:
+        dev_gg.post(SETTINGS, writable(found))
+        assert dev_gg.get(SETTINGS) == found
+
+
+def provoke(dev_gg, marker):
+    dev_gg.request("GET", "/rest/features", params={"gg-test": marker})
+
+
+def warn(dev_gg, marker):
+    """A line at warning level with `marker` in it: a client subscribes to an event that does not exist.
+    (And a line at info level: that the client connected.)"""
+    with EventStream(dev_gg, "gg-test-" + marker):
+        time.sleep(0.5)
+
+
+def shown(page, text):
+    return page.locator(ROWS, has_text=text)
+
+
+def test_menu_has_the_log_for_every_user(webui, admin, guest):
+    for page in (admin, guest):
+        webui.goto(page, "/system/status", "ul.menu")
+        assert page.locator("a[href='/system/log']").count() == 1
+
+
+def test_lines_held_by_the_gateway_are_shown_and_new_ones_follow(webui, admin, dev_gg, log_settings):
+    # At info level: at debug level the HTTP server logs about a hundred lines per request, and the requests
+    # that load the page push everything older out of the buffer of the gateway
+    log_settings(level=INFO)
+    warn(dev_gg, "ui-before-open")
+    time.sleep(1)
+    webui.goto(admin, "/system/log", LINES)
+    shown(admin, "ui-before-open").first.wait_for(timeout=15000)
+    assert shown(admin, "ui-before-open").first.get_attribute("data-level") == "2"
+    assert "The gateway logs up to Info" in admin.locator("[data-testid=log-level-note]").inner_text()
+
+    log_settings(level=DEBUG)
+    provoke(dev_gg, "ui-while-open")
+    shown(admin, "ui-while-open").first.wait_for(timeout=15000)  # no reload: it came as an event
+    row = shown(admin, "ui-while-open").first
+    assert row.get_attribute("data-level") == str(DEBUG)
+    assert re.match(r"^\d\d:\d\d:\d\d\.\d{3}\s+D\s+httpd", row.inner_text()), row.inner_text()
+
+    # No line twice: what came over HTTP and what came as an event are joined by their numbers
+    texts = admin.locator(ROWS).all_inner_texts()
+    marked = [t for t in texts if "ui-before-open" in t or "ui-while-open" in t]
+    assert len(marked) == len(set(marked)), "a line is shown twice"
+
+
+def test_at_debug_level_the_page_reads_the_log_once_and_then_asks_for_nothing(webui, admin, dev_gg, log_settings):
+    """At debug level the HTTP server logs about eighty lines per request: a page that asks the gateway for
+    something every few seconds fills the log it shows. And fetching the lines takes seconds then, with events
+    waiting meanwhile - the page took those for a restart of the gateway and started over, again and again."""
+    log_settings(level=DEBUG)
+    asked = []
+
+    def note(request):
+        if "/rest/" in request.url:
+            asked.append(request.url.split("/rest/", 1)[1])
+
+    admin.on("request", note)
+    try:
+        webui.goto(admin, "/system/log", LINES)
+        for _ in range(5):
+            provoke(dev_gg, "ui-read-once")
+            admin.wait_for_timeout(1000)
+        shown(admin, "ui-read-once").first.wait_for(timeout=15000)
+        assert asked.count("log?after=0") == 1, "the page read the log from the start again: %s" % asked
+        assert admin.get_by_text("The gateway restarted").count() == 0
+        quiet = len(asked)
+        admin.wait_for_timeout(10000)
+        assert asked[quiet:] == [], "the open page asks the gateway for something"
+    finally:
+        admin.remove_listener("request", note)
+
+
+def test_filters_change_what_is_shown_only(webui, admin, dev_gg, log_settings):
+    log_settings(level=DEBUG)
+    webui.goto(admin, "/system/log", LINES)
+    provoke(dev_gg, "ui-filter-me")
+    shown(admin, "ui-filter-me").first.wait_for(timeout=15000)
+    everything = admin.locator(ROWS).count()
+
+    admin.locator("[data-testid=log-filter]").fill("ui-filter-me")
+    admin.wait_for_function("sel => document.querySelectorAll(sel).length > 0 && [...document.querySelectorAll(sel)]"
+                            ".every(row => row.innerText.includes('ui-filter-me'))", arg=ROWS, timeout=5000)
+    assert "hidden by the filter" in admin.locator("[data-testid=log-count]").inner_text()
+    admin.locator("[data-testid=log-filter]").fill("")
+
+    admin.locator("[data-testid=log-show-level]").select_option(str(INFO))
+    admin.wait_for_function("sel => [...document.querySelectorAll(sel)].every(row => Number(row.dataset.level) <= 3)",
+                            arg=ROWS, timeout=5000)
+    admin.locator("[data-testid=log-show-level]").select_option("5")
+    admin.wait_for_function("([sel, n]) => document.querySelectorAll(sel).length >= n", arg=[ROWS, everything],
+                            timeout=5000)
+
+    with admin.expect_download(timeout=10000) as download:
+        admin.locator("[data-testid=log-download]").click()
+    text = open(download.value.path(), encoding="utf-8").read()
+    assert "ui-filter-me" in text
+    assert all(re.match(r"^([EWIDV] \(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}\) |--- )", line)
+               for line in text.splitlines())
+
+    admin.locator("[data-testid=log-clear]").click()
+    assert admin.locator(ROWS).count() == 0
+    assert dev_gg.get("/rest/log")["lines"], "clearing the view removed the lines of the gateway"
+
+
+def test_a_guest_reads_up_to_the_guest_level_and_has_no_settings(webui, guest, dev_gg, log_settings):
+    log_settings(level=DEBUG, guest_level=INFO)
+    webui.goto(guest, "/system/log", LINES)
+    provoke(dev_gg, "ui-not-for-guests")
+    warn(dev_gg, "ui-for-guests")  # a warning and an info line: lines the guest gets
+    guest.wait_for_function("sel => document.querySelectorAll(sel).length > 0", arg=ROWS, timeout=20000)
+    time.sleep(2)
+    levels = guest.locator(ROWS).evaluate_all("rows => rows.map(row => Number(row.dataset.level))")
+    assert levels and max(levels) <= INFO, "a guest sees lines above the guest level"
+    assert shown(guest, "ui-not-for-guests").count() == 0
+    assert "your account reads up to Info" in guest.locator("[data-testid=log-level-note]").inner_text()
+    assert guest.locator("[data-testid=log-settings-save]").count() == 0, "a guest has the log settings"
+    assert guest.locator("[data-testid=log-show-level] option").all_inner_texts() == ["Error", "Warning", "Info"]
+
+    log_settings(guest_level=0)
+    webui.goto(guest, "/system/log", "[data-testid=log-not-allowed]")
+    assert guest.locator(ROWS).count() == 0
+
+
+def test_settings_are_saved_from_the_page(webui, admin, dev_gg, log_settings):
+    log_settings(level=INFO, serial_level=INFO, syslog_level=0, guest_level=INFO)
+    webui.goto(admin, "/system/log", "[data-testid=log-settings-save]")
+    save = admin.locator("[data-testid=log-settings-save]")
+    assert save.is_disabled(), "nothing changed yet"
+    assert admin.locator("[data-testid=log-file_level] option").all_inner_texts() == [
+        "Off", "Error", "Warning", "Info", "Debug"], "the files take no verbose lines"
+
+    admin.locator("[data-testid=log-level]").select_option(str(DEBUG))
+    admin.locator("[data-testid=log-serial_level]").select_option("2")
+    with admin.expect_response(lambda r: r.url.endswith(SETTINGS) and r.request.method == "POST", timeout=15000) as answer:
+        save.click()
+    assert answer.value.status == 200
+    saved = dev_gg.get(SETTINGS)
+    assert (saved["level"], saved["serial_level"]) == (DEBUG, 2)
+    admin.wait_for_function("() => document.querySelector('[data-testid=log-settings-save]').disabled", timeout=5000)
+
+    # An output above the log level gets no more than the log level: said next to it
+    admin.locator("[data-testid=log-level]").select_option("1")
+    admin.get_by_text("Gets lines up to Error - the log level").first.wait_for(timeout=5000)
+    admin.locator("[data-testid=log-level]").select_option(str(DEBUG))
+
+    # A syslog server needs an address
+    admin.locator("[data-testid=log-syslog_level]").select_option(str(INFO))
+    admin.locator("[data-testid=log-syslog-host]").wait_for(timeout=5000)
+    assert save.is_disabled(), "saved without a server"
+    admin.locator("[data-testid=log-syslog-host]").fill("192.0.2.1")
+    assert save.is_enabled()
+    admin.locator("[data-testid=log-syslog_level]").select_option("0")

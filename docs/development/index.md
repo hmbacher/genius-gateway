@@ -14,6 +14,10 @@ How the project fits **50 smoke detectors × 15 Home Assistant entities = 750 su
 
 How the list of smoke detectors gets to the flash without costing radio packets: a **writer task** instead of the receiving task, **a file per detector** instead of one file for all, and **code in PSRAM** so that a flash write stops no task. With a before-and-after comparison against v1.6.2 - at most 49 of 600 copies of a frame received while a list of fifty detectors is written then, all 600 now -, what a power cut leaves behind, and what the new way costs.
 
+### :tabler-logs: [Logging](logging.md)
+
+How every log line of the application **and of its libraries** is in the firmware and still costs the reception nothing: the task that logs only stores its line in **a buffer in RAM**, one task of the lowest priority carries it to the serial port, to files, to a syslog server and to the web interface - each with **a level of its own**, set on the running device.
+
 ### :tabler-list-check: [Testing](testing.md)
 
 How a release is tested: against a **real gateway** with a real broker, a real Home Assistant and a radio simulator, on the ways a user takes - REST, MQTT, the web interface in a browser, frames over the air, real upgrades from old releases. The concept, the stages, the safety rules that keep the tests away from a productive installation, and an overview of what every test file covers.

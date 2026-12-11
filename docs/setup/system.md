@@ -204,13 +204,13 @@ Each output takes the lines up to a level of its own, or none (**Off**). An outp
 !!! warning "Not for good at Debug"
     Writing wears the flash memory. At Info the gateway writes a few lines a day, at Debug all the time. The files take no Verbose lines for that reason.
 
-**Syslog Server** - every line as a message to a syslog server in the network: UDP, in the format of RFC 5424, port 514 unless set otherwise. Off by default. The page shows the address the messages go to and how many were sent. A line the network does not take at once is not sent again.
+**Syslog Server** - every line as a message to a syslog server in the network: UDP, in the format of RFC 5424, port 514 unless set otherwise. Off by default. The page shows the address the messages go to and how many were sent. A line the network does not take at once is not sent again. Verbose lines are not sent: for every message the gateway sends, its network software logs several Verbose lines - which would be the next messages.
 
 ### Guests
 
 **Guests Read** sets up to which level users without administrator rights read the log - on the page and in the download of the files -, or switches it off for them. The default is Info.
 
-At Debug and Verbose the libraries log details of the network and of every request to the gateway. Access tokens in them are replaced by `***` before a line is stored, for every reader.
+At Debug and Verbose the libraries log details of the network and of every request to the gateway. Access tokens, the values of the headers of a request and the content of a request nobody read are replaced by `***` before a line is stored, for every reader.
 
 ## :tabler-bug: Core Dump
 

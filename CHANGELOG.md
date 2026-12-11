@@ -1,5 +1,20 @@
 # v1.8.0
 
+## Log
+The gateway now has a log that can be read and set while it runs - on the new page **System > Log**. Up to v1.7.0 the log went to the serial port only, at the one level the firmware was built with.
+
+- **Log page**: the lines the gateway holds and new ones as they are logged, with a filter by level and by text and a download. Every signed-in user can read it
+- **Log level, set on the running gateway**: Error, Warning, Info (the default), Debug or Verbose - for the application and for the libraries it is built on alike (WiFi, HTTP server, MQTT, TLS). Takes effect when saved, without a restart
+- **Outputs with a level of their own**: the serial port, log files on the gateway (off by default; 512 KB, the oldest lines make room, still there after a restart or a power cut), and a syslog server in the network (off by default; UDP, RFC 5424). The files and the syslog server take lines up to Debug
+- **What guests read**: users without administrator rights read the log up to a level an administrator sets (Info by default), or not at all
+- **The last lines before a crash**: after a crash or a watchdog restart the gateway logs the lines again that it logged right before - they reach the files and the syslog server that way
+- **Access tokens are not logged**: at Debug the HTTP server logs the address and the headers of every request; a token in them, the values of the headers and the content of a request nobody read are replaced by `***` before the line is stored
+- **No log line holds up the reception**: a line is stored in RAM by the task that logs it and carried on by a task that only runs when nothing else does. Measured with every output switched on: of 300 copies of a frame, sent 10 ms apart, all 300 were received at Info, at Debug and at Verbose
+- **Serial port**: the lines look like those of the ESP-IDF - `I (12345) tag: message` - without file name, line number and function. Without a reader connected nothing is printed and nothing waits for the port
+- A factory reset deletes the log files
+
+See **[Log](https://hmbacher.github.io/genius-gateway/setup/system/#log)** and, for how it is built, **[Logging](https://hmbacher.github.io/genius-gateway/development/logging/)**.
+
 ## Security
 - **A new password ends the access tokens of that user**: a token held only the name of the user and the administrator right, so every sign-in returned the same token and it stayed valid whatever happened to the password. A token now ends when the password of its user is changed, and the open connections of that user are closed. The tokens of the other users are not touched, and nobody is signed out by the update. Tokens still have no expiry date
 - **A user created again does not inherit tokens**: the tokens of a deleted user were valid for a new user of the same name
