@@ -30,9 +30,10 @@ ADMIN = [
 
 # Administrators only, and never read by the suite as administrator: they hold passwords or memory contents
 # (core dump) - or, for the network scan, reading starts a WiFi scan. A token is generated in
-# test_write_rights.py, for the non-admin user only.
+# test_write_rights.py, for the non-admin user only. The logger token is read where it is tested
+# (test_wslogger_clients.py).
 ADMIN_SECRET = ["/rest/apSettings", "/rest/coreDump", "/rest/generateToken", "/rest/mqttSettings",
-                "/rest/scanNetworks", "/rest/securitySettings", "/rest/wifiSettings"]
+                "/rest/scanNetworks", "/rest/securitySettings", "/rest/wifiSettings", "/rest/wslogger/token"]
 
 REFUSED = (401, 403)
 

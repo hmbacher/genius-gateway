@@ -2,8 +2,9 @@
 a request without a login and from the non-admin user; a wrong password and a doctored token get nothing.
 
 Every request is built so that it changes nothing should it be wrongly accepted: settings get a JSON array
-instead of an object, which every handler answers with 400; actions get a body they refuse. Two endpoints are
-never sent: the factory reset (would wipe Dev-GG) and the start of a Signal Probe (would transmit).
+instead of an object, which every handler answers with 400; actions get a body they refuse. Not sent from
+here: the factory reset (would wipe Dev-GG), the start of a Signal Probe (would transmit) and the new logger
+token (takes no body - its refusals are tested next to the token itself).
 """
 import base64
 import json
@@ -43,6 +44,8 @@ NOT_SENT = {
     "/rest/config-check-probe": "would transmit a Signal Probe should it be wrongly accepted",
     "/rest/sleep": "not in the build (FT_SLEEP=0)",
     "/rest/signIn": "open to everybody - see the sign-in tests",
+    "/rest/wslogger/token": "takes no body, so a wrongly accepted request would replace the logger token - "
+                            "test_wslogger_clients.py sends it and compares the token afterwards",
 }
 
 
