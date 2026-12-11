@@ -242,7 +242,7 @@
 					<p class="text-sm text-base-content/60">
 						These fields appear in the header of exported PDF reports. All fields are optional.
 					</p>
-					<label class="form-control w-full">
+					<label class="fieldset w-full py-0">
 						<div class="label">
 							<span class="label-text">Property Name</span>
 						</div>
@@ -257,7 +257,7 @@
 						</DirtyField>
 						<FieldError show={propertyNameError} message="Property name must not exceed {MAX_NAME_LEN} characters." />
 					</label>
-					<label class="form-control w-full">
+					<label class="fieldset w-full py-0">
 						<div class="label">
 							<span class="label-text">Property Address</span>
 						</div>
@@ -272,7 +272,7 @@
 						</DirtyField>
 						<FieldError show={propertyAddressError} message="Address must not exceed {MAX_ADDRESS_LEN} characters." />
 					</label>
-					<label class="form-control w-full">
+					<label class="fieldset w-full py-0">
 						<div class="label">
 							<span class="label-text">Customer / Owner</span>
 						</div>

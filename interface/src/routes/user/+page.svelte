@@ -224,13 +224,15 @@
 						users will be signed out.</span
 					>
 				</div>
-				<label class="label" for="secret">JWT Secret</label>
-				<InputPassword
-					bind:value={f.current.jwt_secret}
-					id="secret"
-					baseline={f.baseline.jwt_secret}
-					onrevert={() => f.revert('jwt_secret')}
-				/>
+				<div class="fieldset">
+					<label class="label" for="secret">JWT Secret</label>
+					<InputPassword
+						bind:value={f.current.jwt_secret}
+						id="secret"
+						baseline={f.baseline.jwt_secret}
+						onrevert={() => f.revert('jwt_secret')}
+					/>
+				</div>
 				<div class="mt-6 flex justify-end">
 					<button class="btn btn-primary" disabled={!f.anyDirty} onclick={postSecuritySettings}
 						>Apply Settings</button

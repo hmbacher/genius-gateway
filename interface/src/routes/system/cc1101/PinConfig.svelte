@@ -207,10 +207,8 @@
 	{:else}
 		<div class="flex w-full flex-col space-y-4">
 			{#if profile.presets.length > 0}
-				<div class="form-control">
-					<label class="label py-1" for="wiring-select">
-						<span class="label-text">Wiring</span>
-					</label>
+				<div class="fieldset py-0">
+					<label class="label" for="wiring-select">Wiring</label>
 					<select
 						id="wiring-select"
 						class="select select-bordered w-full sm:w-64"
