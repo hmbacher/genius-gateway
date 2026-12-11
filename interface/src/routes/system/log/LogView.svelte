@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import type { Component } from 'svelte';
 	import { page } from '$app/state';
 	import { user } from '$lib/stores/user';
 	import { socket } from '$lib/stores/socket';
@@ -12,6 +13,8 @@
 	import IconDownload from '~icons/tabler/download';
 	import IconClear from '~icons/tabler/eraser';
 	import IconNewest from '~icons/tabler/arrow-bar-to-down';
+	import IconError from '~icons/tabler/circle-x';
+	import IconWarning from '~icons/tabler/alert-triangle';
 
 	interface Props {
 		isAdmin: boolean;
@@ -44,6 +47,8 @@
 	let allowed = $state<number | null>(null);
 
 	let showLevel = $state(5);
+	/** The quick filter: only the lines of this one level (1 = error, 2 = warning); 0 = off. */
+	let onlyLevel = $state(0);
 	let filterText = $state('');
 	let follow = $state(true);
 	let viewport = $state<HTMLElement>();
@@ -61,7 +66,7 @@
 		const matching = entries.filter(
 			(entry) =>
 				entry.note ||
-				(entry.level <= showLevel &&
+				((onlyLevel > 0 ? entry.level === onlyLevel : entry.level <= showLevel) &&
 					(needle === '' ||
 						entry.message.toLowerCase().includes(needle) ||
 						entry.tag.toLowerCase().includes(needle)))
@@ -69,6 +74,18 @@
 		return matching;
 	});
 	const drawn = $derived(shown.length > MAX_DRAWN ? shown.slice(shown.length - MAX_DRAWN) : shown);
+
+	/** Errors and warnings among the lines the page holds - whatever the filters show of them. */
+	const found = $derived.by(() => {
+		let errors = 0;
+		let warnings = 0;
+		for (const entry of entries) {
+			if (entry.note) continue;
+			if (entry.level === 1) errors++;
+			else if (entry.level === 2) warnings++;
+		}
+		return { errors, warnings };
+	});
 
 	function headers(): HeadersInit {
 		return {
@@ -165,6 +182,12 @@
 		if (viewport) viewport.scrollTop = viewport.scrollHeight;
 	}
 
+	/** Switch the quick filter; a view that follows the newest line stays at it. */
+	function showOnly(level: number) {
+		onlyLevel = level;
+		if (follow) scrollToNewest();
+	}
+
 	function onScroll() {
 		if (!viewport) return;
 		follow = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 40;
@@ -239,6 +262,34 @@
 	});
 </script>
 
+{#snippet quickFilter(
+	level: number,
+	count: number,
+	name: string,
+	Icon: Component<{ class?: string }>
+)}
+	{@const active = onlyLevel === level}
+	<div
+		class="tooltip tooltip-right"
+		data-tip={active ? 'Show all lines again' : `Show the ${name}s only`}
+	>
+		<button
+			type="button"
+			class="btn btn-ghost btn-sm gap-1 px-2 font-normal {active ? 'btn-active' : ''} {count > 0
+				? ''
+				: 'opacity-50'}"
+			aria-pressed={active}
+			disabled={count === 0 && !active}
+			onclick={() => showOnly(active ? 0 : level)}
+			data-testid="log-only-{name}s"
+		>
+			<Icon class="h-5 w-5 shrink-0" />
+			{count.toLocaleString('en')}
+			{count === 1 ? name : `${name}s`}
+		</button>
+	</div>
+{/snippet}
+
 <SettingsCard collapsible={false} maxwidth="max-w-6xl">
 	{#snippet icon()}
 		<IconLog class="h-6 w-6" />
@@ -281,11 +332,13 @@
 		</NoteBox>
 	{:else}
 		<div class="flex flex-wrap items-center gap-2">
-			<label class="input input-sm w-auto pl-2">
+			<!-- Dimmed while a quick filter below decides what is shown; choosing a level here ends it -->
+			<label class="input input-sm w-auto pl-2 {onlyLevel > 0 ? 'opacity-50' : ''}">
 				<span class="opacity-60">Show up to</span>
 				<select
 					class="h-full border-none bg-transparent ps-1 pe-1 outline-none"
 					bind:value={showLevel}
+					onchange={() => showOnly(0)}
 					data-testid="log-show-level"
 				>
 					{#each LOG_LEVELS.filter((level) => allowed === null || level.value <= allowed) as level}
@@ -302,7 +355,8 @@
 			/>
 		</div>
 
-		<div class="relative">
+		<!-- w-0 min-w-full: a long word in a line must not make the card wider than the screen -->
+		<div class="relative w-0 min-w-full">
 			<div
 				bind:this={viewport}
 				onscroll={onScroll}
@@ -349,15 +403,24 @@
 			{/if}
 		</div>
 
-		<div class="text-sm opacity-75" data-testid="log-count">
-			{#if drawn.length < shown.length}
-				The last {drawn.length} of {shown.length} lines
-			{:else}
-				{shown.length} {shown.length === 1 ? 'line' : 'lines'}
-			{/if}
-			{#if shown.length < entries.length}
-				({entries.length - shown.length} hidden by the filter)
-			{/if}
+		<!-- w-0 min-w-full: the card sizes itself to its content - the footer wraps instead of widening it -->
+		<div class="flex w-0 min-w-full flex-wrap items-center justify-between gap-x-4 gap-y-1">
+			<!-- The errors and warnings among the lines held, as under Flash Memory: grey while there are
+			     none. A click shows the lines of that level only, a second one all again -->
+			<div class="flex items-center gap-1">
+				{@render quickFilter(1, found.errors, 'error', IconError)}
+				{@render quickFilter(2, found.warnings, 'warning', IconWarning)}
+			</div>
+			<div class="text-sm opacity-75" data-testid="log-count">
+				{#if drawn.length < shown.length}
+					The last {drawn.length} of {shown.length} lines
+				{:else}
+					{shown.length} {shown.length === 1 ? 'line' : 'lines'}
+				{/if}
+				{#if shown.length < entries.length}
+					({entries.length - shown.length} hidden by the filter)
+				{/if}
+			</div>
 		</div>
 	{/if}
 </SettingsCard>

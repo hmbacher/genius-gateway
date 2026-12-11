@@ -238,3 +238,49 @@ def test_stored_log_tells_its_errors_and_warnings(webui, admin, dev_gg, log_sett
         log_settings(file_level=0)
         assert dev_gg.request("DELETE", FILE).status_code == 200
     row.wait_for(state="detached", timeout=30000)
+
+
+def test_errors_and_warnings_are_counted_and_a_click_shows_them_only(webui, admin, dev_gg, log_settings):
+    """The foot of the Log card tells how many errors and warnings are among the lines the page holds. A click
+    on one of the two shows the lines of that level only, a second click - or a level chosen in "Show up to" -
+    all of them again."""
+    log_settings(level=INFO)
+    marker = "quick%d" % (time.time() % 100000)
+    webui.goto(admin, "/system/log", LINES)
+    admin.locator("[data-testid=log-clear]").click()  # only what comes from here on: the page draws all of it
+    warn(dev_gg, marker)
+    shown(admin, marker).first.wait_for(timeout=15000)
+
+    def rows(level=None):
+        return admin.locator(ROWS if level is None else LINES + f" div[data-level='{level}']").count()
+
+    def told(name):
+        return " ".join(admin.locator(f"[data-testid=log-only-{name}]").inner_text().split())
+
+    warnings = admin.locator("[data-testid=log-only-warnings]")
+    errors = admin.locator("[data-testid=log-only-errors]")
+    admin.wait_for_timeout(1500)  # the lines of the client that subscribed are all there
+    count = rows(2)
+    assert count >= 1
+    assert told("warnings") == "%d warning%s" % (count, "" if count == 1 else "s")
+    assert told("errors") == "%d error%s" % (rows(1), "" if rows(1) == 1 else "s")
+    assert errors.is_disabled() == (rows(1) == 0), "nothing to show: nothing to click"
+    assert rows() > count, "the client that connected is logged at info"
+
+    warnings.click()
+    admin.wait_for_function(f"() => document.querySelectorAll(\"{ROWS}\").length === "
+                            f"document.querySelectorAll(\"{LINES} div[data-level='2']\").length", timeout=5000)
+    assert warnings.get_attribute("aria-pressed") == "true"
+    assert shown(admin, marker).count() == 1
+    assert "hidden by the filter" in admin.locator("[data-testid=log-count]").inner_text()
+    assert told("warnings").endswith("warning" if rows(2) == 1 else "warnings"), "the count stays"
+
+    warnings.click()
+    admin.wait_for_function(f"() => document.querySelectorAll(\"{ROWS}\").length > "
+                            f"document.querySelectorAll(\"{LINES} div[data-level='2']\").length", timeout=5000)
+    assert warnings.get_attribute("aria-pressed") == "false"
+
+    warnings.click()
+    admin.locator("[data-testid=log-show-level]").select_option(str(INFO))
+    assert warnings.get_attribute("aria-pressed") == "false", "a level chosen in the field ends the quick filter"
+    assert rows() > rows(2)
