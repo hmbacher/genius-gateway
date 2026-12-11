@@ -1493,7 +1493,7 @@ New lines are also sent as [events](websocket-api.md#log-log-guest).
   "from_isr": 0,
   "limited": 0,
   "serial": { "skipped": 0 },
-  "file": { "files": 2, "bytes": 81250, "max_bytes": 524288, "writes": 14, "dropped": 0, "lines": 742, "since": "2026-12-11 10:31:48.123", "rotating": false },
+  "file": { "files": 2, "bytes": 81250, "max_bytes": 524288, "writes": 14, "dropped": 0, "lines": 742, "errors": 0, "warnings": 3, "since": "2026-12-11 10:31:48.123", "rotating": false },
   "syslog": { "address": "192.168.178.20", "sent": 413, "dropped": 0 },
   "event_lines": 120
 }
@@ -1505,7 +1505,7 @@ New lines are also sent as [events](websocket-api.md#log-log-guest).
 - `cut` - lines longer than 255 characters, stored without their end
 - `from_isr`, `limited` - lines that were not stored: logged in an interrupt handler, or details of a library logged while the log itself was being sent or written
 - `serial.skipped` - lines the buffer gave up before the serial port took them
-- `file` - number and size of the log files, the size they may reach, blocks written and lines that did not reach a file - they came faster than they could be written (the file holds a line that says how many are missing where), or a write failed; counted anew when the files are deleted. `lines` - lines the files hold (missing for some seconds after a start, while the gateway counts those it found); `since` - time of the oldest of them as written in the file, empty without files; `rotating` - the files reached their size, the oldest lines make room for new ones
+- `file` - number and size of the log files, the size they may reach, blocks written and lines that did not reach a file - they came faster than they could be written (the file holds a line that says how many are missing where), or a write failed; counted anew when the files are deleted. `lines` - lines the files hold, `errors` and `warnings` - how many of them are of these levels (all three missing for some seconds after a start, while the gateway counts what it found); `since` - time of the oldest of them as written in the file, empty without files; `rotating` - the files reached their size, the oldest lines make room for new ones
 - `syslog` - the address the messages go to (empty: none found yet), messages sent and messages the network did not take
 - `event_lines` - lines sent as events
 

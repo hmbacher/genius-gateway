@@ -341,15 +341,23 @@ def test_files_take_lines_and_are_downloaded_and_deleted(dev_gg, guest_gg, log_s
     assert "into-the-file" not in dev_gg.request("GET", FILE).text
 
 
+def counted(text):
+    """Lines, errors and warnings of a downloaded log."""
+    lines = text.splitlines()
+    return len(lines), sum(line.startswith("E (") for line in lines), sum(line.startswith("W (") for line in lines)
+
+
 def test_lines_in_the_files_are_counted_also_after_a_restart(dev_gg, log_settings):
-    """The status tells how many lines the files hold and since when. After a restart the gateway counts what
-    it finds, in the background: the number is missing until it is done, then it is the one of the download."""
+    """The status tells how many lines the files hold, how many of them are errors and warnings, and since
+    when. After a restart the gateway counts what it finds, in the background: the numbers are missing until
+    it is done, then they are those of the download."""
     if dev_gg.get(STATUS)["file"]["files"]:
         pytest.skip("Dev-GG holds log files and this test deletes all of them - delete them yourself "
                     "(System > Log) to have it run")
     try:
         log_settings(level=DEBUG, file_level=DEBUG)  # the idle gateway logs nothing at info
         provoke(dev_gg, "counted")
+        dev_gg.request("GET", "/gg-test-no-such-page")  # the web server warns: no handler for this address
         assert wait_for(lambda: dev_gg.get(STATUS)["file"].get("lines", 0) > 0, timeout=30), "no line counted"
         status = dev_gg.get(STATUS)["file"]
         assert status["rotating"] is False
@@ -359,16 +367,18 @@ def test_lines_in_the_files_are_counted_also_after_a_restart(dev_gg, log_setting
         log_settings(level=INFO, file_level=0)  # nothing is added from here on - what is not written yet still is
         time.sleep(12)
         before = dev_gg.get(STATUS)["file"]
-        assert before["lines"] == len(dev_gg.request("GET", FILE).text.splitlines())
+        assert (before["lines"], before["errors"], before["warnings"]) == counted(dev_gg.request("GET", FILE).text)
+        assert before["warnings"] > 0, "the warning of the web server is not among the stored lines"
         dev_gg.restart()
         assert wait_for(lambda: "lines" in dev_gg.get(STATUS)["file"], timeout=60), "the files are not counted"
         after = dev_gg.get(STATUS)["file"]
-        assert (after["lines"], after["bytes"], after["since"]) == (before["lines"], before["bytes"], before["since"])
+        for key in ("lines", "errors", "warnings", "bytes", "since"):
+            assert after[key] == before[key], key
     finally:
         log_settings(file_level=0)
         assert dev_gg.request("DELETE", FILE).status_code == 200
     gone = dev_gg.get(STATUS)["file"]
-    assert (gone["lines"], gone["since"], gone["rotating"]) == (0, "", False)
+    assert (gone["lines"], gone["errors"], gone["warnings"], gone["since"], gone["rotating"]) == (0, 0, 0, "", False)
 
 
 # --- syslog -------------------------------------------------------------------------------------------------

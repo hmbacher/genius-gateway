@@ -896,6 +896,9 @@ export type LogStatus = {
 		dropped: number;
 		/** Lines stored - missing while the gateway still counts those a start found. */
 		lines?: number;
+		/** Error and warning lines stored - missing like `lines`. */
+		errors?: number;
+		warnings?: number;
 		/** Time of the oldest stored line as written there, "" if none. */
 		since: string;
 		/** The stored log reached its size: the oldest lines make room for new ones. */

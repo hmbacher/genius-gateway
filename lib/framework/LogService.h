@@ -173,11 +173,19 @@ private:
     size_t _lastFileBytes = 0;
     size_t _filesBytes = 0;
     uint32_t _fileWrites = 0;
-    // The lines in the files, counted per file: a file that goes takes its lines along. What a
+    // The lines in the files and how many of them are errors and warnings, counted per file: a
+    // file that goes takes its lines along. What a
     // start finds is counted by the task, piece by piece - nobody waits for it.
     static constexpr uint32_t FILE_SLOTS = LOG_FILE_TOTAL_BYTES / LOG_FILE_BYTES + 1;
-    uint32_t _fileLineCounts[FILE_SLOTS] = {};
-    uint32_t _filesLines = 0;
+    struct LineCounts
+    {
+        uint32_t lines = 0, errors = 0, warnings = 0; ///< All lines and, of them, those of the levels error and warning
+    };
+    LineCounts _fileLineCounts[FILE_SLOTS] = {};
+    LineCounts _filesLines;
+    char _writtenBefore[3] = {'\n', '\n', '\n'}; ///< The last characters written - a line may begin in one block and go on in the next
+    char _countBefore[3] = {'\n', '\n', '\n'};   ///< The same for the file being counted
+    static void countLines(LineCounts &counts, const char *text, size_t length, char before[3]);
     uint32_t _countFile = 1, _countUntilFile = 0; ///< Files still to be counted; none if first > until
     size_t _countOffset = 0;
     size_t _countLastBytes = 0;   ///< Of the newest file found: what it held then - what came later is counted as written

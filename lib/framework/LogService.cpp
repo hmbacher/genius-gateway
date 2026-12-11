@@ -568,9 +568,34 @@ void LogService::scanFiles()
         _countFile = _firstFile;
         _countUntilFile = _lastFile;
         _countOffset = 0;
+        memset(_countBefore, '\n', sizeof(_countBefore));
         _countLastBytes = _lastFileBytes;
         _filesRotating = _lastFile - _firstFile + 1 >= LOG_FILE_TOTAL_BYTES / LOG_FILE_BYTES;
     }
+}
+
+// A line begins with the letter of its level: "E (2026-12-11 10:31:48.123) text". `before` holds
+// the three characters ahead of `text` and is moved on to its end.
+void LogService::countLines(LineCounts &counts, const char *text, size_t length, char before[3])
+{
+    char third = before[0], second = before[1], last = before[2];
+    for (size_t at = 0; at < length; at++)
+    {
+        const char now = text[at];
+        if (now == '\n')
+            counts.lines++;
+        else if (now == '(' && last == ' ' && third == '\n')
+        {
+            counts.errors += second == 'E';
+            counts.warnings += second == 'W';
+        }
+        third = second;
+        second = last;
+        last = now;
+    }
+    before[0] = third;
+    before[1] = second;
+    before[2] = last;
 }
 
 void LogService::countPass()
@@ -605,6 +630,7 @@ void LogService::countPass()
     { // removed meanwhile
         _countFile = _firstFile;
         _countOffset = 0;
+        memset(_countBefore, '\n', sizeof(_countBefore));
     }
     if (_countFile > _countUntilFile)
     {
@@ -630,16 +656,21 @@ void LogService::countPass()
             length = file.read((uint8_t *)_countBuffer, most);
         file.close();
     }
-    uint32_t lines = 0;
-    for (size_t at = 0; at < length; at++)
-        lines += _countBuffer[at] == '\n';
-    _fileLineCounts[_countFile % FILE_SLOTS] += lines;
-    _filesLines += lines;
+    LineCounts found;
+    countLines(found, _countBuffer, length, _countBefore);
+    LineCounts &ofFile = _fileLineCounts[_countFile % FILE_SLOTS];
+    ofFile.lines += found.lines;
+    ofFile.errors += found.errors;
+    ofFile.warnings += found.warnings;
+    _filesLines.lines += found.lines;
+    _filesLines.errors += found.errors;
+    _filesLines.warnings += found.warnings;
     _countOffset += length;
     if (length < LOG_FILE_COUNT_BYTES)
     { // the end of this file
         _countFile++;
         _countOffset = 0;
+        memset(_countBefore, '\n', sizeof(_countBefore));
     }
 }
 
@@ -680,7 +711,7 @@ bool LogService::writeDeferred(const char *why)
     { // a new file - and the oldest ones go until there is room for it
         _lastFile++;
         _lastFileBytes = 0;
-        _fileLineCounts[_lastFile % FILE_SLOTS] = 0;
+        _fileLineCounts[_lastFile % FILE_SLOTS] = LineCounts();
         const uint32_t most = LOG_FILE_TOTAL_BYTES / LOG_FILE_BYTES;
         while (_firstFile < _lastFile &&
                (_lastFile - _firstFile + 1 > most || ESPFS.totalBytes() - ESPFS.usedBytes() < LOG_FILE_KEEP_FREE_BYTES))
@@ -691,8 +722,11 @@ bool LogService::writeDeferred(const char *why)
             file.close();
             _fs->remove(oldest);
             _filesBytes -= std::min(size, _filesBytes);
-            _filesLines -= std::min(_fileLineCounts[_firstFile % FILE_SLOTS], _filesLines);
-            _fileLineCounts[_firstFile % FILE_SLOTS] = 0;
+            LineCounts &gone = _fileLineCounts[_firstFile % FILE_SLOTS];
+            _filesLines.lines -= std::min(gone.lines, _filesLines.lines);
+            _filesLines.errors -= std::min(gone.errors, _filesLines.errors);
+            _filesLines.warnings -= std::min(gone.warnings, _filesLines.warnings);
+            gone = LineCounts();
             _filesRotating = true;
             _firstFile++;
         }
@@ -703,11 +737,15 @@ bool LogService::writeDeferred(const char *why)
     _lastFileBytes += written;
     _filesBytes += written;
     _fileWrites++;
-    uint32_t lines = 0;
-    for (size_t at = 0; at < written; at++)
-        lines += _writing[at] == '\n';
-    _fileLineCounts[_lastFile % FILE_SLOTS] += lines;
-    _filesLines += lines;
+    LineCounts added;
+    countLines(added, _writing, written, _writtenBefore);
+    LineCounts &ofFile = _fileLineCounts[_lastFile % FILE_SLOTS];
+    ofFile.lines += added.lines;
+    ofFile.errors += added.errors;
+    ofFile.warnings += added.warnings;
+    _filesLines.lines += added.lines;
+    _filesLines.errors += added.errors;
+    _filesLines.warnings += added.warnings;
     if (written != length)
     {
         _fileDropped++;
@@ -723,8 +761,9 @@ void LogService::removeFilesLocked()
     _firstFile = _lastFile + 1; // numbers go on: a download in progress does not start again
     _lastFileBytes = 0;
     _filesBytes = 0;
-    memset(_fileLineCounts, 0, sizeof(_fileLineCounts));
-    _filesLines = 0;
+    for (LineCounts &ofFile : _fileLineCounts)
+        ofFile = LineCounts();
+    _filesLines = LineCounts();
     _countFile = 1; // nothing left to count
     _countUntilFile = 0;
     _filesRotating = false;
@@ -902,8 +941,12 @@ void LogService::statusInto(JsonObject root)
         file["max_bytes"] = LOG_FILE_TOTAL_BYTES;
         file["writes"] = _fileWrites;
         file["dropped"] = _fileDropped;
-        if (_countFile > _countUntilFile) // not while the files a start found are still being counted
-            file["lines"] = _filesLines;
+        if (_countFile > _countUntilFile)
+        { // not while the files a start found are still being counted
+            file["lines"] = _filesLines.lines;
+            file["errors"] = _filesLines.errors;
+            file["warnings"] = _filesLines.warnings;
+        }
         file["since"] = _filesSince;
         file["rotating"] = _filesRotating;
     }

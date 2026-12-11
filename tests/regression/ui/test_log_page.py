@@ -13,6 +13,8 @@ from bench.events import EventStream
 pytestmark = pytest.mark.ui
 
 SETTINGS = "/rest/logSettings"
+STATUS = "/rest/log/status"
+FILE = "/rest/log/file"
 INFO, DEBUG = 3, 4
 LINES = "[data-testid=log-lines]"
 ROWS = LINES + " div[data-level]"
@@ -182,6 +184,16 @@ def test_settings_are_saved_from_the_page(webui, admin, dev_gg, log_settings):
     admin.get_by_text("Gets lines up to Error - the log level").first.wait_for(timeout=5000)
     admin.locator("[data-testid=log-level]").select_option(str(DEBUG))
 
+    # Verbose brings more lines of the gateway application only: said below the level
+    hint = admin.locator("[data-testid=log-verbose-hint]")
+    assert hint.count() == 0
+    if dev_gg.get(SETTINGS)["max_level"] >= 5:
+        admin.locator("[data-testid=log-level]").select_option("5")
+        hint.wait_for(timeout=5000)
+        assert "the libraries log up to Debug" in hint.inner_text()
+        admin.locator("[data-testid=log-level]").select_option(str(DEBUG))
+        hint.wait_for(state="detached", timeout=5000)
+
     # A syslog server needs an address
     admin.locator("[data-testid=log-syslog_level]").select_option(str(INFO))
     admin.locator("[data-testid=log-syslog-host]").wait_for(timeout=5000)
@@ -189,3 +201,40 @@ def test_settings_are_saved_from_the_page(webui, admin, dev_gg, log_settings):
     admin.locator("[data-testid=log-syslog-host]").fill("192.0.2.1")
     assert save.is_enabled()
     admin.locator("[data-testid=log-syslog_level]").select_option("0")
+
+
+def test_stored_log_tells_its_errors_and_warnings(webui, admin, dev_gg, log_settings):
+    """Flash Memory: nothing below the level while no log is stored. With a stored log the block tells how
+    many errors and warnings it holds and since when, next to the download and the delete button."""
+    if dev_gg.get(STATUS)["file"]["files"]:
+        pytest.skip("Dev-GG holds log files and this test deletes all of them - delete them yourself "
+                    "(System > Log) to have it run")
+    row = admin.locator("[data-testid=log-file-status]")
+
+    def text_of(part):
+        return " ".join(admin.locator(f"[data-testid=log-file-{part}]").inner_text().split())
+
+    try:
+        log_settings(level=INFO, file_level=INFO)
+        webui.goto(admin, "/system/log", "[data-testid=log-settings-save]")
+        assert row.count() == 0, "no log is stored yet"
+
+        warn(dev_gg, "stored")
+        row.wait_for(timeout=40000)
+        end = time.time() + 30
+        while True:
+            stored = dev_gg.get(STATUS)["file"]
+            wanted = ("%d error%s" % (stored["errors"], "" if stored["errors"] == 1 else "s"),
+                      "%d warning%s" % (stored["warnings"], "" if stored["warnings"] == 1 else "s"))
+            if stored["warnings"] > 0 and (text_of("errors"), text_of("warnings")) == wanted:
+                break
+            assert time.time() < end, "the page shows %r, the gateway holds %r" % (
+                (text_of("errors"), text_of("warnings")), wanted)
+            time.sleep(1)
+        assert text_of("detail").startswith("since ")
+        assert admin.locator("[data-testid=log-file-gauge]").inner_text().strip().endswith("%")
+        assert not re.search(r"\d\s*(B|KB|MB|bytes|lines|files)\b", row.inner_text()), "sizes and counts of lines are not told"
+    finally:
+        log_settings(file_level=0)
+        assert dev_gg.request("DELETE", FILE).status_code == 200
+    row.wait_for(state="detached", timeout=30000)

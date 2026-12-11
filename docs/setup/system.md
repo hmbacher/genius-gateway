@@ -188,7 +188,7 @@ The **Log Level** decides what the gateway logs at all - for the application and
 | Warning | ... and what is unusual |
 | Info | ... and what the gateway does: start, connections, changes to the settings, alarms. The default |
 | Debug | ... and details of the work, including those of the libraries (WiFi, HTTP server, MQTT) |
-| Verbose | ... and every step of the application. The libraries have nothing to add above Debug |
+| Verbose | ... and every step of the application. The libraries log up to Debug - the page says so when Verbose is chosen |
 
 A firmware you built yourself with fewer log lines (`CORE_DEBUG_LEVEL` below 5 in `platformio.ini`) offers the levels up to the one it was built with, here and for the outputs.
 
@@ -201,7 +201,13 @@ Each output takes the lines up to a level of its own, or none (**Off**). An outp
 
 **Serial Port** - the USB port of the gateway. Lines are printed as fast as the connected computer reads them. Without a reader none is printed and nothing waits; a reader that connects gets what the buffer still holds.
 
-**Files** - log lines in files on the gateway, which are still there after a restart or a power cut. Off by default. The files take up to 512 KB; the oldest lines make room for new ones. Once there are files, the page shows how much is stored; :tabler-download: saves all of it as one text file, :tabler-trash: removes the files. A factory reset removes them as well.
+**Flash Memory** - the log stored on the gateway, where it is still there after a restart or a power cut. Off by default. The stored log takes up to 512 KB. Once a log is stored, the page shows:
+
+- how many **errors** and **warnings** it holds - whether there is something worth a look - and since when it reaches back
+- a gauge with the share of the room that is used. When the room is used up, the gauge turns into a ring :tabler-repeat:: the log goes on and its oldest lines make room for new ones - nothing has to be deleted
+- :tabler-download: saves the stored log as one text file, :tabler-trash: deletes it
+
+A factory reset deletes the stored log as well.
 
 !!! warning "Not for good at Debug"
     Writing wears the flash memory. At Info the gateway writes a few lines a day, at Debug and Verbose all the time.

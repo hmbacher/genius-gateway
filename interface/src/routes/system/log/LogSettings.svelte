@@ -26,6 +26,8 @@
 	import IconFlash from '~icons/tabler/device-sd-card';
 	import IconSyslog from '~icons/tabler/server';
 	import IconRing from '~icons/tabler/repeat';
+	import IconError from '~icons/tabler/circle-x';
+	import IconWarning from '~icons/tabler/alert-triangle';
 	import { formatDateTime } from '$lib/utils/formatDate';
 	import type { Component } from 'svelte';
 
@@ -60,16 +62,13 @@
 		return at ? formatDateTime(new Date(+at[1], +at[2] - 1, +at[3], +at[4], +at[5])) : '';
 	});
 
-	/** "1,482 lines · since ..." - and the size, where the gauge no longer tells it. */
+	/** "since ..." and, if it happened, how many lines could not be stored. */
 	const storedDetail = $derived.by(() => {
 		if (!status) return '';
-		const file = status.file;
 		const parts: string[] = [];
-		if (file.rotating) parts.push(size(file.bytes));
-		if (file.lines !== undefined)
-			parts.push(`${file.lines.toLocaleString('en')} ${file.lines === 1 ? 'line' : 'lines'}`);
 		if (storedSince) parts.push(`since ${storedSince}`);
-		if (file.dropped > 0) parts.push(`${file.dropped.toLocaleString('en')} not written`);
+		if (status.file.dropped > 0)
+			parts.push(`${status.file.dropped.toLocaleString('en')} not written`);
 		return parts.join(' · ');
 	});
 
@@ -310,28 +309,40 @@
 			novalidate
 		>
 			<div class="flex flex-wrap items-center justify-between gap-2">
-				<div class="flex items-center gap-1 font-bold">
-					Log Level
-					<InfoPopover label="About the log level">
-						<p>
-							What the gateway logs at all - the application and the libraries it is built on alike.
-							Takes effect when saved, without a restart.
-						</p>
-						{#if maxLevel >= 4}
-							<p class="mt-2">
-								<b>Debug</b> and <b>Verbose</b> are for finding faults: they produce hundreds to thousands
-								of lines per minute, and the buffer of the gateway holds the last few hundred lines.
+				<div class="min-w-0 flex-1">
+					<div class="flex items-center gap-1 font-bold">
+						Log Level
+						<InfoPopover label="About the log level">
+							<p>
+								What the gateway logs at all - the application and the libraries it is built on
+								alike. Takes effect when saved, without a restart.
 							</p>
-						{/if}
-						{#if maxLevel < 5}
-							<p class="mt-2" data-testid="log-built-up-to">
-								This firmware was built with the log lines up to <b>{logLevelName(maxLevel)}</b> - there
-								is nothing to log above it.
-							</p>
-						{/if}
-					</InfoPopover>
+							{#if maxLevel >= 4}
+								<p class="mt-2">
+									<b>Debug</b> and <b>Verbose</b> are for finding faults: they produce hundreds to thousands
+									of lines per minute, and the buffer of the gateway holds the last few hundred lines.
+								</p>
+							{/if}
+							{#if maxLevel < 5}
+								<p class="mt-2" data-testid="log-built-up-to">
+									This firmware was built with the log lines up to <b>{logLevelName(maxLevel)}</b> -
+									there is nothing to log above it.
+								</p>
+							{/if}
+						</InfoPopover>
+					</div>
 				</div>
 				{@render levelSelect('level', maxLevel, false)}
+				{#if f.current.level >= 5}
+					<div class="w-full" transition:slide|local={{ duration: 200, easing: cubicOut }}>
+						<div class="alert alert-warning items-start gap-2 p-2" data-testid="log-verbose-hint">
+							<IconWarning class="mt-0.5 h-5 w-5 shrink-0" />
+							<span class="text-sm">
+								Only the gateway application logs at Verbose - the libraries log up to Debug.
+							</span>
+						</div>
+					</div>
+				{/if}
 			</div>
 
 			<div class="divider my-0">Outputs</div>
@@ -343,9 +354,9 @@
 
 			<div class="rounded-box bg-base-100 px-4 py-2">
 				{@render outputHead('file_level', IconFlash, 'Flash Memory', flashInfo)}
-				<!-- Said only when there is something to say: a stored log, or an output that is on and
-				     has not written yet -->
-				{#if status && (status.file.bytes > 0 || f.baseline.file_level > 0)}
+				<!-- Only when there is a stored log. No sizes: how many lines and since when is what a
+				     user can do something with; the gauge tells how much room is left -->
+				{#if status && status.file.bytes > 0}
 					<div
 						class="border-base-200 mt-2 flex items-center gap-3 border-t pt-2"
 						data-testid="log-file-status"
@@ -355,8 +366,8 @@
 						<div
 							class="tooltip tooltip-right shrink-0"
 							data-tip={status.file.rotating
-								? 'The oldest lines make room for new ones - nothing has to be deleted'
-								: 'Of the room for the log. Beyond it the oldest lines make room for new ones'}
+								? 'The log has reached its size: the oldest lines make room for new ones. Nothing has to be deleted'
+								: `${stored}% of the room for the log is used. Beyond it the oldest lines make room for new ones`}
 						>
 							<div
 								class="radial-progress text-primary text-xs font-semibold shadow-[inset_0_0_0_4px_var(--color-base-300)]"
@@ -377,50 +388,69 @@
 							</div>
 						</div>
 						<div class="min-w-0 flex-1">
-							<div class="font-bold">
-								{#if status.file.bytes === 0}
-									Nothing written yet
-								{:else if status.file.rotating}
-									Keeps the newest lines
+							<!-- First what the stored log holds that is worth a look - grey while there is none, in
+							     the colour of the text otherwise: no red and yellow, the card stays calm -,
+							     below it since when it reaches back -->
+							<div
+								class="flex flex-wrap items-center gap-x-4 font-bold"
+								data-testid="log-file-counts"
+							>
+								{#if status.file.errors === undefined || status.file.warnings === undefined}
+									<span class="opacity-50">...</span>
 								{:else}
-									{size(status.file.bytes)} of {size(status.file.max_bytes)}
+									{@const errors = status.file.errors}
+									{@const warnings = status.file.warnings}
+									<span
+										class="inline-flex items-center gap-1 {errors > 0 ? '' : 'opacity-50'}"
+										data-testid="log-file-errors"
+									>
+										<IconError class="h-5 w-5 shrink-0" />
+										{errors.toLocaleString('en')}
+										{errors === 1 ? 'error' : 'errors'}
+									</span>
+									<span
+										class="inline-flex items-center gap-1 {warnings > 0 ? '' : 'opacity-50'}"
+										data-testid="log-file-warnings"
+									>
+										<IconWarning class="h-5 w-5 shrink-0" />
+										{warnings.toLocaleString('en')}
+										{warnings === 1 ? 'warning' : 'warnings'}
+									</span>
 								{/if}
 							</div>
-							{#if status.file.bytes > 0}
+							{#if storedDetail}
 								<div class="text-sm opacity-75" data-testid="log-file-detail">{storedDetail}</div>
 							{/if}
 						</div>
-						{#if status.file.bytes > 0}
-							<span class="inline-flex flex-row">
-								<div class="tooltip tooltip-left" data-tip="Download the stored log">
-									<button
-										type="button"
-										class="btn btn-ghost btn-circle btn-sm"
-										aria-label="Download the stored log"
-										onclick={downloadFiles}
-										disabled={downloading}
-										data-testid="log-file-download"
-									>
-										{#if downloading}
-											<span class="loading loading-spinner h-5 w-5"></span>
-										{:else}
-											<IconDownload class="h-6 w-6" />
-										{/if}
-									</button>
-								</div>
-								<div class="tooltip tooltip-left" data-tip="Delete the stored log">
-									<button
-										type="button"
-										class="btn btn-ghost btn-circle btn-sm"
-										aria-label="Delete the stored log"
-										onclick={deleteFiles}
-										data-testid="log-file-delete"
-									>
-										<IconTrash class="text-error h-6 w-6" />
-									</button>
-								</div>
-							</span>
-						{/if}
+						<span class="inline-flex flex-row">
+							<div class="tooltip tooltip-left" data-tip="Download the stored log">
+								<button
+									type="button"
+									class="btn btn-ghost btn-circle btn-sm"
+									aria-label="Download the stored log"
+									onclick={downloadFiles}
+									disabled={downloading}
+									data-testid="log-file-download"
+								>
+									{#if downloading}
+										<span class="loading loading-spinner h-5 w-5"></span>
+									{:else}
+										<IconDownload class="h-6 w-6" />
+									{/if}
+								</button>
+							</div>
+							<div class="tooltip tooltip-left" data-tip="Delete the stored log">
+								<button
+									type="button"
+									class="btn btn-ghost btn-circle btn-sm"
+									aria-label="Delete the stored log"
+									onclick={deleteFiles}
+									data-testid="log-file-delete"
+								>
+									<IconTrash class="text-error h-6 w-6" />
+								</button>
+							</div>
+						</span>
 					</div>
 				{/if}
 			</div>
