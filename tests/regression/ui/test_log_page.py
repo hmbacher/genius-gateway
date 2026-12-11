@@ -164,8 +164,9 @@ def test_settings_are_saved_from_the_page(webui, admin, dev_gg, log_settings):
     webui.goto(admin, "/system/log", "[data-testid=log-settings-save]")
     save = admin.locator("[data-testid=log-settings-save]")
     assert save.is_disabled(), "nothing changed yet"
-    assert admin.locator("[data-testid=log-file_level] option").all_inner_texts() == [
-        "Off", "Error", "Warning", "Info", "Debug"], "the files take no verbose lines"
+    for output in ("serial_level", "file_level", "syslog_level"):
+        assert admin.locator(f"[data-testid=log-{output}] option").all_inner_texts() == [
+            "Off", "Error", "Warning", "Info", "Debug", "Verbose"], f"{output}: every level of the build, and off"
 
     admin.locator("[data-testid=log-level]").select_option(str(DEBUG))
     admin.locator("[data-testid=log-serial_level]").select_option("2")
