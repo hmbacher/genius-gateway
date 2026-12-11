@@ -151,6 +151,8 @@ def test_a_guest_reads_up_to_the_guest_level_and_has_no_settings(webui, guest, d
     assert shown(guest, "ui-not-for-guests").count() == 0
     assert guest.locator("[data-testid=log-settings-save]").count() == 0, "a guest has the log settings"
     assert guest.locator("[data-testid=log-show-level] option").all_inner_texts() == ["Error", "Warning", "Info"]
+    assert guest.locator("[data-testid=log-show-level]").input_value() == str(INFO), \
+        "the filter does not start at the highest level the guest gets"
 
     log_settings(guest_level=0)
     webui.goto(guest, "/system/log", "[data-testid=log-not-allowed]")

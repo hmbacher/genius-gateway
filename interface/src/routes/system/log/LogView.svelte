@@ -140,6 +140,9 @@
 			const arrived = Date.now();
 			const data = (await response.json()) as LogRead;
 			allowed = data.allowed;
+			// The filter starts at the highest level this user gets - a level that is not on offer would
+			// leave the field empty
+			if (allowed > 0 && showLevel > allowed) showLevel = allowed;
 			if (noteClock(data.now, arrived) && position > 0) {
 				restarted(); // the answer is for a number of the run before: ask again from the start
 				continue;

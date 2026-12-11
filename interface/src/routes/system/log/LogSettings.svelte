@@ -226,10 +226,12 @@
 							What the gateway logs at all - the application and the libraries it is built on alike.
 							Takes effect when saved, without a restart.
 						</p>
-						<p class="mt-2">
-							<b>Debug</b> and <b>Verbose</b> are for finding faults: they produce hundreds to thousands
-							of lines per minute, and the buffer of the gateway holds the last few hundred lines.
-						</p>
+						{#if maxLevel >= 4}
+							<p class="mt-2">
+								<b>Debug</b> and <b>Verbose</b> are for finding faults: they produce hundreds to thousands
+								of lines per minute, and the buffer of the gateway holds the last few hundred lines.
+							</p>
+						{/if}
 						{#if maxLevel < 5}
 							<p class="mt-2" data-testid="log-built-up-to">
 								This firmware was built with the log lines up to <b>{logLevelName(maxLevel)}</b> - there
