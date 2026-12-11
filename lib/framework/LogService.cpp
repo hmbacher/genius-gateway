@@ -26,6 +26,7 @@
 #define LOG_LINES_PER_EVENT 40      ///< Lines sent to the web interface in one event
 #define LOG_READ_LINES 200          ///< Lines one GET /rest/log returns at most ...
 #define LOG_READ_BYTES 24000        ///< ... and characters
+#define LOG_FILE_COUNT_BYTES 8192   ///< Of the files a start found, the task counts the lines of this much per pass
 #define LOG_SYSLOG_RETRY_MS 30000   ///< A server name that was not found is looked up again after this
 #define LOG_SYSLOG_REFRESH_MS 600000 ///< ... and one that was found, in case its address changed
 
@@ -297,6 +298,7 @@ void LogService::_task()
 
         serialPass();
         filePass();
+        countPass();
         syslogPass();
 
         if (++sinceStatus >= LOG_STATUS_EVENT_MS / LOG_TASK_PERIOD_MS)
@@ -561,6 +563,84 @@ void LogService::scanFiles()
         _filesBytes += size;
         any = true;
     }
+    if (any)
+    {
+        _countFile = _firstFile;
+        _countUntilFile = _lastFile;
+        _countOffset = 0;
+        _countLastBytes = _lastFileBytes;
+        _filesRotating = _lastFile - _firstFile + 1 >= LOG_FILE_TOTAL_BYTES / LOG_FILE_BYTES;
+    }
+}
+
+void LogService::countPass()
+{
+    Take files(_filesMutex);
+
+    // The time of the oldest line: the first line of the oldest file
+    if (_lastFile < _firstFile)
+    {
+        _filesSince[0] = 0;
+        _sinceFile = 0;
+    }
+    else if (_sinceFile != _firstFile)
+    {
+        char head[40] = "";
+        File file = _fs->open(fileName(_firstFile), FILE_READ);
+        const size_t length = file ? file.read((uint8_t *)head, sizeof(head) - 1) : 0;
+        file.close();
+        head[length] = 0;
+        _filesSince[0] = 0;
+        const char *end = strchr(head, ')'); // "I (2026-12-11 10:31:48.123) text"
+        if (length > 3 && head[1] == ' ' && head[2] == '(' && end != nullptr && (size_t)(end - head - 3) < sizeof(_filesSince))
+        {
+            memcpy(_filesSince, head + 3, end - head - 3);
+            _filesSince[end - head - 3] = 0;
+        }
+        _sinceFile = _firstFile;
+    }
+
+    // The lines of the files a start found, one piece per pass
+    if (_countFile < _firstFile)
+    { // removed meanwhile
+        _countFile = _firstFile;
+        _countOffset = 0;
+    }
+    if (_countFile > _countUntilFile)
+    {
+        if (_countBuffer != nullptr)
+        {
+            heap_caps_free(_countBuffer);
+            _countBuffer = nullptr;
+        }
+        return;
+    }
+    if (_countBuffer == nullptr)
+        _countBuffer = (char *)heap_caps_malloc_prefer(LOG_FILE_COUNT_BYTES, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
+    if (_countBuffer == nullptr)
+        return;
+    size_t most = LOG_FILE_COUNT_BYTES;
+    if (_countFile == _countUntilFile)
+        most = std::min(most, _countLastBytes > _countOffset ? _countLastBytes - _countOffset : 0);
+    size_t length = 0;
+    if (most > 0)
+    {
+        File file = _fs->open(fileName(_countFile), FILE_READ);
+        if (file && file.seek(_countOffset))
+            length = file.read((uint8_t *)_countBuffer, most);
+        file.close();
+    }
+    uint32_t lines = 0;
+    for (size_t at = 0; at < length; at++)
+        lines += _countBuffer[at] == '\n';
+    _fileLineCounts[_countFile % FILE_SLOTS] += lines;
+    _filesLines += lines;
+    _countOffset += length;
+    if (length < LOG_FILE_COUNT_BYTES)
+    { // the end of this file
+        _countFile++;
+        _countOffset = 0;
+    }
 }
 
 void LogService::toFile(const LogBuffer::Line &line)
@@ -600,6 +680,7 @@ bool LogService::writeDeferred(const char *why)
     { // a new file - and the oldest ones go until there is room for it
         _lastFile++;
         _lastFileBytes = 0;
+        _fileLineCounts[_lastFile % FILE_SLOTS] = 0;
         const uint32_t most = LOG_FILE_TOTAL_BYTES / LOG_FILE_BYTES;
         while (_firstFile < _lastFile &&
                (_lastFile - _firstFile + 1 > most || ESPFS.totalBytes() - ESPFS.usedBytes() < LOG_FILE_KEEP_FREE_BYTES))
@@ -610,6 +691,9 @@ bool LogService::writeDeferred(const char *why)
             file.close();
             _fs->remove(oldest);
             _filesBytes -= std::min(size, _filesBytes);
+            _filesLines -= std::min(_fileLineCounts[_firstFile % FILE_SLOTS], _filesLines);
+            _fileLineCounts[_firstFile % FILE_SLOTS] = 0;
+            _filesRotating = true;
             _firstFile++;
         }
     }
@@ -619,6 +703,11 @@ bool LogService::writeDeferred(const char *why)
     _lastFileBytes += written;
     _filesBytes += written;
     _fileWrites++;
+    uint32_t lines = 0;
+    for (size_t at = 0; at < written; at++)
+        lines += _writing[at] == '\n';
+    _fileLineCounts[_lastFile % FILE_SLOTS] += lines;
+    _filesLines += lines;
     if (written != length)
     {
         _fileDropped++;
@@ -634,6 +723,13 @@ void LogService::removeFilesLocked()
     _firstFile = _lastFile + 1; // numbers go on: a download in progress does not start again
     _lastFileBytes = 0;
     _filesBytes = 0;
+    memset(_fileLineCounts, 0, sizeof(_fileLineCounts));
+    _filesLines = 0;
+    _countFile = 1; // nothing left to count
+    _countUntilFile = 0;
+    _filesRotating = false;
+    _filesSince[0] = 0;
+    _sinceFile = 0;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -806,6 +902,10 @@ void LogService::statusInto(JsonObject root)
         file["max_bytes"] = LOG_FILE_TOTAL_BYTES;
         file["writes"] = _fileWrites;
         file["dropped"] = _fileDropped;
+        if (_countFile > _countUntilFile) // not while the files a start found are still being counted
+            file["lines"] = _filesLines;
+        file["since"] = _filesSince;
+        file["rotating"] = _filesRotating;
     }
 
     JsonObject syslog = root["syslog"].to<JsonObject>();

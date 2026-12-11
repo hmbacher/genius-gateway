@@ -888,7 +888,19 @@ export type LogStatus = {
 	from_isr: number;
 	limited: number;
 	serial: { skipped: number };
-	file: { files: number; bytes: number; max_bytes: number; writes: number; dropped: number };
+	file: {
+		files: number;
+		bytes: number;
+		max_bytes: number;
+		writes: number;
+		dropped: number;
+		/** Lines stored - missing while the gateway still counts those a start found. */
+		lines?: number;
+		/** Time of the oldest stored line as written there, "" if none. */
+		since: string;
+		/** The stored log reached its size: the oldest lines make room for new ones. */
+		rotating: boolean;
+	};
 	syslog: { address: string; sent: number; dropped: number };
 	event_lines: number;
 };

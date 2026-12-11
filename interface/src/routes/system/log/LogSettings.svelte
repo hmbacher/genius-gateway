@@ -22,6 +22,12 @@
 	import IconDownload from '~icons/tabler/download';
 	import IconTrash from '~icons/tabler/trash';
 	import IconCancel from '~icons/tabler/x';
+	import IconSerial from '~icons/tabler/usb';
+	import IconFlash from '~icons/tabler/device-sd-card';
+	import IconSyslog from '~icons/tabler/server';
+	import IconRing from '~icons/tabler/repeat';
+	import { formatDateTime } from '$lib/utils/formatDate';
+	import type { Component } from 'svelte';
 
 	type Form = Omit<LogSettings, 'max_level'>;
 
@@ -41,6 +47,31 @@
 	let maxLevel = $state(5);
 	let status = $state<LogStatus | null>(null);
 	let downloading = $state(false);
+
+	/** How much of the room for the stored log is used, in percent. */
+	const stored = $derived(
+		status && status.file.max_bytes > 0
+			? Math.min(100, Math.round((status.file.bytes * 100) / status.file.max_bytes))
+			: 0
+	);
+	/** The time of the oldest stored line - none while the gateway did not know the time when it wrote it. */
+	const storedSince = $derived.by(() => {
+		const at = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/.exec(status?.file.since ?? '');
+		return at ? formatDateTime(new Date(+at[1], +at[2] - 1, +at[3], +at[4], +at[5])) : '';
+	});
+
+	/** "1,482 lines · since ..." - and the size, where the gauge no longer tells it. */
+	const storedDetail = $derived.by(() => {
+		if (!status) return '';
+		const file = status.file;
+		const parts: string[] = [];
+		if (file.rotating) parts.push(size(file.bytes));
+		if (file.lines !== undefined)
+			parts.push(`${file.lines.toLocaleString('en')} ${file.lines === 1 ? 'line' : 'lines'}`);
+		if (storedSince) parts.push(`since ${storedSince}`);
+		if (file.dropped > 0) parts.push(`${file.dropped.toLocaleString('en')} not written`);
+		return parts.join(' · ');
+	});
 
 	const hostError = $derived(f.current.syslog_level > 0 && f.current.syslog_host.trim() === '');
 	const portError = $derived(
@@ -110,22 +141,22 @@
 			const url = URL.createObjectURL(await response.blob());
 			const link = document.createElement('a');
 			link.href = url;
-			link.download = 'log-files.txt';
+			link.download = 'log.txt';
 			document.body.appendChild(link);
 			link.click();
 			document.body.removeChild(link);
 			URL.revokeObjectURL(url);
 		} catch (error) {
 			console.error('Error downloading the log files:', error);
-			notifications.error('The log files could not be downloaded.', 3000);
+			notifications.error('The stored log could not be downloaded.', 3000);
 		}
 		downloading = false;
 	}
 
 	function deleteFiles() {
 		modals.open(ConfirmDialog, {
-			title: 'Delete log files',
-			message: 'All log files on the gateway are deleted. Delete them?',
+			title: 'Delete stored log',
+			message: 'The log stored in the flash memory of the gateway is deleted. Delete it?',
 			labels: {
 				cancel: { label: 'Abort', icon: IconCancel },
 				confirm: { label: 'Delete', icon: IconTrash }
@@ -135,10 +166,10 @@
 				try {
 					const response = await fetch('/rest/log/file', { method: 'DELETE', headers: headers() });
 					if (!response.ok) throw new Error(String(response.status));
-					notifications.success('Log files deleted.', 3000);
+					notifications.success('Stored log deleted.', 3000);
 				} catch (error) {
 					console.error('Error deleting the log files:', error);
-					notifications.error('The log files could not be deleted.', 3000);
+					notifications.error('The stored log could not be deleted.', 3000);
 				}
 				getStatus();
 			}
@@ -193,6 +224,66 @@
 	{/if}
 {/snippet}
 
+{#snippet serialInfo()}
+	<InfoPopover label="About the serial port">
+		<p>
+			The USB port of the gateway. Lines are printed as fast as a connected computer reads them;
+			without a reader none is printed and nothing waits.
+		</p>
+	</InfoPopover>
+{/snippet}
+
+{#snippet flashInfo()}
+	<InfoPopover label="About the log in the flash memory">
+		<p>
+			Log lines stored in the flash memory of the gateway: they are still there after a restart or a
+			power cut. Up to {status ? size(status.file.max_bytes) : '512 KB'} are kept; beyond that the oldest
+			lines make room for new ones - nothing has to be deleted.
+		</p>
+		<p class="mt-2">
+			Writing wears the flash memory. At <b>Debug</b> the gateway writes all the time - use it to find
+			a fault, not for good.
+		</p>
+	</InfoPopover>
+{/snippet}
+
+{#snippet syslogInfo()}
+	<InfoPopover label="About the syslog server">
+		<p>
+			Every line as a message to a syslog server in the network (UDP, RFC 5424). A line the network
+			does not take at once is not sent again.
+		</p>
+	</InfoPopover>
+{/snippet}
+
+<!-- The head of an output: its icon (grey while the output is off), its name and its level -->
+{#snippet outputHead(
+	key: 'serial_level' | 'file_level' | 'syslog_level',
+	Icon: Component<{ class?: string }>,
+	name: string,
+	info: import('svelte').Snippet
+)}
+	{@const on = f.current[key] > 0}
+	<div class="flex flex-wrap items-center gap-3">
+		<!-- No room for the icon beside name and level on a phone -->
+		<div
+			class="mask mask-hexagon hidden h-auto w-10 shrink-0 sm:block {on
+				? 'bg-primary'
+				: 'bg-base-300'}"
+		>
+			<Icon class="h-auto w-full scale-75 {on ? 'text-primary-content' : 'text-base-content/60'}" />
+		</div>
+		<div class="min-w-0 flex-1">
+			<div class="flex items-center gap-1 font-bold">
+				{name}
+				{@render info()}
+			</div>
+			{@render limited(f.current[key])}
+		</div>
+		{@render levelSelect(key, maxLevel, true)}
+	</div>
+{/snippet}
+
 <!-- The explanations open below their icons: they must not be cut off at the edge of the card -->
 <SettingsCard
 	collapsible={false}
@@ -245,155 +336,160 @@
 
 			<div class="divider my-0">Outputs</div>
 
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<div>
-					<div class="flex items-center gap-1 font-bold">
-						Serial Port
-						<InfoPopover label="About the serial port">
-							<p>
-								The USB port of the gateway. Lines are printed as fast as a connected computer reads
-								them; without a reader none is printed and nothing waits.
-							</p>
-						</InfoPopover>
-					</div>
-					{@render limited(f.current.serial_level)}
-				</div>
-				{@render levelSelect('serial_level', maxLevel, true)}
+			<!-- An output is a block: its level in the head, what belongs to it alone below -->
+			<div class="rounded-box bg-base-100 px-4 py-2">
+				{@render outputHead('serial_level', IconSerial, 'Serial Port', serialInfo)}
 			</div>
 
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<div class="min-w-0">
-					<div class="flex items-center gap-1 font-bold">
-						Files
-						<InfoPopover label="About the log files">
-							<p>
-								Log lines in files on the gateway: they are still there after a restart or a power
-								cut. The files take up to {status ? size(status.file.max_bytes) : '512 KB'}; the
-								oldest lines make room for new ones.
-							</p>
-							<p class="mt-2">
-								Writing wears the flash memory. At <b>Debug</b> the gateway writes all the time - use
-								it to find a fault, not for good.
-							</p>
-						</InfoPopover>
-					</div>
-					<!-- Said only when there is something to say: files on the gateway, or an output that is
-					     on and has not written yet -->
-					{#if status && (status.file.files > 0 || f.baseline.file_level > 0)}
-						<div class="text-sm opacity-75" data-testid="log-file-status">
-							{#if status.file.files === 0}
-								Nothing written yet
-							{:else}
-								{size(status.file.bytes)} stored in {status.file.files}
-								{status.file.files === 1 ? 'file' : 'files'}
-							{/if}
-							{#if status.file.dropped > 0}
-								- {status.file.dropped} lines not written
-							{/if}
-						</div>
-					{/if}
-					{@render limited(f.current.file_level)}
-				</div>
-				<div class="flex flex-wrap items-center justify-end gap-2">
-					{#if status && status.file.files > 0}
-						<div class="tooltip tooltip-left" data-tip="Download the log files">
-							<button
-								type="button"
-								class="btn btn-primary btn-md"
-								aria-label="Download the log files"
-								onclick={downloadFiles}
-								disabled={downloading}
-								data-testid="log-file-download"
+			<div class="rounded-box bg-base-100 px-4 py-2">
+				{@render outputHead('file_level', IconFlash, 'Flash Memory', flashInfo)}
+				<!-- Said only when there is something to say: a stored log, or an output that is on and
+				     has not written yet -->
+				{#if status && (status.file.bytes > 0 || f.baseline.file_level > 0)}
+					<div
+						class="border-base-200 mt-2 flex items-center gap-3 border-t pt-2"
+						data-testid="log-file-status"
+					>
+						<!-- Never a warning colour and no "100%": a log that reached its size is not full,
+						     it goes on and lets its oldest lines go -->
+						<div
+							class="tooltip tooltip-right shrink-0"
+							data-tip={status.file.rotating
+								? 'The oldest lines make room for new ones - nothing has to be deleted'
+								: 'Of the room for the log. Beyond it the oldest lines make room for new ones'}
+						>
+							<div
+								class="radial-progress text-primary text-xs font-semibold shadow-[inset_0_0_0_4px_var(--color-base-300)]"
+								style="--value:{status.file.rotating
+									? 100
+									: stored}; --size:2.75rem; --thickness:4px;"
+								role="progressbar"
+								aria-valuenow={status.file.rotating ? 100 : stored}
+								aria-valuemin="0"
+								aria-valuemax="100"
+								data-testid="log-file-gauge"
 							>
-								{#if downloading}
-									<span class="loading loading-spinner h-6 w-6"></span>
+								{#if status.file.rotating}
+									<IconRing class="h-5 w-5" />
 								{:else}
-									<IconDownload class="h-6 w-6" />
+									<span class="text-base-content">{stored}%</span>
 								{/if}
-							</button>
+							</div>
 						</div>
-						<div class="tooltip tooltip-left" data-tip="Delete the log files">
-							<button
-								type="button"
-								class="btn btn-error btn-md"
-								aria-label="Delete the log files"
-								onclick={deleteFiles}
-								data-testid="log-file-delete"
-							>
-								<IconTrash class="h-6 w-6" />
-							</button>
-						</div>
-					{/if}
-					{@render levelSelect('file_level', maxLevel, true)}
-				</div>
-			</div>
-
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<div class="min-w-0">
-					<div class="flex items-center gap-1 font-bold">
-						Syslog Server
-						<InfoPopover label="About the syslog server">
-							<p>
-								Every line as a message to a syslog server in the network (UDP, RFC 5424). A line
-								the network does not take at once is not sent again.
-							</p>
-						</InfoPopover>
-					</div>
-					{#if status && f.baseline.syslog_level > 0}
-						<div class="text-sm opacity-75" data-testid="log-syslog-status">
-							{#if status.syslog.address}
-								Sending to {status.syslog.address} - {status.syslog.sent} lines sent{#if status.syslog.dropped > 0},
-									{status.syslog.dropped} not sent{/if}
-							{:else}
-								Server not found yet
+						<div class="min-w-0 flex-1">
+							<div class="font-bold">
+								{#if status.file.bytes === 0}
+									Nothing written yet
+								{:else if status.file.rotating}
+									Keeps the newest lines
+								{:else}
+									{size(status.file.bytes)} of {size(status.file.max_bytes)}
+								{/if}
+							</div>
+							{#if status.file.bytes > 0}
+								<div class="text-sm opacity-75" data-testid="log-file-detail">{storedDetail}</div>
 							{/if}
 						</div>
-					{/if}
-					{@render limited(f.current.syslog_level)}
-				</div>
-				{@render levelSelect('syslog_level', maxLevel, true)}
+						{#if status.file.bytes > 0}
+							<span class="inline-flex flex-row">
+								<div class="tooltip tooltip-left" data-tip="Download the stored log">
+									<button
+										type="button"
+										class="btn btn-ghost btn-circle btn-sm"
+										aria-label="Download the stored log"
+										onclick={downloadFiles}
+										disabled={downloading}
+										data-testid="log-file-download"
+									>
+										{#if downloading}
+											<span class="loading loading-spinner h-5 w-5"></span>
+										{:else}
+											<IconDownload class="h-6 w-6" />
+										{/if}
+									</button>
+								</div>
+								<div class="tooltip tooltip-left" data-tip="Delete the stored log">
+									<button
+										type="button"
+										class="btn btn-ghost btn-circle btn-sm"
+										aria-label="Delete the stored log"
+										onclick={deleteFiles}
+										data-testid="log-file-delete"
+									>
+										<IconTrash class="text-error h-6 w-6" />
+									</button>
+								</div>
+							</span>
+						{/if}
+					</div>
+				{/if}
 			</div>
-			{#if f.current.syslog_level > 0 || f.isDirty('syslog_host') || f.isDirty('syslog_port')}
-				<!-- Indented on both sides: these belong to the output above, not to the card -->
-				<div
-					class="flex flex-wrap gap-2 px-4"
-					transition:slide|local={{ duration: 300, easing: cubicOut }}
-				>
-					<div class="min-w-0 flex-1">
-						<label class="label" for="syslog-host">Server</label>
-						<DirtyField dirty={f.isDirty('syslog_host')} onrevert={() => f.revert('syslog_host')}>
-							<input
-								type="text"
-								id="syslog-host"
-								class="input w-full pr-10 {hostError ? 'border-error border-2' : ''}"
-								maxlength="253"
-								placeholder="Name or IP address"
-								bind:value={f.current.syslog_host}
-								data-testid="log-syslog-host"
-							/>
-						</DirtyField>
-						<FieldError
-							show={hostError}
-							message="Please enter the name or the address of the server."
-						/>
+
+			<div class="rounded-box bg-base-100 px-4 py-2">
+				{@render outputHead('syslog_level', IconSyslog, 'Syslog Server', syslogInfo)}
+				{#if f.current.syslog_level > 0 || f.isDirty('syslog_host') || f.isDirty('syslog_port')}
+					<div
+						class="border-base-200 mt-2 border-t pt-1 pb-1"
+						transition:slide|local={{ duration: 300, easing: cubicOut }}
+					>
+						<!-- "fieldset" as in the other forms: it sets the size of the field labels -->
+						<div class="fieldset">
+							<div class="flex flex-wrap gap-2">
+								<div class="min-w-0 flex-1">
+									<label class="label" for="syslog-host">Server</label>
+									<DirtyField
+										dirty={f.isDirty('syslog_host')}
+										onrevert={() => f.revert('syslog_host')}
+									>
+										<input
+											type="text"
+											id="syslog-host"
+											class="input w-full pr-10 {hostError ? 'border-error border-2' : ''}"
+											maxlength="253"
+											placeholder="Name or IP address"
+											bind:value={f.current.syslog_host}
+											data-testid="log-syslog-host"
+										/>
+									</DirtyField>
+									<FieldError
+										show={hostError}
+										message="Please enter the name or the address of the server."
+									/>
+								</div>
+								<div class="w-32">
+									<label class="label" for="syslog-port">Port</label>
+									<DirtyField
+										dirty={f.isDirty('syslog_port')}
+										onrevert={() => f.revert('syslog_port')}
+									>
+										<input
+											type="number"
+											id="syslog-port"
+											class="input w-full pr-10 {portError ? 'border-error border-2' : ''}"
+											min="1"
+											max="65535"
+											bind:value={f.current.syslog_port}
+											data-testid="log-syslog-port"
+										/>
+									</DirtyField>
+									<FieldError show={portError} message="1 to 65535" />
+								</div>
+							</div>
+						</div>
+						{#if status && f.baseline.syslog_level > 0}
+							<div class="mt-1 text-sm opacity-75" data-testid="log-syslog-status">
+								{#if status.syslog.address}
+									Sending to {status.syslog.address} · {status.syslog.sent.toLocaleString('en')}
+									{status.syslog.sent === 1 ? 'line' : 'lines'} sent{#if status.syslog.dropped > 0}
+										· {status.syslog.dropped.toLocaleString('en')} not sent{/if}
+								{:else}
+									Server not found yet
+								{/if}
+							</div>
+						{/if}
 					</div>
-					<div class="w-32">
-						<label class="label" for="syslog-port">Port</label>
-						<DirtyField dirty={f.isDirty('syslog_port')} onrevert={() => f.revert('syslog_port')}>
-							<input
-								type="number"
-								id="syslog-port"
-								class="input w-full pr-10 {portError ? 'border-error border-2' : ''}"
-								min="1"
-								max="65535"
-								bind:value={f.current.syslog_port}
-								data-testid="log-syslog-port"
-							/>
-						</DirtyField>
-						<FieldError show={portError} message="1 to 65535" />
-					</div>
-				</div>
-			{/if}
+				{/if}
+			</div>
 
 			{#if page.data.features.security}
 				<div class="divider my-0">Web Interface</div>

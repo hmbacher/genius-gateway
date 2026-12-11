@@ -173,6 +173,18 @@ private:
     size_t _lastFileBytes = 0;
     size_t _filesBytes = 0;
     uint32_t _fileWrites = 0;
+    // The lines in the files, counted per file: a file that goes takes its lines along. What a
+    // start finds is counted by the task, piece by piece - nobody waits for it.
+    static constexpr uint32_t FILE_SLOTS = LOG_FILE_TOTAL_BYTES / LOG_FILE_BYTES + 1;
+    uint32_t _fileLineCounts[FILE_SLOTS] = {};
+    uint32_t _filesLines = 0;
+    uint32_t _countFile = 1, _countUntilFile = 0; ///< Files still to be counted; none if first > until
+    size_t _countOffset = 0;
+    size_t _countLastBytes = 0;   ///< Of the newest file found: what it held then - what came later is counted as written
+    char *_countBuffer = nullptr; ///< The task's, while it counts
+    bool _filesRotating = false;  ///< The files reached their size: the oldest lines make room for new ones
+    char _filesSince[24] = "";    ///< Time of the oldest line in the files, as it is written there
+    uint32_t _sinceFile = 0;      ///< The file _filesSince was read from; 0: none
 
     // Syslog
     int _syslogSocket = -1;
@@ -197,6 +209,7 @@ private:
     void filePass();
     void toFile(const LogBuffer::Line &line);
     void scanFiles();
+    void countPass();
     void removeFilesLocked();
     String fileName(uint32_t number);
     void syslogPass();

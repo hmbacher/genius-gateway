@@ -341,6 +341,36 @@ def test_files_take_lines_and_are_downloaded_and_deleted(dev_gg, guest_gg, log_s
     assert "into-the-file" not in dev_gg.request("GET", FILE).text
 
 
+def test_lines_in_the_files_are_counted_also_after_a_restart(dev_gg, log_settings):
+    """The status tells how many lines the files hold and since when. After a restart the gateway counts what
+    it finds, in the background: the number is missing until it is done, then it is the one of the download."""
+    if dev_gg.get(STATUS)["file"]["files"]:
+        pytest.skip("Dev-GG holds log files and this test deletes all of them - delete them yourself "
+                    "(System > Log) to have it run")
+    try:
+        log_settings(level=INFO, file_level=INFO)
+        provoke(dev_gg, "counted")
+        assert wait_for(lambda: dev_gg.get(STATUS)["file"].get("lines", 0) > 0, timeout=30), "no line counted"
+        status = dev_gg.get(STATUS)["file"]
+        assert status["rotating"] is False
+        assert re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}$|\+\d+\.\d{3}$", status["since"]), status["since"]
+        assert status["lines"] <= len(dev_gg.request("GET", FILE).text.splitlines())
+
+        log_settings(file_level=0)  # nothing is added from here on - what is not written yet still is
+        time.sleep(12)
+        before = dev_gg.get(STATUS)["file"]
+        assert before["lines"] == len(dev_gg.request("GET", FILE).text.splitlines())
+        dev_gg.restart()
+        assert wait_for(lambda: "lines" in dev_gg.get(STATUS)["file"], timeout=60), "the files are not counted"
+        after = dev_gg.get(STATUS)["file"]
+        assert (after["lines"], after["bytes"], after["since"]) == (before["lines"], before["bytes"], before["since"])
+    finally:
+        log_settings(file_level=0)
+        assert dev_gg.request("DELETE", FILE).status_code == 200
+    gone = dev_gg.get(STATUS)["file"]
+    assert (gone["lines"], gone["since"], gone["rotating"]) == (0, "", False)
+
+
 # --- syslog -------------------------------------------------------------------------------------------------
 
 def test_lines_are_sent_to_a_syslog_server(dev_gg, log_settings):
