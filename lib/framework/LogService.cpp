@@ -168,6 +168,7 @@ void LogSettings::read(LogSettings &settings, JsonObject &root)
     root["syslog_port"] = settings.syslogPort;
     root["guest_level"] = settings.guestLevel;
     root["file_max_level"] = LOG_FILE_MAX_LEVEL; // read only: what the interface offers
+    root["syslog_max_level"] = LOG_SYSLOG_MAX_LEVEL;
 }
 
 StateUpdateResult LogSettings::update(JsonObject &root, LogSettings &settings, const String &originId)
@@ -184,7 +185,7 @@ StateUpdateResult LogSettings::update(JsonObject &root, LogSettings &settings, c
     auto within = [](int value, int lowest, int highest)
     { return value >= lowest && value <= highest; };
     if (!within(level, ESP_LOG_ERROR, ESP_LOG_VERBOSE) || !within(serialLevel, 0, ESP_LOG_VERBOSE) ||
-        !within(fileLevel, 0, LOG_FILE_MAX_LEVEL) || !within(syslogLevel, 0, ESP_LOG_VERBOSE) ||
+        !within(fileLevel, 0, LOG_FILE_MAX_LEVEL) || !within(syslogLevel, 0, LOG_SYSLOG_MAX_LEVEL) ||
         !within(guestLevel, 0, ESP_LOG_VERBOSE) || syslogPort < 1 || syslogPort > 65535 || syslogHost.length() > 253 ||
         syslogHost.indexOf(' ') >= 0)
     {
@@ -391,24 +392,53 @@ void LogService::filePass()
         return;
     }
     // The lines wait in the ring until the block has room for them: the writer task takes the block
-    // when it gets to it, which is not at once while it writes something else. Lines are lost only
-    // when the ring gives them up before (counted).
-    uint32_t skipped = 0;
+    // when it gets to it, which is not at once while it writes something else. A line is left out
+    // only when the ring is about to give it up and the block still has no room - or when the ring
+    // gave it up before this task got to it. Both are counted, and the file says where lines are
+    // missing. Lines above the level of the files are stepped over inside the ring.
+    auto blockIsFull = [this]()
+    {
+        Take block(_blockMutex);
+        return LOG_FILE_BLOCK_BYTES - _blockUsed < 2 * (LOG_LINE_MAX + 40); // a line of any length, its time, and a note
+    };
+    uint32_t missed = 0;
     bool full = false;
     for (int n = 0; n < LOG_LINES_PER_PASS; n++)
     {
-        {
-            Take block(_blockMutex);
-            full = LOG_FILE_BLOCK_BYTES - _blockUsed < LOG_LINE_MAX + 40; // a line of any length and its time
-        }
-        if (full || !LogBuffer::read(_fileCursor, _line, &skipped))
+        full = blockIsFull();
+        if (full && !LogBuffer::closeToLoss(_fileCursor))
             break;
-        if (_line.level > fileLevel)
+        if (!LogBuffer::read(_fileCursor, _line, &missed, fileLevel))
+            break;
+        _fileDropped += missed;
+        _fileMissing += missed;
+        missed = 0;
+        if (full && !LogBuffer::closeToLoss(_fileCursor))
+        { // what was close to being lost were lines above the level of the files: this one can wait
+            LogBuffer::unread(_fileCursor, _line);
+            break;
+        }
+        if (full)
+        {
+            _fileDropped++;
+            _fileMissing++;
             continue;
+        }
+        if (_fileMissing > 0)
+        {
+            LogBuffer::Line &note = _noteLine;
+            note.level = ESP_LOG_WARN;
+            note.ms = _line.ms;
+            note.length = snprintf(note.text, sizeof(note.text), "%s: %lu lines are missing here - they came faster than they could be written",
+                                   TAG, (unsigned long)_fileMissing);
+            _fileMissing = 0;
+            toFile(note);
+        }
         makePrintable(_line.text);
         toFile(_line);
     }
-    _fileDropped += skipped;
+    _fileDropped += missed;
+    _fileMissing += missed;
     if (_blockTouched || full)
     {
         _blockTouched = false;
@@ -456,10 +486,8 @@ void LogService::serialPass()
     {
         if (_serialOutSent >= _serialOutLength)
         { // the next line
-            if (!LogBuffer::read(_serialCursor, _line, &_serialSkipped))
+            if (!LogBuffer::read(_serialCursor, _line, &_serialSkipped, level))
                 return;
-            if (_line.level > level)
-                continue;
             _serialOutSent = 0;
             _serialOutLength = 0;
             if (_serialSkipped > 0)

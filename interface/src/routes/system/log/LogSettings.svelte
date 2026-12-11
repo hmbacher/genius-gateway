@@ -23,7 +23,7 @@
 	import IconTrash from '~icons/tabler/trash';
 	import IconCancel from '~icons/tabler/x';
 
-	type Form = Omit<LogSettings, 'file_max_level'>;
+	type Form = Omit<LogSettings, 'file_max_level' | 'syslog_max_level'>;
 
 	const defaults: Form = {
 		level: 3,
@@ -38,6 +38,7 @@
 	const f = createDirtyState<Form>({ ...defaults });
 	let settingsLoaded = $state(false);
 	let fileMaxLevel = $state(4);
+	let syslogMaxLevel = $state(4);
 	let status = $state<LogStatus | null>(null);
 	let downloading = $state(false);
 
@@ -56,8 +57,9 @@
 	}
 
 	function adopt(settings: LogSettings) {
-		const { file_max_level, ...form } = settings;
+		const { file_max_level, syslog_max_level, ...form } = settings;
 		if (file_max_level !== undefined) fileMaxLevel = file_max_level;
+		if (syslog_max_level !== undefined) syslogMaxLevel = syslog_max_level;
 		f.reset(form);
 	}
 
@@ -316,7 +318,8 @@
 						<InfoPopover label="About the syslog server">
 							<p>
 								Every line as a message to a syslog server in the network (UDP, RFC 5424). A line
-								the network does not take at once is not sent again.
+								the network does not take at once is not sent again. Verbose lines are not sent:
+								sending one makes the network log more of them.
 							</p>
 						</InfoPopover>
 					</div>
@@ -332,7 +335,7 @@
 					{/if}
 					{@render limited(f.current.syslog_level)}
 				</div>
-				{@render levelSelect('syslog_level', 5, true)}
+				{@render levelSelect('syslog_level', syslogMaxLevel, true)}
 			</div>
 			{#if f.current.syslog_level > 0 || f.isDirty('syslog_host') || f.isDirty('syslog_port')}
 				<div

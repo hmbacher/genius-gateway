@@ -39,6 +39,7 @@ namespace
     Ring now = {0, 0, 0};
     uint32_t oldestSeq = 1, nextSeq = 1;
     uint32_t stored[6] = {0};
+    uint32_t goneOf[6] = {0}; ///< Lines the ring gave up, by level
     uint32_t overwritten = 0, cut = 0;
     portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -114,12 +115,15 @@ namespace
     }
 
     /// Under the lock: append one line to a ring; a full ring gives up its oldest lines. Returns how many.
-    uint32_t push(uint8_t *data, size_t size, Ring &r, int level, uint32_t ms, const char *text, size_t length)
+    uint32_t push(uint8_t *data, size_t size, Ring &r, int level, uint32_t ms, const char *text, size_t length,
+                  uint32_t *goneByLevel = nullptr)
     {
         uint32_t gone = 0;
         while (size - r.used < length + LOG_ENTRY_HEADER)
         {
             size_t old = data[r.tail] | ((size_t)data[(r.tail + 1) % size] << 8);
+            if (goneByLevel != nullptr)
+                goneByLevel[data[(r.tail + 2) % size] % 6]++;
             r.tail = (r.tail + LOG_ENTRY_HEADER + old) % size;
             r.used -= LOG_ENTRY_HEADER + old;
             gone++;
@@ -142,7 +146,7 @@ namespace
     /// Under the lock: store one complete line
     void store(int level, uint32_t ms, const char *text, size_t length, bool keep = true)
     {
-        const uint32_t gone = push(ring, ringSize, now, level, ms, text, length);
+        const uint32_t gone = push(ring, ringSize, now, level, ms, text, length, goneOf);
         oldestSeq += gone;
         overwritten += gone;
         nextSeq++;
@@ -591,6 +595,7 @@ LogBuffer::Cursor LogBuffer::start()
     portENTER_CRITICAL(&lock);
     cursor.seq = oldestSeq;
     cursor.offset = now.tail;
+    memcpy(cursor.passed, goneOf, sizeof(cursor.passed));
     portEXIT_CRITICAL(&lock);
     return cursor;
 }
@@ -609,10 +614,12 @@ LogBuffer::Cursor LogBuffer::from(uint32_t seq)
         {
             cursor.seq = oldestSeq;
             cursor.offset = now.tail;
+            memcpy(cursor.passed, goneOf, sizeof(cursor.passed));
         }
         for (int i = 0; i < 16 && cursor.seq < seq && cursor.seq < nextSeq; i++)
         {
             const size_t length = ring[cursor.offset] | ((size_t)ring[(cursor.offset + 1) % ringSize] << 8);
+            cursor.passed[ring[(cursor.offset + 2) % ringSize] % 6]++;
             cursor.offset = (cursor.offset + LOG_ENTRY_HEADER + length) % ringSize;
             cursor.seq++;
         }
@@ -622,49 +629,88 @@ LogBuffer::Cursor LogBuffer::from(uint32_t seq)
     return cursor;
 }
 
+void LogBuffer::unread(Cursor &cursor, const Line &line)
+{
+    if (ring == nullptr || cursor.seq != line.seq + 1)
+        return;
+    cursor.offset = (cursor.offset + ringSize - (LOG_ENTRY_HEADER + line.length) % ringSize) % ringSize;
+    cursor.seq = line.seq;
+    cursor.passed[line.level % 6]--;
+}
+
 LogBuffer::Cursor LogBuffer::end()
 {
     Cursor cursor;
     portENTER_CRITICAL(&lock);
     cursor.seq = nextSeq;
     cursor.offset = now.head;
+    memcpy(cursor.passed, stored, sizeof(cursor.passed));
     portEXIT_CRITICAL(&lock);
     return cursor;
 }
 
-bool LogBuffer::read(Cursor &cursor, Line &line, uint32_t *skipped)
+bool LogBuffer::read(Cursor &cursor, Line &line, uint32_t *skipped, int highest)
 {
     if (ring == nullptr)
         return false;
-    bool got = false;
-    portENTER_CRITICAL(&lock);
-    if (cursor.seq < oldestSeq)
-    { // the ring gave up what this reader had not read yet
-        if (skipped != nullptr)
-            *skipped += oldestSeq - cursor.seq;
-        cursor.seq = oldestSeq;
-        cursor.offset = now.tail;
-    }
-    else if (cursor.seq > nextSeq)
-    { // a cursor from before a restart of the numbering: from the oldest line on
-        cursor.seq = oldestSeq;
-        cursor.offset = now.tail;
-    }
-    if (cursor.seq < nextSeq)
+    for (;;)
     {
-        const size_t at = entryAt(ring, ringSize, cursor.offset, line);
-        const size_t length = line.length;
-        line.seq = cursor.seq;
-        const size_t first = ringSize - at < length ? ringSize - at : length;
-        memcpy(line.text, ring + at, first);
-        memcpy(line.text + first, ring, length - first);
-        line.text[length] = 0;
-        cursor.offset = (at + length) % ringSize;
-        cursor.seq++;
-        got = true;
+        bool got = false;
+        portENTER_CRITICAL(&lock);
+        if (cursor.seq < oldestSeq)
+        { // the ring gave up what this reader had not read yet: what it gave up since the reader's line
+            if (skipped != nullptr)
+                for (int level = ESP_LOG_ERROR; level <= highest && level <= ESP_LOG_VERBOSE; level++)
+                    if (goneOf[level] > cursor.passed[level])
+                        *skipped += goneOf[level] - cursor.passed[level];
+            memcpy(cursor.passed, goneOf, sizeof(cursor.passed));
+            cursor.seq = oldestSeq;
+            cursor.offset = now.tail;
+        }
+        else if (cursor.seq > nextSeq)
+        { // a cursor from before a restart of the numbering: from the oldest line on
+            memcpy(cursor.passed, goneOf, sizeof(cursor.passed));
+            cursor.seq = oldestSeq;
+            cursor.offset = now.tail;
+        }
+        // A few lines above the level are stepped over per turn: no task waits long for the lock
+        for (int i = 0; i < 16 && !got && cursor.seq < nextSeq; i++)
+        {
+            const size_t at = entryAt(ring, ringSize, cursor.offset, line);
+            const size_t length = line.length;
+            if (line.level <= highest)
+            {
+                line.seq = cursor.seq;
+                const size_t first = ringSize - at < length ? ringSize - at : length;
+                memcpy(line.text, ring + at, first);
+                memcpy(line.text + first, ring, length - first);
+                line.text[length] = 0;
+                got = true;
+            }
+            cursor.passed[line.level % 6]++;
+            cursor.offset = (at + length) % ringSize;
+            cursor.seq++;
+        }
+        const bool more = cursor.seq < nextSeq;
+        portEXIT_CRITICAL(&lock);
+        if (got || !more)
+            return got;
+    }
+}
+
+bool LogBuffer::closeToLoss(const Cursor &cursor)
+{
+    if (ring == nullptr)
+        return false;
+    portENTER_CRITICAL(&lock);
+    bool close = cursor.seq < oldestSeq;
+    if (!close && cursor.seq < nextSeq)
+    {
+        const size_t newer = (now.head + ringSize - cursor.offset) % ringSize; // 0: the whole ring
+        close = newer == 0 || newer > ringSize / 4 * 3;
     }
     portEXIT_CRITICAL(&lock);
-    return got;
+    return close;
 }
 
 void LogBuffer::add(esp_log_level_t level, const char *text)

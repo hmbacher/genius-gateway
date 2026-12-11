@@ -53,6 +53,13 @@
 #define LOG_FILE_BYTES (64 * 1024)
 #endif
 /// The highest level the files take. Debug: what the libraries log at verbose would wear the flash for nothing.
+#ifndef LOG_SYSLOG_MAX_LEVEL
+/// The highest level sent to the syslog server. Not verbose: for every datagram sent the network
+/// stack logs about five verbose lines, which would be the next five datagrams - measured: 970
+/// lines a second on an idle gateway instead of 175.
+#define LOG_SYSLOG_MAX_LEVEL 4
+#endif
+
 #ifndef LOG_FILE_MAX_LEVEL
 #define LOG_FILE_MAX_LEVEL 4
 #endif
@@ -98,7 +105,7 @@ public:
     uint8_t level = FACTORY_LOG_LEVEL;              ///< What the firmware logs at all (1-5)
     uint8_t serialLevel = FACTORY_LOG_SERIAL_LEVEL; ///< Of that, what goes to the serial port (0-5)
     uint8_t fileLevel = FACTORY_LOG_FILE_LEVEL;     ///< ... to the files (0-LOG_FILE_MAX_LEVEL)
-    uint8_t syslogLevel = FACTORY_LOG_SYSLOG_LEVEL; ///< ... to the syslog server (0-5)
+    uint8_t syslogLevel = FACTORY_LOG_SYSLOG_LEVEL; ///< ... to the syslog server (0-LOG_SYSLOG_MAX_LEVEL)
     String syslogHost = FACTORY_LOG_SYSLOG_HOST;
     uint16_t syslogPort = FACTORY_LOG_SYSLOG_PORT;
     uint8_t guestLevel = FACTORY_LOG_GUEST_LEVEL; ///< ... users without administrator rights may read (0-5)
@@ -153,6 +160,7 @@ private:
 
     TaskHandle_t _taskHandle = nullptr;
     LogBuffer::Line _line; ///< The task's
+    LogBuffer::Line _noteLine; ///< ... and one for what the task itself has to say in a file
 
     // Serial port
     LogBuffer::Cursor _serialCursor;
@@ -170,6 +178,7 @@ private:
     size_t _blockUsed = 0;
     bool _blockTouched = false;
     uint32_t _fileDropped = 0;
+    uint32_t _fileMissing = 0; ///< Of them: not yet told in the file
     uint32_t _firstFile = 1, _lastFile = 0; ///< Numbers of the oldest and the newest file; none if first > last
     size_t _lastFileBytes = 0;
     size_t _filesBytes = 0;

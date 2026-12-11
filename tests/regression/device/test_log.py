@@ -34,7 +34,7 @@ FILE_LINE = re.compile(r"^[EWIDV] \((\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}|\+\d+
 
 def writable(settings):
     """The settings without what the gateway only reports."""
-    return {k: v for k, v in settings.items() if k != "file_max_level"}
+    return {k: v for k, v in settings.items() if not k.endswith("_max_level")}
 
 
 @pytest.fixture
@@ -89,6 +89,7 @@ def test_settings_are_for_administrators(dev_gg, guest_gg, anonymous_gg):
     assert set(writable(settings)) == {"level", "serial_level", "file_level", "syslog_level", "syslog_host",
                                        "syslog_port", "guest_level"}
     assert settings["file_max_level"] == DEBUG, "the files take up to debug"
+    assert settings["syslog_max_level"] == DEBUG, "the syslog server gets up to debug"
     for other in (guest_gg, anonymous_gg):
         assert other.request("GET", SETTINGS).status_code in REFUSED
         assert other.request("POST", SETTINGS, json=writable(settings)).status_code in REFUSED
@@ -100,7 +101,7 @@ def test_settings_are_for_administrators(dev_gg, guest_gg, anonymous_gg):
 
 
 @pytest.mark.parametrize("wrong", [
-    {"level": 0}, {"level": 6}, {"serial_level": 6}, {"file_level": 5}, {"syslog_level": -1}, {"guest_level": 6},
+    {"level": 0}, {"level": 6}, {"serial_level": 6}, {"file_level": 5}, {"syslog_level": -1}, {"syslog_level": 5}, {"guest_level": 6},
     {"syslog_port": 0}, {"syslog_port": 70000}, {"syslog_level": INFO, "syslog_host": ""},
     {"syslog_host": "two words"},
 ])

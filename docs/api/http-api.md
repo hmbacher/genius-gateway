@@ -1429,16 +1429,18 @@ Levels are numbers everywhere: `1` error, `2` warning, `3` info, `4` debug, `5` 
   "syslog_host": "",
   "syslog_port": 514,
   "guest_level": 3,
-  "file_max_level": 4
+  "file_max_level": 4,
+  "syslog_max_level": 4
 }
 ```
 
 - `level` - what the firmware logs at all, application and libraries alike (1-5). Takes effect at once
-- `serial_level`, `syslog_level` - of that, what goes to the serial port and to the syslog server (0-5)
+- `serial_level` - of that, what goes to the serial port (0-5)
+- `syslog_level` - ... and to the syslog server (0 to `syslog_max_level`)
 - `file_level` - ... and to the log files (0 to `file_max_level`)
 - `syslog_host`, `syslog_port` - name or address of the syslog server and its UDP port. A host is required while `syslog_level` is not 0
 - `guest_level` - up to which level users without administrator rights read the log (0-5)
-- `file_max_level` - read only: the highest level the files take
+- `file_max_level`, `syslog_max_level` - read only: the highest level the files and the syslog server take. Not Verbose: writing wears the flash, and sending a line makes the network software log several Verbose lines
 
 **POST Response:** 200 OK with the settings, 400 for a value out of range - nothing is changed then.
 
@@ -1504,7 +1506,7 @@ New lines are also sent as [events](websocket-api.md#log-log-guest).
 - `cut` - lines longer than 255 characters, stored without their end
 - `from_isr`, `limited` - lines that were not stored: logged in an interrupt handler, or details of a library logged while the log itself was being sent or written
 - `serial.skipped` - lines the buffer gave up before the serial port took them
-- `file` - number and size of the log files, the size they may reach, blocks written and lines that did not reach a file (the buffer gave them up before, or a write failed)
+- `file` - number and size of the log files, the size they may reach, blocks written and lines that did not reach a file - they came faster than they could be written (the file holds a line that says how many are missing where), or a write failed
 - `syslog` - the address the messages go to (empty: none found yet), messages sent and messages the network did not take
 - `event_lines` - lines sent as events
 

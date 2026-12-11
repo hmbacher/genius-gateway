@@ -82,6 +82,8 @@ namespace LogBuffer
     {
         uint32_t seq = 1;    ///< The next line to read
         uint32_t offset = 0; ///< Its place in the ring, valid while the line is still there
+        /// Lines before `seq`, by level - by which the reader is told the levels of the lines it missed
+        uint32_t passed[6] = {0, 0, 0, 0, 0, 0};
     };
 
     struct Counters
@@ -138,9 +140,18 @@ namespace LogBuffer
     /**
      * The next line at the cursor.
      * @param skipped if given: increased by the number of lines the ring gave up before the reader got there
+     *                (counted up to `highest` only)
+     * @param highest lines above this level are stepped over - without a copy, which is what lets a reader
+     *                of a lower level keep up with a ring that is filled with verbose lines
      * @return false if there is no line the reader has not seen
      */
-    bool read(Cursor &cursor, Line &line, uint32_t *skipped = nullptr);
+    bool read(Cursor &cursor, Line &line, uint32_t *skipped = nullptr, int highest = ESP_LOG_VERBOSE);
+
+    /// The ring is about to give up the line at the cursor (or did): three quarters of it are newer
+    bool closeToLoss(const Cursor &cursor);
+
+    /// Put the cursor back at the line it has just read (and no other): the reader takes it later
+    void unread(Cursor &cursor, const Line &line);
 
     /// Store a line as it is, whatever the level of the firmware - for a reader that has something to tell the others
     void add(esp_log_level_t level, const char *text);
