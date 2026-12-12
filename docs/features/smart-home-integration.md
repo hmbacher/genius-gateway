@@ -427,7 +427,7 @@ Each alarm line registered in Genius Gateway is automatically published to Home 
 
 When Home Assistant Integration is enabled, each alarm line appears in Home Assistant with:
 
-- **4 Button Entities** - Start/Stop line test, Start/Stop fire alarm
+- **5 Button Entities** - Start commissioning, Start/Stop line test, Start/Stop fire alarm
 - **1 Sensor Entity** - Real-time transmission state monitoring
 
 The Button Entities provides comparable functionality to the Web Interface for starting/stopping line tests or fire alarms, as described in [Alarm Lines Management](alarm-lines-management.md#alarm-line-actions).
