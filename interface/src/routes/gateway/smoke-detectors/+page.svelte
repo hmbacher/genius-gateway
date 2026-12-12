@@ -1374,7 +1374,7 @@
 			{#if !geniusDevices.isLoaded}
 				<div class="divider my-0"></div>
 				<div class="flex justify-center p-6">
-					<Spinner text="" />
+					<Spinner />
 				</div>
 			{:else if geniusDevices.devices.length === 0}
 				<div class="divider my-0"></div>

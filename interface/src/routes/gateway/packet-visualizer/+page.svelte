@@ -484,7 +484,7 @@
 		<span>Visualizer Settings</span>
 	{/snippet}
 	{#await getVizualizerSettings()}
-		<Spinner text="Loading settings..." />
+		<Spinner />
 	{:then nothing}
 		<div>
 			<label class="label cursor-pointer w-full justify-between items-start whitespace-normal">

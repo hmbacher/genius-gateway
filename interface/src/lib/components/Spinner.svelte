@@ -1,7 +1,8 @@
 <script lang="ts">
 	import Loader from '~icons/tabler/loader-2';
 
-	let { text = 'Loading...' } = $props();
+	// No text by default: the spinner says "loading" by itself. A text names what is waited for.
+	let { text = '' } = $props();
 
 </script>
 
