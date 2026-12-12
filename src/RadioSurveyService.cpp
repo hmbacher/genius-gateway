@@ -37,7 +37,7 @@ void RadioSurveyService::begin()
                                         { return FSWriteMode::DEFERRED; },
                                         RADIO_SURVEY_PERSISTENCE_MAX_DELAY_MS);
 
-    xTaskCreatePinnedToCore(_taskImpl, "radio-survey", 4096, this, 5, &_taskHandle, ESP32SVELTEKIT_RUNNING_CORE);
+    xTaskCreatePinnedToCore(_taskImpl, "radio-survey", RADIO_SURVEY_TASK_STACK, this, 5, &_taskHandle, ESP32SVELTEKIT_RUNNING_CORE);
 
     _server->on(RADIO_SURVEY_PATH, HTTP_GET,
                 _securityManager->wrapRequest(std::bind(&RadioSurveyService::_handleGet, this, std::placeholders::_1),
@@ -509,6 +509,7 @@ void RadioSurveyService::_run()
     _runId = 0;
     _runActive = false;
     _emit("done", true, stopSent);
+    ESP_LOGD(TAG, "Stack of the survey task: %u bytes never used.", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
 }
 
 void RadioSurveyService::_task()

@@ -532,7 +532,7 @@
 					{/if}
 
 					<div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
-						<div class="border-base-content/15 rounded-box overflow-hidden border">
+						<div class="border-base-content/15 rounded-box self-start overflow-hidden border">
 							<div class="stage bg-base-200 relative" data-testid="survey-stage">
 								{#if view.modules.length === 0}
 									<p class="text-base-content/60 p-6">

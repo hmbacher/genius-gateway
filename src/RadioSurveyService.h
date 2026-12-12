@@ -40,6 +40,9 @@
 /// probe each other during the first minute after the start of a test.
 #define RADIO_SURVEY_RUN_MS 90000
 
+/// Stack of the survey task: it sends the events, starts and ends the guided line test
+#define RADIO_SURVEY_TASK_STACK 6144
+
 /// What the packet handling adds to the survey is written by the writer task, at the latest this
 /// long after the first change that is not on flash yet.
 #define RADIO_SURVEY_PERSISTENCE_MAX_DELAY_MS 5000
