@@ -18,7 +18,7 @@ Since v1.8.0 the log of the gateway is complete and adjustable while it runs: ev
 | --- | --- | --- |
 | `-D CORE_DEBUG_LEVEL=5` | `platformio.ini`, `[env]` | The lines of the application and of the Arduino core are compiled in up to verbose |
 | `-D USE_ESP_IDF_LOG` | `platformio.ini`, `[env]` | `ESP_LOGx` and `log_x` go through the log of the ESP-IDF instead of straight to the serial port: one level at run time (`esp_log_level_set`), one output function (`esp_log_set_vprintf`), one format |
-| `CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y` | `custom_sdkconfig` of the boards with PSRAM | The lines of the ESP-IDF libraries are compiled in up to debug. `CONFIG_LOG_DEFAULT_LEVEL` stays at error: that is what is logged before the application starts |
+| `CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y` | `custom_sdkconfig` of every environment | The lines of the ESP-IDF libraries are compiled in up to debug. `CONFIG_LOG_DEFAULT_LEVEL` stays at error: that is what is logged before the application starts |
 
 The level is a setting of the running gateway, so there is no need to change the two build flags to get more or less output. What happens if they are changed all the same:
 
@@ -28,8 +28,6 @@ The level is a setting of the running gateway, so there is no need to change the
 **The libraries stop at debug.** Their verbose lines are the steps of loops that run all the time - the MQTT client looking for data every 20 ms, every access to the flash, every datagram sent. Compiled in, they were 175 lines a second on an idle gateway, pushed everything else out of the buffer within seconds and made the outputs log about themselves (see [The log does not feed itself](#from-a-log-macro-to-an-output)). At verbose level the firmware therefore logs what the libraries log at debug, and every step of the application on top. The application's level is not bound by that of the libraries: `CORE_DEBUG_LEVEL` decides for the code compiled with the application, `CONFIG_LOG_MAXIMUM_LEVEL` for the libraries of the ESP-IDF, and the level set at run time applies to both.
 
 With these lines in it, the log itself and its page the firmware grew by about 100 KB, to 3,089,968 bytes - 252 KB of the app partition are free (the verbose lines of the libraries would be another 9 KB). The fonts of the PDF report gave up 261 KB for it (see [Reduced Fonts](frontend-bundles.md#reduced-fonts)).
-
-The board without a custom configuration of the ESP-IDF (`esp32-s3-devkitc-1`) uses the prebuilt libraries of the Arduino core, which hold their lines up to error only; the application and the core log at every level there as well.
 
 Two things go around the log of the ESP-IDF, and both are caught in `LogBuffer.cpp`:
 

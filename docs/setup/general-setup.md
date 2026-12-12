@@ -57,6 +57,9 @@ default_envs = gg-v1_0
 !!! note "PSRAM"
     Genius Gateway is designed around boards with PSRAM. The `esp32-s3-devkitc-1` environment builds and runs without PSRAM, but is limited to 10 devices. See [Memory Considerations](../development/memory.md) for details.
 
+!!! note "What is tested"
+    A release is tested on the Genius Gateway PCB (`gg-v1_0`). The two ESP32-S3-DevKitC-1 environments are built for every release, but not tested on a device.
+
 #### SPI bus wiring
 
 The SPI bus and GDO signal pins of the CC1101 are not set at build time. They are configured at runtime in the web interface, see [Pin Configuration](system.md#pin-configuration).

@@ -226,7 +226,7 @@ build_flags =
 10 devices is a conservative ceiling that leaves headroom for TLS, MQTT, and WebSocket buffers without fragmentation pressure. If you have a no-PSRAM board and never expect to manage more than a handful of detectors, the default settings are otherwise correct - no further reconfiguration is required.
 
 !!! warning "Boards without PSRAM are not the supported target"
-    The default environment (`gg-v1_0`, based on `seeed-xiao-esp32s3`) and the `esp32-s3-devkitc-1-n8r2` variant both have PSRAM. The no-PSRAM `esp32-s3-devkitc-1` environment is kept building and running for development boards that lack PSRAM, but the project is designed around the PSRAM-backed memory model and the full 50-device design target requires PSRAM.
+    The default environment (`gg-v1_0`, based on `seeed-xiao-esp32s3`) and the `esp32-s3-devkitc-1-n8r2` variant both have PSRAM. The no-PSRAM `esp32-s3-devkitc-1` environment is kept building and running for development boards that lack PSRAM, but the project is designed around the PSRAM-backed memory model and the full 50-device design target requires PSRAM. Since v1.8.0 it is built with the library options of the other environments that do not depend on PSRAM (log lines of the libraries, sockets, MQTT queue, WebSocket handshake); it is built for every release, but not tested on a device.
 
 ## :tabler-bug: Diagnosing memory pressure
 
