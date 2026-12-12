@@ -51,7 +51,7 @@ Below the controls the page names the last line test of the chosen alarm line, a
 
 ## The Map
 
-The gateway is in the centre. In the first arrangement the smoke detectors it hears are placed in a ring around it, the ones it does not hear in a ring further out, next to the neighbours they are linked to.
+The gateway is in the centre. In the first arrangement the smoke detectors it hears form a ring around it. A smoke detector the gateway does not hear follows in the next ring, beside the smoke detector of its alarm line that passes its alarm on - the rings show how many steps an alarm takes to the gateway. Smoke detectors without a way to the gateway come last.
 
 | Sign | Meaning |
 |------|---------|
