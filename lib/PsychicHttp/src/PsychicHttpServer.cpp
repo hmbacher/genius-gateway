@@ -6,6 +6,16 @@
 #include "PsychicWebSocket.h"
 #include "PsychicJson.h"
 #include "WiFi.h"
+#include <esp_idf_version.h>
+
+// The server of ESP-IDF 5.5.6 does not call the handler of a WebSocket for the request of the
+// handshake any more (5.5.4 did): a handler would never learn of a new client, nothing would be
+// sent to it and nobody would be told. The server tells through ws_post_handshake_cb instead,
+// which the libraries only have with this option - without it every WebSocket opens and stays
+// silent.
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 6) && !defined(CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT)
+#error "WebSockets need CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y from ESP-IDF 5.5.6 on (custom_sdkconfig in platformio.ini)"
+#endif
 
 PsychicHttpServer::PsychicHttpServer() :
   _onOpen(NULL),
@@ -133,6 +143,13 @@ PsychicEndpoint* PsychicHttpServer::on(const char* uri, http_method method, Psyc
   // A WebSocket the filter refuses is not opened at all
   if (handler->isWebSocket())
     my_uri.ws_pre_handshake_cb = PsychicEndpoint::wsPreHandshakeCallback;
+#endif
+#ifdef CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT
+  // How the handler learns of a new WebSocket: up to ESP-IDF 5.5.4 the server called the handler
+  // with the request of the handshake, ESP-IDF 5.5.6 calls this in its place. Where a server
+  // does both, the handler takes the second call for a client it knows already.
+  if (handler->isWebSocket())
+    my_uri.ws_post_handshake_cb = PsychicEndpoint::requestCallback;
 #endif
   
   // Register endpoint with ESP-IDF server
