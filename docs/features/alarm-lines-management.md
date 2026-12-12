@@ -267,7 +267,7 @@ Every smoke detector **already assigned to this alarm line** then enters commiss
 
 ### :tabler-location: Start Line Test
 
-Initiates a line test on the selected alarm line. This command triggers all smoke detectors on the line to perform a coordinated test sequence, which the manufacturer states to last about 15 minutes unless it is stopped.
+Initiates a line test on the selected alarm line. This command triggers all smoke detectors on the line to perform a coordinated test sequence, which the manufacturer states to last about 15 minutes unless it is stopped. After the start the radio modules of the line find out which of them hear each other; the gateway keeps what it hears of that and shows it on the [Radio Survey](radio-survey.md) page, which can also run a short line test by itself.
 
 !!! info "Line test, not network test"
     The radio protocol knows two tests that share one packet: the **line test** (about 15 minutes) and the **network test** (about 30 minutes). Up to v1.5.0 this action sent the value that starts a network test - a network test started by hand on a smoke detector sends the same value. Since v1.6.0 it starts a line test. See [Line Test / Network Test](../reverse-engineering/protocol-analysis.md#line-test-startstop).

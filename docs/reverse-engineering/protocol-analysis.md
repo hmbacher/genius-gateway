@@ -459,7 +459,7 @@ Field            | Rem-TX |                             |   Org-SN    |    |   F
 
 #### CommissioningProbe Request
 
-This exchange runs **during commissioning** and **after the start of a line test or network test**. After the initiating module broadcasts the [Alarm Line Commissioning](#alarm-line-commissioning) packet (the line assignment), it - and other involved modules - broadcast a **CommissioningProbe Request**, and every **directly reachable** module replies with a back-addressed [CommissioningProbe Response](#commissioningprobe-response) (`Req-SN` = the requester). It is a **direct-range reachability enumeration** (not forwarded, `Hops = 0`) - a broadcast *"who is reachable?"* - rather than a targeted request/response. (The name reflects the role it was first observed in; the same exchange follows every [line or network test start](#tests-on-old-modules).)
+This exchange runs **during commissioning** and **after the start of a line test or network test**. After the initiating module broadcasts the [Alarm Line Commissioning](#alarm-line-commissioning) packet (the line assignment), it - and other involved modules - broadcast a **CommissioningProbe Request**, and every **directly reachable** module replies with a back-addressed [CommissioningProbe Response](#commissioningprobe-response) (`Req-SN` = the requester). It is a **direct-range reachability enumeration** (not forwarded, `Hops = 0`) - a broadcast *"who is reachable?"* - rather than a targeted request/response. (The name reflects the role it was first observed in; the same exchange follows every [line or network test start](#tests-on-old-modules).) Genius Gateway builds its [Radio Survey](../features/radio-survey.md) from the responses it hears.
 
 ##### Observations
 

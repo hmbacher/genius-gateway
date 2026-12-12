@@ -233,7 +233,7 @@ The gateway can actively **survey which radio modules are within direct radio ra
 ![Signal Probe Dialog (Running)](../assets/images/software/gg-gateway-devices-signal-probe-running.png)
 
 !!! tip "What it is useful for"
-    Installation and diagnostics: check which module is directly reachable, compare signal strength across the property, and discover modules in direct range that are not yet registered - including neighbouring installations on other alarm lines.
+    Installation and diagnostics: check which module is directly reachable, compare signal strength across the property, and discover modules in direct range that are not yet registered - including neighbouring installations on other alarm lines. The [Radio Survey](radio-survey.md) shows the signal strengths as a map, together with the links between the smoke detectors.
 
 ### Running a survey
 
