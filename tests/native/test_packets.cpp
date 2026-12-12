@@ -62,8 +62,8 @@ static genius_packet_t analyze(const std::vector<uint8_t> &f)
 
 static void test_network_test_of_an_old_fm_pro()
 {
-    // Start: test mode 0x06. The collective bit (flags 0x58 instead of 0x48) comes from DIP 3 (send collective
-    // alarm) of this module, not from the kind of test - an old FM Basis sends 0x48 for both tests.
+    // Start: test mode 0x06. Only a network test carries the collective bit (flags 0x58 instead of 0x48), and only
+    // with DIP 3 (send collective alarm) of this module on - an old FM Basis, without DIP switches, sends 0x48.
     auto start = frame(0xCC18, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x15, 0x58, {0x66, 0x04, 0x06});
     CHECK(start.size() == 29);
     genius_packet_t p = analyze(start);

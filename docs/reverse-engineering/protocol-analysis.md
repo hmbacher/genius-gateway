@@ -92,7 +92,7 @@ were captured from.
 | 18-21 | 4 | `XX XX XX XX`<br>*big endian* | Line-ID | The alarm line ID that this packet should affect.<br>Special IDs:<br>- `00 00 00 00 (0)`: The radio module is not (yet) assigned to any alarm line.<br>- `FF FF FF FF` (4294967295): Broadcast (all alarm lines) |
 | 22 | 1 | `0x0F - 0x00`<br>(`15 - 0`) | Hops | This appears to be a hop counter for forwarded packets, tracking the number of times the packet has been retransmitted. The original packet always contains `0x0F`, which is reduced to `0x0E` after the first forwarding. This suggests that the field is decremented by one with each subsequent forwarding. |
 | 23 | 1 | `XX` | | Sequence number - counts up by one with every packet a module originates; a forwarded copy keeps it. It says nothing about the content: in the packets of one module during a network test it read `14` ([mount event](#mount-event): taken off its base), `15` (network test start), … `20` (stop), `21` (put back). |
-| 24 | 1 | `XX` | Flags | Bit-fields: `(type & 3) << 5 \| (collective & 1) << 4 \| (fwd_class & 3) << 2 \| (flag01 & 3)`.<br>**Forward class** (bits 2-3): see [Forwarding](#forwarding-repeater-function). **Collective** (bit 4): the packet may cross to other lines as a [collective alarm](#collective-alarm-lines); the originator can set it in status changes and line tests. **flag01** (bits 0-1): `1` for commissioning and in the [mount event](#mount-event) of an old FM Pro taken off its base, `0` for every other frame observed. **Type** (bits 5-6): `2` in most frames, `1` in the radio link supervision and the CommissioningProbe.<br>Observed values: **Alarm Line Commissioning `0x45`**, Line Test / Alarming `0x48`, **Line / Network Test of an old FM Pro with DIP 3 on `0x58`** (collective bit set, see [Tests on old modules](#tests-on-old-modules)), ConfigCheckProbe `0x40`, Supervision Series and CommissioningProbe `0x20` (forward class 0), Module Missing `0x24` (forward class 1). A status change sent as collective alarm would read `0x58` as well; that was not observed in a capture so far. |
+| 24 | 1 | `XX` | Flags | Bit-fields: `(type & 3) << 5 \| (collective & 1) << 4 \| (fwd_class & 3) << 2 \| (flag01 & 3)`.<br>**Forward class** (bits 2-3): see [Forwarding](#forwarding-repeater-function). **Collective** (bit 4): the packet may cross to other lines as a [collective alarm](#collective-alarm-lines); the originator can set it in status changes and network tests. **flag01** (bits 0-1): `1` for commissioning and in the [mount event](#mount-event) of an old FM Pro taken off its base, `0` for every other frame observed. **Type** (bits 5-6): `2` in most frames, `1` in the radio link supervision and the CommissioningProbe.<br>Observed values: **Alarm Line Commissioning `0x45`**, Line Test / Alarming `0x48`, **Network Test of an old FM Pro with DIP 3 on `0x58`** (collective bit set, see [Tests on old modules](#tests-on-old-modules)), ConfigCheckProbe `0x40`, Supervision Series and CommissioningProbe `0x20` (forward class 0), Module Missing `0x24` (forward class 1). A status change sent as collective alarm would read `0x58` as well; that was not observed in a capture so far. |
 | 25 | 1 | `0x00` | | Unknown, seems to be constant |
 | 26 | 1 | `XX` | | First byte of the message body - a **family marker**: `0x55` = ConfigCheckProbe, `0x66` = CommissioningProbe / Line test, `0x00` = status change (alarm, faults), `0x33` = radio link supervision. The [message‑type](#message-type-byte) subtype follows at offset 27. |
 
@@ -403,14 +403,16 @@ its base, and the button decides which of the two it is:
 
 - **Forwarding.** Every module forwarded each start and stop once, with its own line code `01` in `Fwd-Line`. The
   line test of the gateway was forwarded by all twelve modules, start and stop.
-- **Collective bit.** It comes from DIP switch 3 (*Send Collective Alarm*) of the sending module, in start and stop
-  alike, not from the kind of test: the old FM Basis, which has no DIP switches, sent `0x48` for both tests. See
-  [Collective alarm lines](#collective-alarm-lines).
+- **Collective bit.** Only a network test carries it, and only if DIP switch 3 (*Send Collective Alarm*) of the
+  module that starts it is on - then in the start and in the stop alike. A line test is always sent without it. So
+  a network test can cross to the [collective alarm lines](#collective-alarm-lines) paired with the sender's line,
+  a line test stays in its own line. This is the difference between the two tests apart from the duration; a module
+  without DIP switches, like the old FM Basis, sends `0x48` for both. In the captures the bit was only in the
+  network test of the old FM Pro. A line test started on a module with DIP 3 on was not captured.
 - **Probe exchange after every start.** After a line test or network test start - the line test of the gateway
   included - each module sends a [CommissioningProbe](#commissioningprobe-request) request once it has forwarded the
   start, and every module answers each request it hears. After the gateway's line test each of the twelve modules
-  answered all eleven others. So the exchange is not what makes a network test; what differs apart from the duration
-  is open.
+  answered all eleven others. So the exchange is not what makes a network test.
 - **Ending a line test.** A line test started on a detector was not ended by the test button of another detector, and
   pressing the same test button again sent a new start (with a new sequence number). The stop `0x00` ends either
   test: the reporter got one from the module button of the detector that had started the line test - a network test
@@ -1078,9 +1080,10 @@ carries the collective bit (bit 4 of `Flags`, offset 24) and the two line codes 
 
 The collective bit was seen on air in the [test packets](#tests-on-old-modules) of an old FM Pro with DIP switch 3
 (*Send Collective Alarm*) on - start and stop of a network test, flags `0x58` - while an old FM Basis, which has no DIP
-switches, sent `0x48` for the same tests ([#33](https://github.com/hmbacher/genius-gateway/issues/33)). So the
-switch acts on test packets as well, not only on alarms. Whether a collective packet really crosses to another line,
-and the pairing above, were not verified on air.
+switches, sent `0x48` for the same test ([#33](https://github.com/hmbacher/genius-gateway/issues/33)). So the
+switch acts on the network test as well, not only on alarms. A line test is sent without the bit whatever the
+switch says; that was not captured on a module with DIP 3 on. Whether a collective packet really crosses to another
+line, and the pairing above, were not verified on air.
 
 ### FM Basis X
 

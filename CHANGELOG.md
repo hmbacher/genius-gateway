@@ -54,6 +54,9 @@ See **[Radio Survey](https://hmbacher.github.io/genius-gateway/features/radio-su
 
 - **PDF report: fonts without Greek and Cyrillic**: the fonts of the report made up 467 KB of the firmware and are down to 206 KB - the room is needed elsewhere in the firmware. All four styles and the Latin letters of every European language stay; a Greek or Cyrillic letter, in a location for example, is printed as an empty box
 
+## Documentation
+- **Line test and network test: the collective bit**: only a network test carries it, and only if DIP 3 (*Send Collective Alarm*) of the module that starts it is on; a line test is always sent without it and stays in its own line. The protocol analysis said since v1.7.0 that the bit does not depend on the kind of test
+
 ## Development
 - **Dev server no longer reloads on the first visit of a page**: the dependencies it found one by one are named up front
 - **Regression suite**: the firmware under test downloads v1.7.0 from GitHub (`--github-update-to`)
