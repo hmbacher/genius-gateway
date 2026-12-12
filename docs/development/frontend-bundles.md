@@ -4,7 +4,7 @@ icon: tabler/layers-subtract
 
 # Frontend Bundle Strategy
 
-The Genius Gateway SvelteKit frontend is built and served by the ESP32 itself: every JS, CSS, font, and image file lives in PROGMEM, registered by [`scripts/build_interface.py`](https://github.com/hmbacher/genius-gateway/blob/main/scripts/build_interface.py) and served by the embedded HTTP server. This page explains why the frontend is bundled as **one single JavaScript file** instead of using SvelteKit's default per-route code splitting, and how a heavy on-demand dependency (currently pdfmake, the client-side PDF generator) is kept out of that single bundle without breaking the single-bundle invariant.
+The Genius Gateway SvelteKit frontend is built and served by the ESP32 itself: every JS, CSS, font, and image file lives in PROGMEM, registered by [`scripts/build_interface.py`](https://github.com/hmbacher/genius-gateway/blob/main/scripts/build_interface.py) and served by the embedded HTTP server. This page explains why the frontend is bundled as **one single JavaScript file** instead of using SvelteKit's default per-route code splitting, and how heavy on-demand dependencies (pdfmake, the client-side PDF generator, and Cytoscape.js, which draws the map of the [Radio Survey](../features/radio-survey.md)) are kept out of that single bundle without breaking the single-bundle invariant.
 
 !!! tip "TL;DR"
     One eager bundle for the SPA + N optional external assets fetched on demand. The SvelteKit option [`kit.output.bundleStrategy = 'single'`](https://github.com/hmbacher/genius-gateway/blob/main/interface/svelte.config.js) enforces the first part; an [`interface/scripts/stage-pdf-assets.mjs`](https://github.com/hmbacher/genius-gateway/blob/main/interface/scripts/stage-pdf-assets.mjs) prebuild step plus `<script>`-tag loading in [`pdfReport.ts`](https://github.com/hmbacher/genius-gateway/blob/main/interface/src/routes/gateway/smoke-detectors/pdfReport.ts) implements the second.
@@ -103,6 +103,16 @@ async function loadPdfMake(): Promise<PdfMakeGlobal> {
 
 The cached Promise ensures that clicking the PDF button a second time within the same session is instant: the scripts are already parsed and the global is still on `window`.
 
+### The same for Cytoscape.js { #cytoscape }
+
+The map of the [Radio Survey](../features/radio-survey.md) is drawn with [Cytoscape.js](https://js.cytoscape.org) (MIT), 444 KB of JavaScript (139 KB gzipped) that only one page needs. Imported the usual way it grew the single bundle from 1.07 MB to 1.52 MB (319 KB to 458 KB gzipped) for every page load. It follows the pattern above:
+
+- the staging script copies `node_modules/cytoscape/dist/cytoscape.min.js` to `interface/static/cytoscape/` (gitignored)
+- [`RadioMap.svelte`](https://github.com/hmbacher/genius-gateway/blob/main/interface/src/routes/gateway/radio-survey/RadioMap.svelte) adds a `<script>` tag for `/cytoscape/cytoscape.min.js` when the map is opened for the first time and uses `window.cytoscape`; the promise is kept, so the file is fetched once
+- the source imports `cytoscape` for its types only (`import type`), which leaves nothing in the bundle
+
+The matrix view of the page needs no library: if the file cannot be loaded, the page says so and the matrix still works.
+
 ## :tabler-rocket: Result
 
 | Metric | Before (pdfmake inlined) | After (pdfmake external) |
@@ -132,6 +142,7 @@ Avoid this pattern for small libraries (< 50 KB raw): they don't move the needle
 The single-bundle strategy makes regressions silent - any accidental top-level import of a heavy library lands in `bundle.<hash>.js` without warning. Two cheap checks:
 
 - After a build, `ls -la interface/build/_app/immutable/*.js`. If the main bundle grows by hundreds of KB unexpectedly, something heavy slipped in.
+- `interface/build/cytoscape/` should contain `cytoscape.min.js` - and the main bundle no copy of it.
 - `interface/build/pdf/` should always contain exactly `pdfmake.min.js` and `vfs_fonts.js`. If staging is broken the directory will be empty, the PDF button will produce a network error on click, and the prebuild step output will say so.
 
 If the bundle is mysteriously large but pdfmake is staged correctly, look for static imports of `pdfmake` or another `node_modules` package - the rule of thumb is that **anything heavier than ~100 KB raw should not appear in the SvelteKit dependency graph at all**; it should be staged like pdfmake and loaded at runtime.

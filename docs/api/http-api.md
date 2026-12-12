@@ -58,6 +58,12 @@ Authorization: Bearer <token>
 | `/rest/config-check-probe/stop` | POST | 🛡️ | Finish the running survey now and keep its results |
 | `/rest/config-check-probe/cancel` | POST | 🛡️ | Abort the running survey and discard its results |
 | `/rest/config-check-probe/discovered` | GET | 🔒 | Unregistered radio modules that answered the last survey |
+| `/rest/radio-survey` | GET | 🔒 | Radio survey: who hears whom, signal of the gateway, map |
+| `/rest/radio-survey/run` | POST | 🛡️ | Start a guided line test of one alarm line |
+| `/rest/radio-survey/run/stop` | POST | 🛡️ | End the guided line test now |
+| `/rest/radio-survey/positions` | POST | 🛡️ | Store places on the map and the lock |
+| `/rest/radio-survey/clear` | POST | 🛡️ | Forget what the survey holds |
+| `/rest/radio-survey/forget` | POST | 🛡️ | Forget one radio module of the survey |
 | `/rest/cc1101/state` | GET | 🔒 | Get radio transceiver status |
 | `/rest/cc1101/rx` | POST | 🛡️ | Force radio into RX state |
 | `/rest/cc1101/status` | GET | 🔒 | Set-up state of the radio |
@@ -645,6 +651,133 @@ The [Signal Probe](../features/device-management.md#signal-probe-discovery) surv
 - `groupLine` - Line setting of the module as line code, `letter << 4 | number` (see `lineCode` in [`/rest/alarm-lines`](#restalarm-lines))
 
 Registered modules are not listed here: their signal strength is stored in the device list (`radioModule.rssi`, `radioModule.lastRangeTest`; `rssi` 0 = included in a survey but did not answer).
+
+---
+
+### Radio Survey
+
+The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear each other and how well the gateway hears them, taken from the packets the modules exchange after the start of a line test and from the answers to a [Signal Probe](#signal-probe). Progress of a guided line test and changes of the survey are reported with the [`radio-survey`](websocket-api.md#radio-survey) WebSocket event.
+
+#### `/rest/radio-survey`
+- **Method:** GET
+- **Auth:** 🔒 User
+- **Description:** The survey: radio modules, who hears whom, the arrangement of the map and the last guided line test of each alarm line
+
+**Response:**
+```json
+{
+  "version": 1,
+  "locked": false,
+  "modules": [
+    {
+      "sn": 87654321,
+      "line": 123456789,
+      "code": 3,
+      "rssi": -62,
+      "rssiTime": 1765540800,
+      "seen": 1765540800,
+      "hears": [[87654322, 1765540795], [87654323, 1765540797]]
+    }
+  ],
+  "positions": [{ "sn": 87654321, "x": 140, "y": -85 }],
+  "runs": [{ "line": 123456789, "time": 1765540860, "modules": 7, "links": 30 }],
+  "full": false,
+  "limits": { "modules": 128, "links": 2048 },
+  "run": { "active": false }
+}
+```
+
+- `locked` - The arrangement of the map is locked against dragging
+- `modules` - Every radio module the survey holds, registered or not
+    - `sn` - Serial number of the radio module
+    - `line` - Alarm line ID of the module; missing if not known
+    - `code` - Line setting of the module as line code, `letter << 4 | number`; missing if not known
+    - `rssi`, `rssiTime` - Signal strength in dBm at which the gateway heard the module, and when (Unix time); missing if the gateway never heard it directly
+    - `seen` - When the module was last heard or reported by another one (Unix time; 0 if the gateway had no time then)
+    - `hears` - The modules this module hears, as `[serial number, Unix time]` pairs
+- `positions` - Places on the map set by hand, in map units; the gateway itself has the serial number 4294967294
+- `runs` - The last guided line test of each alarm line: `line`, `time` of its end, and the radio modules and "hears" entries heard during it
+- `full` - Something was not kept since the start of the gateway because the survey holds its maximum, given in `limits`
+- `run` - The guided line test under way: `active`, and while it runs `lineId`, `elapsedMs`, `durationMs`, `modules` and `links` as in the [`radio-survey`](websocket-api.md#radio-survey) event
+
+---
+
+#### `/rest/radio-survey/run`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Start a guided line test: the gateway starts the line test of one alarm line, listens for 90 seconds and ends it. The smoke detectors of the line signal the test audibly
+
+**Request:**
+```json
+{ "lineId": 123456789 }
+```
+
+**Response:** 202 Accepted with the alarm line and the listening time in milliseconds; 400 without `lineId`; 404 if the alarm line is not known; 409 with a `reason` if the radio is not ready or [switched off](#restcc1101radio), the radio is busy transmitting, a smoke detector is alarming, a Signal Probe is running or a guided line test is already running
+```json
+{
+  "success": true,
+  "lineId": 123456789,
+  "durationMs": 90000
+}
+```
+
+---
+
+#### `/rest/radio-survey/run/stop`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** End the guided line test now. What was heard is kept; the test is ended on air and the event is sent with `phase` `done`
+
+**Request:** No body
+
+**Response:** 200 OK with `{"success": true}`, also when no guided line test runs
+
+---
+
+#### `/rest/radio-survey/positions`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Store places on the map and the lock. Every field is optional; places that are not named keep their value
+
+**Request:**
+```json
+{
+  "positions": [{ "sn": 87654321, "x": 140, "y": -85 }],
+  "locked": true,
+  "reset": false
+}
+```
+
+- `positions` - Places to set, at most 160 in one request. `x` and `y` are whole numbers from -32768 to 32767
+- `locked` - Lock or unlock the arrangement
+- `reset` - `true` discards every stored place before `positions` is applied
+
+**Response:** 200 OK with `{"success": true}`; 400 for a body that is not an object or holds more than 160 places; 507 if there is no room for another place (160 are kept)
+
+---
+
+#### `/rest/radio-survey/clear`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Forget every radio module, link and guided line test of the survey. The arrangement of the map stays
+
+**Request:** No body
+
+**Response:** 200 OK with `{"success": true}`; 409 while a guided line test runs
+
+---
+
+#### `/rest/radio-survey/forget`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Forget one radio module, with its links and its place on the map. It is taken up again when it is heard again
+
+**Request:**
+```json
+{ "sn": 87654322 }
+```
+
+**Response:** 200 OK with `{"success": true}`; 400 without `sn`; 404 if the survey does not hold the module
 
 ---
 

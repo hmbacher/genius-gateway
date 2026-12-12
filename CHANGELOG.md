@@ -15,6 +15,19 @@ The gateway now has a log that can be read and set while it runs - on the new pa
 
 See **[Log](https://hmbacher.github.io/genius-gateway/setup/system/#log)** and, for how it is built, **[Logging](https://hmbacher.github.io/genius-gateway/development/logging/)**.
 
+## Radio Survey
+The new page **Gateway > Radio Survey** shows the radio links of the installation: how well the gateway hears each smoke detector, and which smoke detectors hear each other.
+
+- **Map and matrix**: the gateway in the centre, a line to every smoke detector it hears - green, amber or red by signal strength - and a line between two smoke detectors that hear each other. Links heard in one direction only and links not seen for 30 days are told apart. The matrix shows the same as a table
+- **Where the data comes from**: after the start of a line test every radio module asks which modules hear it, and the modules in range answer. The gateway keeps what it hears of these answers - also when the test was started at a smoke detector - and the signal strengths of a Signal Probe
+- **Guided line test**: the page starts the line test of an alarm line, listens for 90 seconds and ends it. The smoke detectors of the line signal the test meanwhile
+- **Weak spots**: a smoke detector other smoke detectors of its alarm line depend on - without it they lose the link to the rest of the line -, one without a link to its line, and one whose alarm does not reach the gateway are marked, for alarm lines that were surveyed by a line test
+- **Unknown smoke detectors**: radio modules in range that are not registered - of a neighbouring installation, for example - can be shown and removed
+- **Arrangement**: drag the smoke detectors to where they belong, by floor or room. The places are stored in the gateway and can be locked
+- The survey holds up to 128 radio modules and 2048 links and is kept over a restart. It is read with `GET /rest/radio-survey`; the event `radio-survey` reports the progress of a guided line test
+
+See **[Radio Survey](https://hmbacher.github.io/genius-gateway/features/radio-survey/)**.
+
 ## Security
 - **A new password ends the access tokens of that user**: a token held only the name of the user and the administrator right, so every sign-in returned the same token and it stayed valid whatever happened to the password. A token now ends when the password of its user is changed, and the open connections of that user are closed. The tokens of the other users are not touched, and nobody is signed out by the update. Tokens still have no expiry date
 - **A user created again does not inherit tokens**: the tokens of a deleted user were valid for a new user of the same name
@@ -44,6 +57,7 @@ See **[Log](https://hmbacher.github.io/genius-gateway/setup/system/#log)** and, 
 ## Development
 - **Dev server no longer reloads on the first visit of a page**: the dependencies it found one by one are named up front
 - **Regression suite**: the firmware under test downloads v1.7.0 from GitHub (`--github-update-to`)
+- **Cytoscape.js** (MIT) draws the map of the Radio Survey. Like pdfmake it is not part of the bundle every page loads: the build copies it to `static/cytoscape/`, and the page fetches it when the map is opened
 - **`CORE_DEBUG_LEVEL` and `USE_ESP_IDF_LOG`**: the log level is a setting of the running gateway now, and the firmware is built with every log line (`CORE_DEBUG_LEVEL=5`). A firmware built with a lower value offers and uses the levels up to it. `USE_ESP_IDF_LOG` has to stay - a build without it stops with an error that says why: every line would be printed past the log by the task that logs it
 - **`esp32-s3-devkitc-1` (no PSRAM) with the library options of the other environments**: the log lines of the libraries up to debug, 24 sockets, the web server waiting for its last answer at close, the MQTT queue drained at once, a refused WebSocket answered with `403`. Before, it used the libraries as the Arduino core ships them. The environment is built, but not tested on a device
 - **Platform pioarduino 55.03.313** (Arduino core 3.3.13, ESP-IDF 5.5.6; was 55.03.39 with 3.3.9 and 5.5.4): the platform before asked for a SCons the PlatformIO core of today replaces, and the build ended at the link step. The web server of ESP-IDF 5.5.6 tells of a new WebSocket client in another way - every environment needs `CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y` for it, and the build stops without it

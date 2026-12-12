@@ -448,6 +448,41 @@ Progress and result of a [Signal Probe](http-api.md#signal-probe) survey
 
 ---
 
+### `radio-survey`
+Progress of a guided line test of the [Radio Survey](http-api.md#radio-survey), and changes of the survey
+
+**Trigger:** `phase` tells which:
+
+- `running` - A guided line test is under way ([`POST /rest/radio-survey/run`](http-api.md#restradio-surveyrun)). Sent at its start and every second while the gateway listens
+- `done` - The guided line test is over, after its full time or after [`POST /rest/radio-survey/run/stop`](http-api.md#restradio-surveyrunstop). Carries `stopSent` in addition
+- `changed` - The survey changed outside a guided line test - radio modules were heard, or the survey was cleared. Sent at most once in two seconds and without further fields; read the survey with [`GET /rest/radio-survey`](http-api.md#restradio-survey)
+
+**Data Format:**
+```json
+{
+  "event": "radio-survey",
+  "data": {
+    "phase": "done",
+    "lineId": 123456789,
+    "elapsedMs": 93150,
+    "durationMs": 90000,
+    "modules": 7,
+    "links": 30,
+    "stopSent": true
+  }
+}
+```
+
+**Fields:**
+
+- `lineId` - Alarm line under test
+- `elapsedMs` - Time since the start of the test in milliseconds; `durationMs` - how long the gateway listens
+- `modules` - Radio modules heard or reported during this test so far
+- `links` - "One module hears another" entries heard during this test so far
+- `stopSent` - `false` if the gateway could not end the line test on air. The smoke detectors end it by themselves after about 15 minutes
+
+---
+
 ### `cc1101_status`
 Set-up state of the radio
 

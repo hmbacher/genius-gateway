@@ -38,6 +38,7 @@ nav:
     - Device Management: features/device-management.md # Describing the smoke detectors management features of the web interface, including typical actions, with screenshots
     - Packet Visualizer: features/packet-visualizer.md # Describing the packet visualizer tool and its usage, with screenshots
     - Alarm Lines Management: features/alarm-lines-management.md # Describing the alarm lines management features of the web interface, including typical actions, with screenshots
+    - Radio Survey: features/radio-survey.md # Map and matrix of the radio links: who hears whom, signal of the gateway, weak spots, guided line test
     - WebSocket Logging Interface: features/websocket-interface.md # Describing the WebSocket logging interface and its usage, with screenshots
     - Smart Home Integration: features/smart-home-integration.md # Describing the smart home integration features via MQTT, with screenshots
 
