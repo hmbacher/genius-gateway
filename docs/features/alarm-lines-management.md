@@ -73,6 +73,8 @@ Below the line setting a :tabler-link: tells where a **collective alarm** crosse
 - Another line shows the collective alarm lines on the gateway it is paired with, for example `H.0`
 - A line whose setting is not known (A.0 assumed) shows nothing
 
+![Alarm lines with a collective alarm line: H.0 names the letters it is paired with, the lines set to A.3 and B.1 name H.0](../assets/images/software/gg-gateway-alarm-lines-collective.png)
+
 #### Source
 How the alarm line was added. The column shows an icon; hover over it for the tooltip:
 
