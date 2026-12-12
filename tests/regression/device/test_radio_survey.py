@@ -1,0 +1,239 @@
+"""The radio survey over REST (GET /rest/radio-survey and its POST endpoints): what the answer holds, who may
+change it, the arrangement of the map - stored, limited, kept over a restart - and what is refused.
+
+Nothing is transmitted: a guided line test is only asked for with a body the gateway refuses or for an alarm
+line it does not have. The survey of Dev-GG holds what it heard of real radio modules; that is never part of
+an assertion and never cleared. The arrangement and the lock are put back as they were found. What the
+gateway takes from radio frames is in rf/test_radio_survey_radio.py.
+"""
+import time
+
+import pytest
+
+from bench import testdata
+from bench.simulator import is_made_up_module, module_of
+
+pytestmark = pytest.mark.device
+
+SURVEY = "/rest/radio-survey"
+RUN, STOP = SURVEY + "/run", SURVEY + "/run/stop"
+POSITIONS, CLEAR, FORGET = SURVEY + "/positions", SURVEY + "/clear", SURVEY + "/forget"
+REFUSED = (401, 403)
+GATEWAY_SN = 0xFFFFFFFE
+MAX_PLACES = 160
+A, B, C = module_of(900281), module_of(900282), module_of(900283)
+NO_LINE = testdata.TEST_LINE + 0x1F  # a made-up alarm line Dev-GG does not have
+
+
+def places(gg):
+    return {p["sn"]: (p["x"], p["y"]) for p in gg.get(SURVEY)["positions"]}
+
+
+def made_up_places(gg):
+    return {sn: place for sn, place in places(gg).items() if is_made_up_module(sn)}
+
+
+def put_back(gg, found):
+    gg.post(POSITIONS, {"reset": True, "locked": found["locked"]})
+    stored = found["positions"]
+    for i in range(0, len(stored), 40):
+        gg.post(POSITIONS, {"positions": stored[i:i + 40]})
+
+
+@pytest.fixture(scope="module")
+def found(dev_gg):
+    """The survey as the tests of this file find it; arrangement and lock are put back afterwards."""
+    survey = dev_gg.get(SURVEY)
+    assert not any(is_made_up_module(p["sn"]) for p in survey["positions"]), "places of made-up modules left behind"
+    yield survey
+    put_back(dev_gg, survey)
+    now = dev_gg.get(SURVEY)
+    assert sorted(map(str, now["positions"])) == sorted(map(str, survey["positions"]))
+    assert now["locked"] == survey["locked"]
+
+
+# -- reading ------------------------------------------------------------------------------------------
+
+
+def test_answer_holds_the_survey_and_nothing_else(found):
+    assert sorted(found) == ["full", "limits", "locked", "modules", "positions", "run", "runs", "version"]
+    assert found["version"] == 1
+    assert found["limits"] == {"modules": 128, "links": 2048}
+    assert isinstance(found["locked"], bool) and isinstance(found["full"], bool)
+    assert found["run"] == {"active": False}
+
+
+def test_modules_are_well_formed(found):
+    """Whatever Dev-GG heard so far: every entry is a radio module with what the reference says."""
+    serials = [m["sn"] for m in found["modules"]]
+    assert len(serials) == len(set(serials)) <= found["limits"]["modules"]
+    links = 0
+    for module in found["modules"]:
+        assert set(module) <= {"sn", "line", "code", "rssi", "rssiTime", "seen", "hears"}, module["sn"]
+        assert 0 < module["sn"] < 0xFFFFFFFE
+        assert isinstance(module["seen"], int) and isinstance(module["hears"], list)
+        assert ("rssi" in module) == ("rssiTime" in module)
+        if "rssi" in module:
+            assert -130 < module["rssi"] < 0
+        for heard, when in module["hears"]:
+            assert heard in serials and heard != module["sn"], "a link is kept between modules of the survey"
+            assert isinstance(when, int)
+        links += len(module["hears"])
+    assert links <= found["limits"]["links"]
+
+
+def test_every_signed_in_user_reads_it(guest_gg, anonymous_gg):
+    assert guest_gg.request("GET", SURVEY).status_code == 200
+    assert anonymous_gg.request("GET", SURVEY).status_code in REFUSED
+
+
+# -- rights -------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path, body", [
+    (POSITIONS, {"positions": [{"sn": A, "x": 1, "y": 1}]}), (POSITIONS, {"locked": True}),
+    (FORGET, {"sn": A}), (RUN, {"lineId": NO_LINE}), (STOP, None),
+])
+def test_only_an_administrator_changes_it(dev_gg, guest_gg, anonymous_gg, found, path, body):
+    for gateway in (anonymous_gg, guest_gg):
+        assert gateway.request("POST", path, json=body).status_code in REFUSED
+    now = dev_gg.get(SURVEY)
+    assert made_up_places(dev_gg) == {} and now["locked"] == found["locked"] and now["run"] == {"active": False}
+
+
+def test_only_an_administrator_clears_it(dev_gg, guest_gg, anonymous_gg):
+    """Clearing takes no body: were it wrongly accepted, the survey of Dev-GG would be gone - so the survey
+    is compared afterwards."""
+    before = dev_gg.get(SURVEY)
+    for gateway in (anonymous_gg, guest_gg):
+        assert gateway.request("POST", CLEAR).status_code in REFUSED
+    after = dev_gg.get(SURVEY)
+    assert {m["sn"] for m in before["modules"]} <= {m["sn"] for m in after["modules"]}
+    assert len(after["runs"]) >= len(before["runs"])
+
+
+# -- the arrangement of the map -----------------------------------------------------------------------
+
+
+def test_places_are_stored_changed_and_added(dev_gg, found):
+    assert dev_gg.post(POSITIONS, {"positions": [{"sn": A, "x": 140, "y": -85}, {"sn": B, "x": -20, "y": 300}]}) \
+        == {"success": True}
+    assert made_up_places(dev_gg) == {A: (140, -85), B: (-20, 300)}
+    dev_gg.post(POSITIONS, {"positions": [{"sn": A, "x": 7, "y": 8}, {"sn": C, "x": 0, "y": 0}]})
+    assert made_up_places(dev_gg) == {A: (7, 8), B: (-20, 300), C: (0, 0)}, "places not named keep their value"
+
+
+def test_gateway_has_a_place_too(dev_gg, found):
+    before = places(dev_gg).get(GATEWAY_SN)
+    dev_gg.post(POSITIONS, {"positions": [{"sn": GATEWAY_SN, "x": -33, "y": 44}]})
+    assert places(dev_gg)[GATEWAY_SN] == (-33, 44)
+    if before is not None:
+        dev_gg.post(POSITIONS, {"positions": [{"sn": GATEWAY_SN, "x": before[0], "y": before[1]}]})
+
+
+def test_places_are_limited_to_the_range_of_the_map(dev_gg, found):
+    dev_gg.post(POSITIONS, {"positions": [{"sn": A, "x": 99999, "y": -99999}]})
+    assert made_up_places(dev_gg)[A] == (32767, -32768)
+
+
+@pytest.mark.parametrize("entry", [
+    {"sn": A, "x": 5}, {"sn": A, "x": "5", "y": 5}, {"x": 5, "y": 5}, {"sn": 0, "x": 5, "y": 5},
+    {"sn": 0xFFFFFFFF, "x": 5, "y": 5}, {"sn": -1, "x": 5, "y": 5}, "A", None,
+])
+def test_place_that_makes_no_sense_is_left_out(dev_gg, found, entry):
+    dev_gg.post(POSITIONS, {"positions": [{"sn": A, "x": 1, "y": 2}]})
+    before = places(dev_gg)
+    r = dev_gg.request("POST", POSITIONS, json={"positions": [entry, {"sn": B, "x": 3, "y": 4}]})
+    assert r.status_code == 200
+    after = places(dev_gg)
+    assert after[B] == (3, 4), "the entries next to it are stored"
+    assert {sn: place for sn, place in after.items() if sn != B} == {sn: p for sn, p in before.items() if sn != B}
+
+
+@pytest.mark.parametrize("body", [[], "places", 5, None])
+def test_body_that_is_no_object_is_refused(dev_gg, found, body):
+    assert dev_gg.request("POST", POSITIONS, json=body).status_code == 400
+
+
+def test_more_places_than_the_survey_holds_are_refused_in_one_request(dev_gg, found):
+    before = places(dev_gg)
+    too_many = [{"sn": 70900200 + i % 100, "x": i, "y": i} for i in range(MAX_PLACES + 1)]
+    r = dev_gg.request("POST", POSITIONS, json={"positions": too_many})
+    assert r.status_code == 400 and r.json()["success"] is False
+    assert places(dev_gg) == before, "nothing of the request is stored"
+
+
+def test_lock_is_stored_on_its_own(dev_gg, found):
+    dev_gg.post(POSITIONS, {"positions": [{"sn": A, "x": 11, "y": 12}]})
+    for locked in (True, False, True):
+        dev_gg.post(POSITIONS, {"locked": locked})
+        now = dev_gg.get(SURVEY)
+        assert now["locked"] is locked
+        assert made_up_places(dev_gg)[A] == (11, 12), "the lock leaves the places alone"
+    assert dev_gg.request("POST", POSITIONS, json={"locked": "yes"}).status_code == 200
+    assert dev_gg.get(SURVEY)["locked"] is True, "a lock that is no true or false is left out"
+
+
+def test_arrangement_and_lock_survive_a_restart(dev_gg, found):
+    """Asked for right after the change: a restart writes what is pending first."""
+    dev_gg.post(POSITIONS, {"positions": [{"sn": A, "x": -501, "y": 502}, {"sn": B, "x": 61, "y": -62}],
+                            "locked": True})
+    modules_before = {m["sn"] for m in dev_gg.get(SURVEY)["modules"]}
+    dev_gg.restart()
+    after = dev_gg.get(SURVEY)
+    assert after["locked"] is True
+    stored = {p["sn"]: (p["x"], p["y"]) for p in after["positions"]}
+    assert stored[A] == (-501, 502) and stored[B] == (61, -62)
+    assert modules_before <= {m["sn"] for m in after["modules"]}, "the radio modules of the survey are kept"
+    dev_gg.wait_settled()
+
+
+def test_reset_discards_every_place_and_takes_new_ones_in_the_same_request(dev_gg, found):
+    dev_gg.post(POSITIONS, {"positions": [{"sn": A, "x": 1, "y": 1}, {"sn": B, "x": 2, "y": 2}]})
+    dev_gg.post(POSITIONS, {"reset": True, "positions": [{"sn": C, "x": 9, "y": 9}]})
+    assert places(dev_gg) == {C: (9, 9)}
+    dev_gg.post(POSITIONS, {"reset": True})
+    assert places(dev_gg) == {}
+    put_back(dev_gg, found)
+
+
+# -- what is refused ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("body", [{}, {"lineId": "A"}, {"lineId": -5}, {"line": NO_LINE}, []])
+def test_line_test_without_an_alarm_line_is_refused(dev_gg, body):
+    r = dev_gg.request("POST", RUN, json=body)
+    assert r.status_code == 400 and r.json()["success"] is False
+    assert dev_gg.get(SURVEY)["run"] == {"active": False}
+
+
+def test_line_test_of_an_alarm_line_the_gateway_does_not_have_is_refused(dev_gg):
+    """Nothing is sent for it: the transmission state of the radio stays as it is."""
+    assert not any(line["id"] == NO_LINE for line in dev_gg.lines())
+    r = dev_gg.request("POST", RUN, json={"lineId": NO_LINE})
+    assert r.status_code == 404 and "not known" in r.json()["reason"]
+    time.sleep(1)
+    assert dev_gg.get(SURVEY)["run"] == {"active": False}
+    assert not any(run["line"] == NO_LINE for run in dev_gg.get(SURVEY)["runs"])
+
+
+def test_ending_a_line_test_that_does_not_run_changes_nothing(dev_gg):
+    before = dev_gg.get(SURVEY)["runs"]
+    assert dev_gg.post(STOP) == {"success": True}
+    assert dev_gg.get(SURVEY)["runs"] == before
+
+
+@pytest.mark.parametrize("body", [{}, {"sn": "A"}, {"sn": -1}, []])
+def test_forgetting_without_a_serial_number_is_refused(dev_gg, body):
+    r = dev_gg.request("POST", FORGET, json=body)
+    assert r.status_code == 400 and r.json()["success"] is False
+
+
+def test_forgetting_a_radio_module_takes_its_place_with_it(dev_gg, found):
+    """Dev-GG never heard the made-up module: all the survey has of it is its place on the map."""
+    assert not any(m["sn"] == C for m in dev_gg.get(SURVEY)["modules"])
+    dev_gg.post(POSITIONS, {"positions": [{"sn": C, "x": 21, "y": 22}]})
+    assert dev_gg.post(FORGET, {"sn": C}) == {"success": True}
+    assert C not in places(dev_gg)
+    r = dev_gg.request("POST", FORGET, json={"sn": C})
+    assert r.status_code == 404 and r.json()["success"] is False, "nothing left of it to forget"

@@ -79,11 +79,13 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `tests/native/test_tree.cpp` | The MQTT value tree: which topic carries which value, what is cleared |
 | `tests/native/test_packets.cpp` | Classification of radio frames: packet families and types, line tests and network tests, forwarded copies |
 | `tests/native/test_status.cpp` | Status flags and the activity log of a smoke detector: what a status change, a readout and a reset do |
+| `tests/native/test_survey.cpp` | The radio survey: who hears whom from the answers of the radio modules, the signal of the gateway, a guided line test, places on the map, limits |
 | `mkdocs build --strict` | The documentation builds without a warning - no dead link |
 | `test_guard.py` | The safety rules themselves: wrong device refused, radio gate, frames of real modules and lines refused |
 | `test_snapshot.py` | Backup and restore of the device under test, against a gateway that only exists in memory |
 | `test_api_reference.py` | The HTTP reference against the endpoints in the source: every endpoint documented, with the login it needs |
 | `test_rx_task_logging.py` | The log goes through the buffer in RAM, and nothing the task that receives the radio packets runs prints past it |
+| `test_build_options.py` | Every build environment builds the libraries with the options the firmware relies on |
 | `test_github_limit.py` | A used-up request limit of GitHub is waited out, any other failure fails the test |
 
 ### Bench
@@ -100,6 +102,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_access_rights.py` | Who may read what: nobody without a login, the non-admin user the status pages, the administrator everything |
 | `test_write_rights.py` | Who may change what, and what a login is worth: wrong password, forged and unsigned tokens, every changing endpoint refused for the non-admin user |
 | `test_event_stream_reconnect.py` | A client of the event stream breaks off and the next one connects at the same moment, 200 times: every new connection is kept |
+| `test_half_closed_client.py` | A client that ends its side of a WebSocket first and keeps listening does not stop the web server |
 | `test_ha_leftovers.py` | Retained topics of a smoke detector and an alarm line the gateway does not have are cleared after a full publish - not those of another gateway, and nothing with an empty list |
 | `test_log.py` | The log: its settings are for administrators and refuse wrong values; the level applies at once, to the libraries too; access tokens never reach it; guests read up to their level; new lines come as events; files and syslog server get their lines |
 | `test_token_end.py` | A new password ends the tokens of that user and closes its connections; a user created again does not inherit tokens |
@@ -114,6 +117,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_reset_reason.py` | The reason of the last restart in the system status, over MQTT and in Home Assistant |
 | `test_radio_off.py` | The radio switched off for a limited time: rights, limits, refusal during an alarm, back by itself |
 | `test_radio_statistics.py` | The counters of the reception: there, for administrators, starting at zero |
+| `test_radio_survey.py` | The radio survey over REST: what it holds, who may change it, the arrangement of the map - stored, limited, kept over a restart -, what is refused |
 | `test_value_tree.py` | The MQTT value tree: every value on a topic of its own, cleared when a detector goes, moved with its root |
 | `test_wslogger_clients.py` | The WebSocket logger lists its connected clients and what it sent them; it admits signed-in users and the logger token only |
 | `test_two_gateways.py` | Two gateways on one broker do not get in each other's way |
@@ -148,6 +152,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_radio_off_banner.py` | The radio switched off: the banner on every page, the indicator, switching on again |
 | `test_radio_off_send_actions.py` | While the radio is off the pages do not offer what would be sent over it |
 | `test_radio_statistics_card.py` | The card with the counters of the reception |
+| `test_radio_survey_page.py` | The Radio Survey page: map and matrix, a smoke detector dragged to its place, lock, back to the rings, what the page offers a non-admin user |
 | `test_visualizer_decoding.py` | The Packet Visualizer decodes what it receives: packet type, detector, flags, sender and line by name |
 | `test_visualizer_copies.py` | Copies of a frame are shown once and counted |
 | `test_visualizer_file.py` | A packets log loaded from a file, the display settings, copy, save and clear |
@@ -160,6 +165,8 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_jwt_secret.py` | The secret the tokens are signed with is changed: every old token stops working at once |
 | `test_release_check_messages.py` | A release check that fails says why: GitHub not reachable, or its request limit used up |
 | `test_version_label.py` | The version of the firmware in the web interface, on every page |
+| `test_log_page.py` | The Log page: the lines of the gateway live, filters, the log settings, what a non-admin user reads |
+| `test_wslogger_page.py` | The WebSocket Logger page: the logger token generated, replaced and revoked |
 
 ### Radio
 
@@ -172,6 +179,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_lines_from_packets.py` | Alarm lines taken over from line test and commissioning frames, as the gateway settings say |
 | `test_mount_event.py` | A detector with an old radio module taken off its base and put back |
 | `test_signal_probe.py` | The Signal Probe: answers of made-up modules, stop, what is stored, modules out of range |
+| `test_radio_survey_radio.py` | The radio survey over the air: a guided line test of a made-up line, who hears whom from the answers of made-up modules, stop, restart, forget |
 | `test_gateway_transmits.py` | The line tests the gateway sends itself, for the line setting of the alarm line |
 | `test_alarm_line_actions.py` | Alarm line actions as other systems see them: events, the transmission sensor, the buttons in Home Assistant |
 | `test_radio_off_radio.py` | A radio that is switched off: frames do not reach the gateway, it sends nothing |
@@ -180,6 +188,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_writer_task.py` | What the reception changes is written to flash by the writer task, alarms at once |
 | `test_value_tree_radio.py` | The MQTT value tree with frames over the air; an alarm is not held up by a full publish |
 | `test_logger_counters.py` | What a logger client receives is what the gateway counts for it |
+| `test_reception_while_logging.py` | Logging does not cost the reception: every copy received at every log level, with every output switched on |
 
 ### Upgrade
 

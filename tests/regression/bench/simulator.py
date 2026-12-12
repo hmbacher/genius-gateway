@@ -8,7 +8,9 @@ Every frame is checked before it is sent: a made-up alarm line, made-up radio mo
 changes (alarm, faults), radio link supervision and the mount event of an old FM Pro (both family 0x33),
 answers to a Signal Probe (never a probe itself - real
 modules would answer it), line tests and commissioning - the last two of a made-up module on a made-up line,
-for a made-up new line (Hans 2026-11-29: everything may be sent in tests).
+for a made-up new line (Hans 2026-11-29: everything may be sent in tests) - and the answer of a made-up module
+to the question "who hears me?" of another made-up one (CommissioningProbe response; never the question
+itself, which real modules would answer). That answer names no alarm line, as on the air.
 """
 import copy
 import itertools
@@ -26,13 +28,17 @@ SEQUENCE, FAMILY, TYPE = 23, 26, 27
 FAMILY_STATUS, FAMILY_LINE_CLOCK, FAMILY_SUPERVISION = 0x00, 0x22, 0x33
 FAMILY_CONFIG_CHECK_PROBE, FAMILY_COMMISSIONING = 0x55, 0x66
 TYPE_PROBE_RESPONSE, TYPE_COMMISSIONING, TYPE_LINE_TEST = 0x08, 0x03, 0x04
+TYPE_WHO_HEARS_ME_RESPONSE = 0x01  # family 0x66: CommissioningProbe response
+REQUESTER = 28  # ... and the radio module it answers
+NO_LINE = 0xFFFFFFFF  # what request and response carry as alarm line
 LINE_TEST_START, NETWORK_TEST_START, LINE_TEST_STOP = 0x04, 0x06, 0x00
 NEW_LINE_ID = 28  # commissioning: the line the modules are put on
 TYPE_MOUNT_EVENT = 0x04  # family 0x33: an old FM Pro reports its detector taken off its base or put back
 MOUNT_MOUNTED, MOUNT_DISMOUNTED, MOUNT_REMOVED = 0x00, 0x01, 0x02  # not DISMOUNTED: that is the status flag
 # family -> the message types that may be sent (None: all)
 ALLOWED = {FAMILY_STATUS: None, FAMILY_LINE_CLOCK: None, FAMILY_SUPERVISION: None,
-           FAMILY_CONFIG_CHECK_PROBE: (TYPE_PROBE_RESPONSE,), FAMILY_COMMISSIONING: (TYPE_COMMISSIONING, TYPE_LINE_TEST)}
+           FAMILY_CONFIG_CHECK_PROBE: (TYPE_PROBE_RESPONSE,),
+           FAMILY_COMMISSIONING: (TYPE_COMMISSIONING, TYPE_LINE_TEST, TYPE_WHO_HEARS_ME_RESPONSE)}
 
 # Status flags of a status change frame (src/GeniusDeviceStatus.h)
 ALARM, DEVICE_FAULT, BATTERY_LOW, RADIO_FAULT, MUTED, DISMOUNTED = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20
@@ -146,12 +152,30 @@ def commissioning(device_id, line, new_line, code=0x03):
     return frame
 
 
+def who_hears_me_response(device_id, asked_by, code=0x03, sender=None):
+    """A made-up radio module answers the question "who hears me?" of the made-up module `asked_by`
+    (CommissioningProbe response, 32 bytes): `device_id` hears `asked_by`. No alarm line. Radio modules do
+    not pass it on; `sender` makes a copy that was passed on all the same."""
+    frame = (_header(module_of(device_id), NO_LINE, code, 0x20, sender)
+             + bytes([FAMILY_COMMISSIONING, TYPE_WHO_HEARS_ME_RESPONSE]) + struct.pack(">I", module_of(asked_by)))
+    assert len(frame) == 32
+    return frame
+
+
 def check_frame(frame):
     """Raise unless the frame may be sent from the bench."""
     line = struct.unpack(">I", frame[LINE_ID:LINE_ID + 4])[0]
     origin = struct.unpack(">I", frame[ORIGIN_ID:ORIGIN_ID + 4])[0]
     sender = struct.unpack(">I", frame[SENDER_ID:SENDER_ID + 4])[0]
-    if not testdata.is_test_line(line):
+    who_hears_me = (frame[FAMILY], frame[TYPE]) == (FAMILY_COMMISSIONING, TYPE_WHO_HEARS_ME_RESPONSE)
+    if who_hears_me:
+        # the one frame without an alarm line: it has to name a made-up module instead
+        if line != NO_LINE or len(frame) != 32:
+            raise ValueError("answer to 'who hears me?' with an alarm line or of the wrong length")
+        asked_by = struct.unpack(">I", frame[REQUESTER:REQUESTER + 4])[0]
+        if not is_made_up_module(asked_by):
+            raise ValueError("answer to radio module %d - only made-up modules" % asked_by)
+    elif not testdata.is_test_line(line):
         raise ValueError("frame for alarm line %d - only made-up lines are sent" % line)
     if not (is_made_up_module(origin) and is_made_up_module(sender)):
         raise ValueError("frame of radio module %d / %d - only made-up modules are sent" % (origin, sender))

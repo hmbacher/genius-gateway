@@ -223,8 +223,32 @@ def test_frames_of_made_up_modules_on_a_made_up_line_may_be_sent():
                   sim.module_missing(sim.module_of(900202), sim.module_of(900201)),
                   sim.module_present(sim.module_of(900203), sim.module_of(900201)),
                   sim.probe_response(900201), sim.line_test(900201, line), sim.line_test(900201, line, sim.LINE_TEST_STOP),
-                  sim.commissioning(900201, line, new_line)):
+                  sim.commissioning(900201, line, new_line), sim.who_hears_me_response(900201, 900202)):
         sim.check_frame(frame)
+
+
+def test_question_who_hears_me_is_refused():
+    """Real modules in range would answer it. The bench only sends the answer of a made-up module."""
+    question = _changed(sim.who_hears_me_response(900201, 900202), sim.TYPE, bytes([0x00]))[:28]
+    with pytest.raises(ValueError, match="family/type|alarm line"):
+        sim.check_frame(question)
+
+
+def test_answer_to_a_real_module_is_refused():
+    answer = _changed(sim.who_hears_me_response(900201, 900202), sim.REQUESTER, (202374880).to_bytes(4, "big"))
+    with pytest.raises(ValueError, match="only made-up modules"):
+        sim.check_frame(answer)
+
+
+def test_answer_of_a_real_module_is_refused():
+    answer = _changed(sim.who_hears_me_response(900201, 900202), sim.ORIGIN_ID, (202374880).to_bytes(4, "big"))
+    with pytest.raises(ValueError, match="radio module"):
+        sim.check_frame(answer)
+
+
+def test_frame_without_an_alarm_line_is_refused_unless_it_is_that_answer():
+    with pytest.raises(ValueError, match="alarm line"):
+        sim.check_frame(_changed(sim.line_test(900201, sim.testdata.TEST_LINE), sim.LINE_ID, b"\xff\xff\xff\xff"))
 
 
 def test_signal_probe_itself_is_refused():
