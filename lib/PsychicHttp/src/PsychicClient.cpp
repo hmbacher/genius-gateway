@@ -5,13 +5,32 @@
 // Only the server task creates clients
 static uint32_t nextSerial = 0;
 
+// The address of the other end of a connection. False if the connection has none (any more).
+static bool addressOfPeer(int socket, IPAddress &address)
+{
+  char ipstr[INET6_ADDRSTRLEN];
+  struct sockaddr_in6 addr;   // esp_http_server uses IPv6 addressing
+  socklen_t addr_size = sizeof(addr);
+
+  if (getpeername(socket, (struct sockaddr *)&addr, &addr_size) < 0)
+    return false;
+
+  // Convert to IPv4 string
+  inet_ntop(AF_INET, &addr.sin6_addr.un.u32_addr[3], ipstr, sizeof(ipstr));
+  address.fromString(ipstr);
+  return true;
+}
+
 PsychicClient::PsychicClient(httpd_handle_t server, int socket) :
   _server(server),
   _socket(socket),
   _serial(++nextSerial),
+  _remoteIP(0,0,0,0),
   _friend(NULL),
   isNew(false)
-{}
+{
+  _remoteKnown = addressOfPeer(socket, _remoteIP);
+}
 
 PsychicClient::~PsychicClient() {
 }
@@ -91,23 +110,18 @@ IPAddress PsychicClient::localIP()
   return address;
 }
 
+// The address the client had when the connection came. Also right after the client has gone: the
+// lines about the end of a connection ask for it, and a connection the client reset has no address
+// any more.
 IPAddress PsychicClient::remoteIP()
 {
+  if (_remoteKnown)
+    return _remoteIP;
+
+  // Not known at the start (the connection was gone at once) and not kept here: other tasks read
   IPAddress address(0,0,0,0);
-
-  char ipstr[INET6_ADDRSTRLEN];
-  struct sockaddr_in6 addr;   // esp_http_server uses IPv6 addressing
-  socklen_t addr_size = sizeof(addr);
-
-  if (getpeername(_socket, (struct sockaddr *)&addr, &addr_size) < 0) {
-    ESP_LOGE(PH_TAG, "Error getting client IP");
-    return address;
-  }
-
-  // Convert to IPv4 string
-  inet_ntop(AF_INET, &addr.sin6_addr.un.u32_addr[3], ipstr, sizeof(ipstr));
-  //ESP_LOGD(PH_TAG, "Client Remote IP => %s", ipstr);
-  address.fromString(ipstr);
+  if (!addressOfPeer(_socket, address))
+    ESP_LOGD(PH_TAG, "No address for the client of socket %d: the connection has ended", _socket);
 
   return address;
 }

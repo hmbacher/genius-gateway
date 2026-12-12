@@ -427,3 +427,51 @@ def test_lines_are_sent_to_a_syslog_server(dev_gg, log_settings):
     assert not wrong, "not in the syslog format: %s" % wrong[:3]
     assert {int(form.match(m).group(1)) - 128 for m in received} <= {3, 4, 6, 7}
     assert [m for m in received if "to-syslog" in m and m.startswith("<135>")], "the debug line did not arrive"
+
+
+# --- lines about connections --------------------------------------------------------------------------------
+
+def leave(stream, how):
+    """End the connection of an event stream from the client's side."""
+    stream._stop.set()
+    stream._thread.join(3)
+    sock = stream._ws.sock
+    if how == "goodbye":       # close frame, then the connection - what a page does that is closed
+        stream._ws.close()
+    elif how == "hang up":     # the connection ends without a word
+        sock.close()
+    else:                      # "cut": the connection is reset
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, bytes([1, 0, 0, 0]))
+        sock.close()
+
+
+@pytest.mark.parametrize("how", ["goodbye", "hang up", "cut"])
+def test_a_client_that_left_is_logged_with_its_address_and_as_no_error(dev_gg, log_settings, how):
+    """A page that is closed or loaded again ends its connection itself. That is no error of the gateway, and
+    the line about it names the client: up to 1.7.0 the address was asked for when the connection was gone
+    already - "Error getting client IP" as an error, and "ws[0.0.0.0][47] disconnect"."""
+    log_settings(level=INFO)
+    start = position(dev_gg)
+    stream = EventStream(dev_gg, "rssi")
+    own = stream._ws.sock.getsockname()[0]
+    came = re.compile(r"ws\[%s\]\[(\d+)\] connect$" % re.escape(own))
+
+    def texts():
+        return [line[3] for line in read_after(dev_gg, start)[0]]
+
+    def sockets():
+        return {m.group(1) for m in map(came.search, texts()) if m}
+
+    try:
+        mine = wait_for(sockets, timeout=10)
+        assert mine, "no line about the new connection from %s" % own
+    finally:
+        leave(stream, how)
+
+    def gone():
+        return [t for t in texts() if re.search(r"ws\[[^\]]*\]\[(%s)\] disconnect$" % "|".join(mine), t)]
+
+    left = wait_for(gone, timeout=15)
+    assert left, "no line about the connection that ended"
+    assert all("ws[%s][" % own in t for t in left), left
+    assert not [t for t in texts() if "Error getting client IP" in t]

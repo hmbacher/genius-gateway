@@ -12,6 +12,8 @@ class PsychicClient {
     httpd_handle_t _server;
     int _socket;
     uint32_t _serial; // tells this connection from an earlier one with the same socket number
+    IPAddress _remoteIP; // read when the client is created: a connection that has ended tells it no more
+    bool _remoteKnown;
 
   public:
     PsychicClient(httpd_handle_t server, int socket);
