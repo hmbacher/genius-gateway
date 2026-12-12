@@ -45,6 +45,7 @@ See **[Log](https://hmbacher.github.io/genius-gateway/setup/system/#log)** and, 
 - **Dev server no longer reloads on the first visit of a page**: the dependencies it found one by one are named up front
 - **Regression suite**: the firmware under test downloads v1.7.0 from GitHub (`--github-update-to`)
 - **`CORE_DEBUG_LEVEL` and `USE_ESP_IDF_LOG`**: the log level is a setting of the running gateway now, and the firmware is built with every log line (`CORE_DEBUG_LEVEL=5`). A firmware built with a lower value offers and uses the levels up to it. `USE_ESP_IDF_LOG` has to stay - a build without it stops with an error that says why: every line would be printed past the log by the task that logs it
+- **Platform pioarduino 55.03.313** (Arduino core 3.3.13, ESP-IDF 5.5.6; was 55.03.39 with 3.3.9 and 5.5.4): the platform before asked for a SCons the PlatformIO core of today replaces, and the build ended at the link step. The web server of ESP-IDF 5.5.6 tells of a new WebSocket client in another way - every environment needs `CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y` for it, and the build stops without it
 
 # v1.7.0
 
