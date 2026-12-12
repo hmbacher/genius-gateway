@@ -18,7 +18,8 @@
 	import IconSettings from '~icons/tabler/adjustments';
 	import IconSave from '~icons/tabler/device-floppy';
 	import IconKey from '~icons/tabler/key';
-	import IconKeyOff from '~icons/tabler/key-off';
+	import IconTrash from '~icons/tabler/trash';
+	import IconPlus from '~icons/tabler/plus';
 	import IconRefresh from '~icons/tabler/refresh';
 	import IconCopy from '~icons/tabler/copy';
 	import IconCancel from '~icons/tabler/x';
@@ -92,7 +93,7 @@
 				'Tools that connect with the token are disconnected. Only signed-in users can connect then. Revoke the token?',
 			labels: {
 				cancel: { label: 'Abort', icon: IconCancel },
-				confirm: { label: 'Revoke', icon: IconKeyOff }
+				confirm: { label: 'Revoke', icon: IconTrash }
 			},
 			onConfirm: () => {
 				modals.close();
@@ -274,24 +275,37 @@
 									{/if}
 								</div>
 							</div>
-							<div class="flex shrink-0 gap-1">
-								<button
-									class="btn btn-primary btn-sm gap-1"
-									onclick={generateToken}
-									data-testid="wslogger-token-generate"
+							<!-- Icon buttons as in the other rows; only the buttons at the end of a dialog carry text -->
+							<div class="flex shrink-0">
+								<!-- Without a token the button is the one thing to do in this row: in the primary colour -->
+								<div
+									class="tooltip tooltip-left"
+									data-tip={loggerToken ? 'Replace the token' : 'Generate a token'}
 								>
-									<IconRefresh class="h-4 w-4" />
-									{loggerToken ? 'Replace' : 'Generate'}
-								</button>
-								{#if loggerToken}
 									<button
-										class="btn btn-sm gap-1"
-										onclick={revokeToken}
-										data-testid="wslogger-token-revoke"
+										class="btn btn-sm {loggerToken ? 'btn-ghost btn-circle' : 'btn-primary'}"
+										aria-label={loggerToken ? 'Replace the token' : 'Generate a token'}
+										onclick={generateToken}
+										data-testid="wslogger-token-generate"
 									>
-										<IconKeyOff class="h-4 w-4" />
-										Revoke
+										{#if loggerToken}
+											<IconRefresh class="h-5 w-5" />
+										{:else}
+											<IconPlus class="h-5 w-5" />
+										{/if}
 									</button>
+								</div>
+								{#if loggerToken}
+									<div class="tooltip tooltip-left" data-tip="Revoke the token">
+										<button
+											class="btn btn-ghost btn-sm btn-circle"
+											aria-label="Revoke the token"
+											onclick={revokeToken}
+											data-testid="wslogger-token-revoke"
+										>
+											<IconTrash class="text-error h-5 w-5" />
+										</button>
+									</div>
 								{/if}
 							</div>
 						</div>

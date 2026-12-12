@@ -21,7 +21,7 @@ The upper part of the WebSocket Logger card shows the state of the logger, the s
 
 - **Status** - *Active*, or *Disabled* when the logger refuses connections
 - **URL** - the address logging tools connect to, with the logger token in it; a button copies it (only while active)
-- **Logger Token** - the token for tools without a login, with **Generate** / **Replace** and **Revoke** - see [Who gets the packet stream](#logger-token) (only while active)
+- **Logger Token** - the token for tools without a login, with the buttons to generate (:tabler-plus:), replace (:tabler-refresh:) and revoke (:tabler-trash:) it - see [Who gets the packet stream](#logger-token) (only while active)
 - **Connected Clients** - a heading with the number of connected clients, below it one entry per client - logging tools as well as open [Packet Visualizers](packet-visualizer.md), in this browser or elsewhere (only while active):
     - **Name** - *Packet Visualizer* for the built-in one, the name a tool gave itself (see [Naming a client](#naming-a-client)), otherwise the browser or tool from its User-Agent (e.g. *Chrome on Windows*, *Python/3.13 websockets/13.1*)
     - **Address** - IP address and port of the connection, followed by the browser or tool if the client has a name, and by how the client identified itself: *user* and the name, or *logger token*
@@ -63,7 +63,7 @@ The received radio packets are only sent to clients that identify themselves:
 - **Signed-in users** - the [Packet Visualizer](packet-visualizer.md) connects as the user who is signed in, administrator or not. Nothing has to be set up for it.
 - **Tools with the logger token** - a recorder or a script has no login. It connects with the logger token, which an administrator generates on this page. The token gives access to the packet stream and to nothing else.
 
-There is one logger token, or none - a new gateway has none. **Generate** makes one up, **Replace** makes up a new one in its place, **Revoke** removes it. Replacing and revoking disconnect the tools that connected with the token; they need the new one.
+There is one logger token, or none - a new gateway has none. :tabler-plus: generates one, :tabler-refresh: replaces it with a new one, :tabler-trash: revokes it. Replacing and revoking are asked about first: they disconnect the tools that connected with the token; they need the new one.
 
 !!! warning "Upgrading from v1.7.0 or older"
     Up to v1.7.0 any device in the network could read the packet stream without a login. A tool that connected that way is refused now: generate a logger token and add it to the tool's URL.
