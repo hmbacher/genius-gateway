@@ -67,6 +67,7 @@
 #define DATAPOS_COMOSSIONING_TIME_HOUR 32         ///< Hour position in commissioning packets
 #define DATAPOS_COMOSSIONING_TIME_MINUTE 33       ///< Minute position in commissioning packets
 #define DATAPOS_COMOSSIONING_TIME_SECOND 34       ///< Second position in commissioning packets
+#define DATAPOS_COMMISSIONING_PROBE_REQUESTER_SN 28 ///< CommissioningProbe response: serial of the radio module whose request is answered (uint32, big endian)
 #define DATAPOS_STATUS_SET_MASK 28                ///< Status change: status flags newly SET (uint16, little endian)
 #define DATAPOS_STATUS_CLEARED_MASK 30            ///< Status change: status flags newly CLEARED (uint16, little endian)
 #define DATAPOS_STATUS_DETECTOR_SN 32             ///< Status change: serial of the affected smoke detector (uint32, little endian)
@@ -157,6 +158,7 @@ typedef struct genius_packet_t
   uint32_t missing_module_sn; ///< HPT_MODULE_MISSING: serial of the radio module that is reported as missing
   uint32_t present_module_sn; ///< HPT_MODULE_PRESENT: serial of the radio module that the sender hears
   uint8_t mount_event;        ///< HPT_MOUNT_EVENT: what happened (GENIUS_MOUNT_EVENT_*)
+  uint32_t requester_sn;      ///< HPT_COMMISSIONING_PROBE_RESPONSE: serial of the radio module whose request the originator heard and answers
 } genius_packet_t;
 
 /**

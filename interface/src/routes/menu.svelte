@@ -17,6 +17,7 @@
 	import Detector from '~icons/tabler/alarm-smoke';
 	import Analyze from '~icons/tabler/zoom-scan';
 	import Ring from '~icons/tabler/topology-ring-2';
+	import Survey from '~icons/tabler/chart-dots-3';
 	import BracketsAngle from '~icons/tabler/brackets-angle';
 	import Avatar from '~icons/tabler/user-circle';
 	import Logout from '~icons/tabler/logout';
@@ -88,6 +89,12 @@
 					title: 'Alarm Lines',
 					icon: Ring,
 					href: '/gateway/alarm-lines',
+					feature: true
+				},
+				{
+					title: 'Radio Survey',
+					icon: Survey,
+					href: '/gateway/radio-survey',
 					feature: true
 				},
 				{

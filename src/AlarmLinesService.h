@@ -476,6 +476,23 @@ public:
      */
     esp_err_t transmitConfigCheckProbe();
 
+    /**
+     * @brief Start or end the line test of an alarm line - as the action of that name does
+     *
+     * For the radio survey, which starts a line test, listens and ends it again.
+     *
+     * @return ESP_OK if the frame was queued, ESP_ERR_NOT_FOUND for an alarm line the gateway does not
+     *         have, ESP_ERR_INVALID_STATE while another transmission runs, ESP_ERR_NOT_ALLOWED with the
+     *         radio switched off
+     */
+    esp_err_t triggerLineTest(uint32_t lineId, bool start)
+    {
+        return _triggerAction(lineId, start ? "line-test-start" : "line-test-stop");
+    }
+
+    /// A frame of the gateway is on air
+    bool isTransmitting() const { return _isTransmitting; }
+
 private:
     // ========== Static Constants ==========
     static const uint8_t _packet_base_linetest[];  ///< Base packet template for line test transmissions

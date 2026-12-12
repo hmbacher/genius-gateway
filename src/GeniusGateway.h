@@ -44,6 +44,7 @@
 #include <CC1101PinsService.h>
 #include <cc1101.h>
 #include <AlarmBlocker.h>
+#include <RadioSurveyService.h>
 #include <GeniusPacket.h>
 #include <vector>
 
@@ -133,6 +134,7 @@ private:
   CC1101Controller _cc1101Controller;                     ///< CC1101 radio controller
   CC1101PinsService _cc1101PinsService;                   ///< CC1101 runtime pin configuration service
   AlarmBlocker _alarmBlocker;                             ///< Alarm blocker service
+  RadioSurveyService _radioSurvey;                        ///< Radio survey: who hears whom, guided line test
 
   uint32_t _lastPacketHash; ///< Hash of last received packet for duplicate detection
   bool _hasLastPacketHash;  ///< Flag indicating if last packet hash is valid

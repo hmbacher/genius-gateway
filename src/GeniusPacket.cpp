@@ -133,7 +133,10 @@ bool genius_analyze_packet(const uint8_t *data, size_t length, genius_packet_t *
 
         case MSGTYPE_COMMISSIONING_PROBE_RESPONSE: // 0x01  (commissioning context, carries Req-SN)
             if (length == LEN_COMMISSIONING_PROBE_RESPONSE_PACKET)
+            {
                 out->type = HPT_COMMISSIONING_PROBE_RESPONSE;
+                out->requester_sn = readU32BE(data, DATAPOS_COMMISSIONING_PROBE_REQUESTER_SN);
+            }
             break;
 
         case MSGTYPE_LINE_TEST: // 0x04

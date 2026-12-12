@@ -1,0 +1,189 @@
+<script lang="ts">
+	import { onDestroy, onMount, untrack } from 'svelte';
+	import type cytoscape from 'cytoscape';
+	import type { Core, EventObject, NodeSingular } from 'cytoscape';
+	import { GATEWAY_NODE, nodeTip, positions, type SurveyView } from '$lib/genius/radioSurvey';
+	import {
+		buildIcons,
+		currentPalette,
+		mapElements,
+		mapStyle,
+		type MapPalette
+	} from '$lib/genius/radioSurveyDrawing';
+
+	interface Props {
+		view: SurveyView;
+		/** Node id of the selected smoke detector */
+		selected: string | null;
+		/** The arrangement cannot be changed by dragging */
+		locked: boolean;
+		/** Changes to show the whole map again */
+		fitRequest: number;
+		onSelect: (id: string | null) => void;
+		/** A node was moved by hand: the places of all nodes on screen */
+		onMoved: (places: Record<string, { x: number; y: number }>) => void;
+	}
+
+	let { view, selected, locked, fitRequest, onSelect, onMoved }: Props = $props();
+
+	let container = $state<HTMLDivElement>();
+	let library = $state<typeof cytoscape>();
+	let palette = $state<MapPalette>();
+	let tip = $state({ show: false, text: '', x: 0, y: 0 });
+
+	let cy: Core | null = null;
+
+	// The graph library lives in `static/cytoscape/` (staged from node_modules by the `prebuild` npm
+	// script) and is fetched with a classic <script> tag when the map is opened. An `import()` would
+	// put its 440 KB into the single bundle every page loads. See docs/development/frontend-bundles.md.
+	let libraryReady: Promise<typeof cytoscape> | null = null;
+	function loadCytoscape(): Promise<typeof cytoscape> {
+		libraryReady ??= new Promise((resolve, reject) => {
+			const loaded = () => {
+				const global = (window as unknown as { cytoscape?: typeof cytoscape }).cytoscape;
+				if (global) resolve(global);
+				else reject(new Error('The graph library did not start.'));
+			};
+			if ((window as unknown as { cytoscape?: unknown }).cytoscape) return loaded();
+			const script = document.createElement('script');
+			script.src = '/cytoscape/cytoscape.min.js';
+			script.async = true;
+			script.addEventListener('load', loaded);
+			script.addEventListener('error', () => {
+				libraryReady = null;
+				reject(new Error('The graph library could not be loaded.'));
+			});
+			document.head.appendChild(script);
+		});
+		return libraryReady;
+	}
+	let loadError = $state(false);
+	let shownNodes = '';
+	let darkQuery: MediaQueryList | undefined;
+
+	const readPalette = () => (palette = currentPalette(container?.parentElement));
+
+	onMount(async () => {
+		readPalette();
+		darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+		darkQuery.addEventListener('change', readPalette);
+		try {
+			library = await loadCytoscape();
+		} catch (error) {
+			console.error(error);
+			loadError = true;
+		}
+	});
+
+	onDestroy(() => {
+		darkQuery?.removeEventListener('change', readPalette);
+		cy?.destroy();
+		cy = null;
+	});
+
+	function showTip(text: string, event?: MouseEvent) {
+		if (!text || !event) return;
+		tip = {
+			show: true,
+			text,
+			x: Math.min(event.clientX + 14, window.innerWidth - 340),
+			y: event.clientY + 16
+		};
+	}
+
+	function applySelection(id: string | null) {
+		if (!cy) return;
+		cy.elements().removeClass('dim sel');
+		if (!id) return;
+		const node = cy.getElementById(id);
+		if (node.empty()) return;
+		cy.elements().not(node.closedNeighborhood()).addClass('dim');
+		node.addClass('sel');
+	}
+
+	// The map is drawn anew whenever what it shows or the design changes
+	$effect(() => {
+		if (!library || !container || !palette) return;
+		const current = view;
+		const places = positions(current);
+		const nodes = [GATEWAY_NODE, ...current.modules.map((m) => m.id)].join(',');
+		// Zoom and pan are kept as long as the same smoke detectors are on screen
+		const viewport = cy && nodes === shownNodes ? { zoom: cy.zoom(), pan: cy.pan() } : null;
+		shownNodes = nodes;
+
+		cy?.destroy();
+		const instance = library({
+			container,
+			elements: mapElements(current, places),
+			layout: { name: 'preset', fit: !viewport, padding: 40 },
+			style: mapStyle(palette, buildIcons(palette)),
+			minZoom: 0.2,
+			maxZoom: 3,
+			autoungrabify: untrack(() => locked)
+		});
+		if (viewport) instance.viewport(viewport);
+
+		instance.on('tap', (event: EventObject) => {
+			const target = event.target;
+			const id = target === instance || !target.isNode() ? null : (target.id() as string);
+			onSelect(id === GATEWAY_NODE ? null : id);
+		});
+		instance.on('dragfree', 'node', () => {
+			const moved: Record<string, { x: number; y: number }> = {};
+			instance.nodes().forEach((node: NodeSingular) => {
+				const place = node.position();
+				moved[node.id()] = { x: Math.round(place.x), y: Math.round(place.y) };
+			});
+			onMoved(moved);
+		});
+		instance.on('mouseover', 'node, edge', (event: EventObject) => {
+			const target = event.target;
+			showTip(
+				target.isNode() ? nodeTip(current, target.id()) : (target.data('tip') as string),
+				event.originalEvent as MouseEvent
+			);
+		});
+		instance.on('mouseout', 'node, edge', () => (tip.show = false));
+		instance.on('mousemove', 'node, edge', (event: EventObject) => {
+			const mouse = event.originalEvent as MouseEvent;
+			if (tip.show && mouse) {
+				tip.x = Math.min(mouse.clientX + 14, window.innerWidth - 340);
+				tip.y = mouse.clientY + 16;
+			}
+		});
+		instance.on('pan zoom drag', () => (tip.show = false));
+
+		cy = instance;
+		untrack(() => applySelection(selected));
+	});
+
+	$effect(() => {
+		applySelection(selected);
+	});
+
+	$effect(() => {
+		// Read first: with no map yet the effect would otherwise depend on nothing and never run again
+		const fixed = locked;
+		cy?.autoungrabify(fixed);
+	});
+
+	$effect(() => {
+		if (fitRequest > 0) cy?.fit(undefined, 40);
+	});
+</script>
+
+<!-- Sized by height/width: the graph library sets `position: relative` on its container, which
+     would undo a size given by `absolute inset-0` -->
+<div bind:this={container} class="h-full w-full" role="img" aria-label="Radio map"></div>
+{#if loadError}
+	<p class="text-error absolute inset-0 p-6 text-sm">The map could not be loaded. The matrix shows the same data.</p>
+{/if}
+
+{#if tip.show}
+	<div
+		class="bg-neutral text-neutral-content pointer-events-none fixed z-50 max-w-xs rounded-md px-2 py-1 text-xs shadow"
+		style="left: {tip.x}px; top: {tip.y}px"
+	>
+		{tip.text}
+	</div>
+{/if}

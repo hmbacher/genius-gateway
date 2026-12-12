@@ -64,6 +64,7 @@ GeniusGateway::GeniusGateway(ESP32SvelteKit *sveltekit) : _server(sveltekit->get
                                                           _cc1101Controller(sveltekit),
                                                           _cc1101PinsService(sveltekit),
                                                           _alarmBlocker(sveltekit),
+                                                          _radioSurvey(sveltekit, &_alarmLines, &_cc1101Controller),
                                                           _eventSocket(sveltekit->getSocket()),
                                                           _lastPacketHash(0),
                                                           _hasLastPacketHash(false)
@@ -129,6 +130,7 @@ void GeniusGateway::begin()
     _eventSocket->registerEvent(GATEWAY_EVENT_ALARM);
     _eventSocket->registerEvent(GATEWAY_EVENT_DEVICE_STATUS);
     _eventSocket->registerEvent(GATEWAY_EVENT_CONFIG_CHECK_PROBE);
+    _eventSocket->registerEvent(RADIO_SURVEY_EVENT);
 
     /* ConfigCheckProbe survey: mutex guarding the session state. The response window and
      * finalize run on the dedicated worker task created below. */
@@ -204,6 +206,16 @@ void GeniusGateway::begin()
     _alarmLines.addUpdateHandler([this](const String &originId)
                                  { _geniusDevices.treeMarkDirty(); },
                                  false);
+    /* Radio survey. Its guided line test makes the smoke detectors of a line sound: not while one
+     * of them is alarming, and not while a Signal Probe has the radio. */
+    _radioSurvey.setRunGuard([this]() -> const char *
+                             {
+                                 if (_geniusDevices.isAlarming())
+                                     return "A smoke detector is alarming.";
+                                 if (_probeActive)
+                                     return "A Signal Probe is running.";
+                                 return nullptr; });
+    _radioSurvey.begin();
     /* Initialize WS Logger */
     _wsLogger.begin();
     /* Initialize Packet Vizualizer Settings */
@@ -461,6 +473,8 @@ esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
         return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio not ready.\"}");
     if (_cc1101Controller.isRadioOff())
         return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio is switched off.\"}");
+    if (_radioSurvey.isRunning())
+        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"A line test of the radio survey is running.\"}");
 
     uint32_t sweepId = 0;
     bool started = false;
@@ -958,6 +972,8 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
             // from a gateway: it does not know the rotary position (A.0 up to v1.6.0).
             if (packet_details.origin_id != GATEWAY_ID)
                 _alarmLines.learnLineCode(packet_details.line_id, packet_details.origin_line_code);
+            // The radio survey keeps the line of the modules it holds, registered or not
+            _radioSurvey.learnLine(packet_details.origin_id, packet_details.line_id);
             break;
         default:
             break;
@@ -1010,6 +1026,25 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
             // Collect the responder into the active ConfigCheckProbe survey (no-op if
             // no survey is running). RSSI comes from this frame's appended status byte.
             _recordProbeResponse(&packet_details, &packet);
+            // The radio survey keeps how well the gateway hears the module, whoever asked
+            _radioSurvey.signalProbeResponse(packet_details.origin_id, packet_details.sender_id == packet_details.origin_id,
+                                             cc1101_packet_rssi_dbm(&packet), packet_details.line_id,
+                                             packet.length > DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE
+                                                 ? packet.data[DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE]
+                                                 : packet_details.origin_line_code);
+        }
+        else if (packet_details.type == HPT_COMMISSIONING_PROBE_REQUEST)
+        {
+            // After the start of a line or network test every module asks who hears it ...
+            _radioSurvey.probeRequest(packet_details.origin_id, packet_details.sender_id == packet_details.origin_id,
+                                      cc1101_packet_rssi_dbm(&packet), packet_details.origin_line_code);
+        }
+        else if (packet_details.type == HPT_COMMISSIONING_PROBE_RESPONSE)
+        {
+            // ... and every module that hears the request answers it: the answer names both
+            _radioSurvey.probeResponse(packet_details.origin_id, packet_details.requester_sn,
+                                       packet_details.sender_id == packet_details.origin_id,
+                                       cc1101_packet_rssi_dbm(&packet), packet_details.origin_line_code);
         }
     }
 }

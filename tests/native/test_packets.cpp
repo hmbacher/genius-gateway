@@ -162,6 +162,7 @@ static void test_commissioning_probe_in_the_network_test()
     p = analyze(response);
     CHECK(p.type == HPT_COMMISSIONING_PROBE_RESPONSE);
     CHECK(p.origin_id == OLD_PRO && p.line_id == 0xFFFFFFFFu);
+    CHECK(p.requester_sn == OLD_BASIS); // whose request the originator heard
 }
 
 static void test_short_and_null()
