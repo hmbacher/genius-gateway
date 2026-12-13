@@ -44,7 +44,7 @@ Acoustic readout status icon:
 - :tabler-calendar-exclamation:{ style="color: #f44336" } - Last readout is more than 1 year ago
 - :tabler-microphone-off:{ style="color: #f44336" } - No acoustic readout performed yet
 
-When the device has a radio module, a :tabler-wifi: signal-strength icon also appears here, showing its direct-link quality from the last [Signal Probe Discovery](#signal-probe-discovery).
+When the device has a radio module, a :tabler-wifi: signal-strength icon also appears here, showing its direct-link quality from the last [Signal Probe](#finding-smoke-detectors).
 
 #### Manage
 Action buttons for device operations:
@@ -226,33 +226,14 @@ For every other radio module the packets do the same job in the background: afte
 
 The rotary position of the detectors gives the [line setting](alarm-lines-management.md#line-setting) of their alarm line - the line the gateway sends line test, fire alarm and commissioning for.
 
-## Signal Probe Discovery
+## Finding Smoke Detectors { #finding-smoke-detectors }
 
-The gateway can actively **survey which radio modules are within direct radio range** and how strong their link is - and register any new ones it finds. It broadcasts a [ConfigCheckProbe](../reverse-engineering/protocol-analysis.md#configcheckprobe) direct-range reachability probe that every directly reachable module answers once, reporting its radio-module serial number, alarm line ID, and signal strength (RSSI). The probe is **not relayed** through the mesh, so only modules the gateway hears *directly* respond.
+The :tabler-radar: **Find smoke detectors** button in the top-right toolbar opens the [Radio Survey](radio-survey.md#finding-smoke-detectors) page and starts its guided discovery: a silent Signal Probe finds the radio modules in direct range of the gateway, and a line test of each alarm line you choose finds the smoke detectors of the line and which of them hear each other. Smoke detectors and alarm lines that are not registered yet are added from its result - the [Adding a New Detector](#adding-a-new-detector) dialog opens with the serial number of the radio module filled in, the [Adding a New Alarm Line](./alarm-lines-management.md#adding-a-new-alarm-line) dialog with the ID locked and its source set to :tabler-radar: *SignalProbe*.
 
-![Signal Probe Dialog (Running)](../assets/images/software/gg-gateway-devices-signal-probe-running.png)
+The Signal Probe broadcasts a [ConfigCheckProbe](../reverse-engineering/protocol-analysis.md#configcheckprobe) that every directly reachable module answers once, with its radio-module serial number, alarm line ID and how well it heard the probe; the gateway measures how well it hears the answer (RSSI). The probe is **not relayed** through the mesh, so only modules the gateway hears *directly* respond. Every answer of a registered smoke detector updates its signal strength and range-test date.
 
 !!! tip "What it is useful for"
-    Installation and diagnostics: check which module is directly reachable, compare signal strength across the property, and discover modules in direct range that are not yet registered - including neighbouring installations on other alarm lines. The [Radio Survey](radio-survey.md) shows the signal strengths as a map, together with the links between the smoke detectors.
-
-### Running a survey
-
-1. Click the :tabler-radar: **Discover directly reachable detectors** button in the top-right toolbar
-2. A **Signal probe** progress dialog opens and fills in live as modules answer. The whole survey takes about a minute
-3. Responders are grouped as they arrive:
-    - **Known devices** - modules already in your device list; their signal strength and range-test timestamp get recorded
-    - **New nearby** - modules that answered but are not yet registered (discovered devices)
-4. While the survey is running, you can:
-    - :tabler-player-stop: **Stop probing** - finish early but keep everything heard so far
-    - **Cancel** - abort and discard the survey
-5. After the survey finishes (or after stopping it) you can:  
-    
-    ![Signal Probe Dialog (New Nearby Devices)](../assets/images/software/gg-gateway-devices-signal-probe-adds.png)
-
-    - :tabler-circle-plus: **Add** a *new nearby* module as a device - opens the [Adding a New Detector](#adding-a-new-detector) dialog pre-filled with the radio-module serial number
-    - :tabler-circle-plus: **Add alarm line** for a line ID that showed up but is not configured yet - opens the [Adding a New Alarm Line](./alarm-lines-management.md#adding-a-new-alarm-line) dialog with the ID locked and its source set to :tabler-radar: *SignalProbe*
-
-6. On completion a summary notification reports how many modules responded, how many known devices were updated, and how many new nearby modules were found; the device list refreshes so the new readings appear
+    Installation and diagnostics: check which module is directly reachable, compare signal strength across the property, and find modules that are not registered yet - including neighbouring installations on other alarm lines. The [Radio Survey](radio-survey.md) shows the signal strengths as a map, together with the links between the smoke detectors.
 
 ### Signal strength indicator
 
@@ -267,7 +248,7 @@ Each device with a radio module shows a signal icon in the **Service** column re
 The measured signal and last range-test date also appear in the [Device Details](#viewing-device-details) dialog and in the [PDF report](#generating-a-pdf-report) (Direct Link / Range Test section).
 
 !!! note "Old FM Basis / FM Pro modules"
-    These modules do not answer the range test. Their icon stays :tabler-radar-off: with a tooltip that says so, the survey dialog points it out, and the PDF report notes it - no answer from them says nothing about their radio link.
+    These modules do not answer the range test. Their icon stays :tabler-radar-off: with a tooltip that says so, and the PDF report notes it - no answer from them says nothing about their radio link.
 
 !!! info "Probe protocol details"
     See [ConfigCheckProbe](../reverse-engineering/protocol-analysis.md#configcheckprobe) in the Reverse Engineering section for the on-air request/response framing and repetition behaviour.

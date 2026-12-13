@@ -17,7 +17,7 @@ The gateway only listens. It keeps what it hears from four sources - two that yo
 
 | Source | What it tells | Audible |
 |--------|---------------|---------|
-| :tabler-radar: **Signal Probe** | How well the gateway hears each smoke detector in its range | No |
+| :tabler-radar: **Signal Probe** | How well the gateway hears each smoke detector in its range, and how well the smoke detector hears the gateway | No |
 | :tabler-location: **Line test** | Which smoke detectors of the alarm line hear each other, and how well the gateway hears them | Yes - the smoke detectors signal the test |
 | **Packets that are passed on** | A smoke detector that passes a packet on which it received from the sender itself hears that sender | No - everyday radio traffic |
 | **Radio link supervision** (FM Pro X) | Which smoke detector another one misses, and which one still hears it; how well the gateway hears the daily sign of life of each smoke detector | No |
@@ -36,25 +36,64 @@ A link stays in the survey once it was heard - a survey does not have to be repe
 !!! note "Old FM Basis / FM Pro modules"
     These modules do not answer a Signal Probe. How well the gateway hears them shows after a line test.
 
-## Running a Survey
+## Finding Smoke Detectors { #finding-smoke-detectors }
 
-### :tabler-radar: Signal Probe
+:tabler-radar: **Find smoke detectors** runs a survey from the first step to the last. It also finds the smoke detectors and alarm lines that are not registered yet - the button of the same name on the [Smoke Detectors](device-management.md#finding-smoke-detectors) page leads here.
 
-Click :tabler-radar: **Start a Signal Probe**. The survey is silent and takes about a minute; the map shows the new signal strengths when it is done. It is the same survey as on the [Device Management](device-management.md#signal-probe-discovery) page - new smoke detectors are registered there.
+1. **Start** - the dialog names the steps
+2. **Signal Probe** - silent, about a minute. Every radio module in direct range of the gateway answers, with its alarm line and how well it heard the gateway
+3. **Choice of the alarm lines** - a dialog opens by itself, see [below](#choosing-the-alarm-lines)
+4. **Line tests** - one per chosen alarm line, about one and a half minutes each. The gateway starts the test, listens and ends it
+5. **Result** - it opens by itself, see [below](#the-result)
 
-### :tabler-location: Line Test
+A bar above the map shows the step, the time left and what was heard so far; the map fills in meanwhile. :tabler-hand-stop: **End** stops the discovery at any step: a line test that runs is ended, and what was heard is kept.
 
-1. Choose the alarm line under **Alarm line** (with a single alarm line there is nothing to choose)
-2. Click :tabler-location: **Start a line test** and confirm
-3. The gateway starts the line test, listens for 90 seconds and ends the test. A banner shows the time left and what was heard so far; the map fills in meanwhile
-4. **End now** ends the test early and keeps what was heard
-
-![Line Test of the Radio Survey](../assets/images/software/gg-radio-survey-line-test.png)
+![The Discovery During a Line Test](../assets/images/software/gg-radio-survey-discovery.png)
 
 !!! warning "The smoke detectors signal the test"
-    During a line test the smoke detectors of the line signal audibly, as with [Start Line Test](alarm-lines-management.md#start-line-test) on the Alarm Lines page. The test is sent for the [line setting](alarm-lines-management.md#line-setting) of the alarm line; smoke detectors set to another line do not take part, and the confirmation names them.
+    During a line test the smoke detectors of the line signal audibly, as with [Start Line Test](alarm-lines-management.md#start-line-test) on the Alarm Lines page. The test is sent for the [line setting](alarm-lines-management.md#line-setting) of the alarm line; smoke detectors set to another line do not take part.
 
-A line test cannot be started while a smoke detector is alarming, while a Signal Probe runs or while the radio is switched off. If the gateway cannot end the test - the radio was switched off meanwhile, for example - it says so; the smoke detectors end it by themselves after about 15 minutes, and [Stop Line Test](alarm-lines-management.md#stop-line-test) ends it earlier.
+The discovery cannot be started while a smoke detector is alarming or while the radio is switched off; the start dialog says so.
+
+### Choosing the Alarm Lines { #choosing-the-alarm-lines }
+
+The dialog lists the alarm lines of the gateway and those that only the Signal Probe found, each with the number of radio modules that answered and the strongest signal. The alarm lines of the gateway are chosen. The others carry the badge *not registered* and are not chosen: they may be your neighbours'. Choose one only if it is yours - a line test makes every smoke detector of the line signal it.
+
+![Choosing the Alarm Lines](../assets/images/software/gg-radio-survey-discovery-choice.png)
+
+**Start line tests** goes on, **End without line tests** keeps the Signal Probe alone. Without a choice within ten minutes the discovery ends after the Signal Probe.
+
+!!! tip "A new installation"
+    When no alarm line is registered yet, every alarm line the Signal Probe finds is a new one - yours and your neighbours' look the same. Read out one of your smoke detectors [acoustically](device-management.md#adding-via-acoustic-readout) first: it brings your alarm line along, and the start dialog recommends it.
+
+### The Result { #the-result }
+
+For each tested alarm line the result shows
+
+- how many smoke detectors of the line took part, and how many radio modules of other installations answered them
+- *Not heard* - registered smoke detectors of the line that did not take part, after a line test that ran its full time
+- the number of weak spots
+- the radio modules of the line that belong to no registered smoke detector
+
+![Result of the Discovery](../assets/images/software/gg-radio-survey-discovery-result.png)
+
+A radio module belongs to the tested line when it asks who hears it during the test, or when its question is answered. A module that only answers belongs to another installation: it hears the line, but does not take part in its test.
+
+What is not registered can be added right away:
+
+- :tabler-circle-plus: **Add** opens the smoke detector editor with the serial number of the radio module filled in; the serial number of the smoke detector is on its label
+- :tabler-circle-plus: **Add alarm line** registers an alarm line the gateway does not have yet
+- :tabler-circle-plus: **Add all** opens the editors one after the other, the alarm line first if it is new; closing an editor without saving stops there
+
+**Test again** repeats the line tests of the same alarm lines, without a Signal Probe. Until the result is put away with :tabler-x:, **Show result** in the bar opens it again.
+
+The details of a smoke detector on the map offer the same: **Add smoke detector** for an unknown one, **Add alarm line** when its alarm line is not registered.
+
+### Alarm and Open Line Tests
+
+An alarm stops the discovery. The line test that runs cannot be ended during the alarm; the bar says so, and the gateway ends the test once the alarm is over, if the smoke detectors are still in it.
+
+If the gateway could not end a line test - it restarted during the test, for example - the bar and the result say so and offer **End the test now**. Otherwise the smoke detectors end it by themselves after about 15 minutes; [Stop Line Test](alarm-lines-management.md#stop-line-test) ends it as well.
 
 Below the controls the page names the last line test of the chosen alarm line, and the alarm lines that had none yet.
 
@@ -64,7 +103,7 @@ The gateway is in the centre. In the first arrangement the smoke detectors it he
 
 | Sign | Meaning |
 |------|---------|
-| Coloured line to the gateway | The gateway hears the smoke detector: green - well (-70 dBm or better), amber - fair (-70 to -80 dBm), red - weak (below -80 dBm). The value is written on the line |
+| Coloured line to the gateway | The gateway hears the smoke detector: green - well (-70 dBm or better), amber - fair (-70 to -80 dBm), red - weak (below -80 dBm). The value is written on the line. When the smoke detector told in a Signal Probe how well it hears the gateway, colour and value are those of the weaker direction; the tooltip names both |
 | Grey line | Two smoke detectors hear each other |
 | Dashed grey line with an arrow | Heard in this direction only: the smoke detector at the start of the arrow is heard by the one at its tip |
 | Dashed red line with a cross | [Reported missing](#reported-missing): one of the two smoke detectors does not hear the other one any more |
@@ -121,7 +160,7 @@ Only links in both directions count - a link that is reported missing does not -
 
 In a line test a smoke detector asks who hears it, and it asks again until it receives an answer. The gateway counts the questions of every smoke detector it hears during a line test of the survey; the details of a smoke detector show the number. *Asked once* is the normal case. A second question can be chance - all smoke detectors of a line ask at about the same time, and answers get lost. A smoke detector that asked three times or more went without an answer for a long time: the others do not hear it, or it does not hear them.
 
-The number is known only for smoke detectors the gateway hears itself, and it is the one of the last line test started from this page.
+The number is known only for smoke detectors the gateway hears itself, and it is the one of the last line test of a discovery.
 
 ## The Matrix
 
@@ -137,7 +176,7 @@ The survey holds up to 128 radio modules and 2048 links between them. The page s
 
 ## Related Documentation
 
-- [Device Management](device-management.md#signal-probe-discovery) - Signal Probe and the signal strength of each smoke detector
+- [Device Management](device-management.md#finding-smoke-detectors) - Signal Probe and the signal strength of each smoke detector
 - [Alarm Lines Management](alarm-lines-management.md#alarm-line-actions) - Line test and the other actions of an alarm line
 - [HTTP API](../api/http-api.md#radio-survey) - The survey as JSON
 - [Protocol Analysis](../reverse-engineering/protocol-analysis.md#commissioningprobe-request) - The packets the survey is built from

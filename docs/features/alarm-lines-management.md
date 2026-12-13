@@ -83,7 +83,7 @@ How the alarm line was added. The column shows an icon; hover over it for the to
 | :tabler-forms:{ .lg .middle } | **Manual** | "Manually added alarm line" | By an administrator with :tabler-circle-plus: **Add alarm line**, see [Manually Registering a New Alarm Line](#manually-registering-a-new-alarm-line) |
 | :tabler-access-point:{ .lg .middle } | **Automatic** | "Alarm line extracted from Genius radio packet" | By the gateway, from a radio packet with an alarm line ID it did not know - a commissioning, alarm or line test packet, as enabled in [Gateway Settings](gateway-settings.md#alarm-lines). See [Automatic Alarm Line Discovery](#automatic-alarm-line-discovery) |
 | :tabler-microphone:{ .lg .middle } | **Acoustic** | "Alarm line discovered via acoustic device readout" | When a smoke detector is saved whose [acoustic readout](device-management.md#adding-via-acoustic-readout) names an alarm line that is not registered yet, and **Add alarm line** is confirmed |
-| :tabler-radar:{ .lg .middle } | **Signal probe** | "Alarm line discovered via signal probe" | With **Add alarm line** in the [Signal Probe](device-management.md#signal-probe-discovery) dialog, for an alarm line of an answering module that is not registered yet |
+| :tabler-radar:{ .lg .middle } | **Signal probe** | "Alarm line discovered via signal probe" | With **Add alarm line** on the [Radio Survey](radio-survey.md#finding-smoke-detectors) page, for an alarm line of a radio module that is not registered yet |
 
 The ID of an alarm line added automatically, acoustically or by a signal probe cannot be changed in the edit dialog - only its name and line setting.
 
@@ -267,7 +267,7 @@ Every smoke detector **already assigned to this alarm line** then enters commiss
 
 ### :tabler-location: Start Line Test
 
-Initiates a line test on the selected alarm line. This command triggers all smoke detectors on the line to perform a coordinated test sequence, which the manufacturer states to last about 15 minutes unless it is stopped. After the start the radio modules of the line find out which of them hear each other; the gateway keeps what it hears of that and shows it on the [Radio Survey](radio-survey.md) page, which can also run a short line test by itself.
+Initiates a line test on the selected alarm line. This command triggers all smoke detectors on the line to perform a coordinated test sequence, which the manufacturer states to last about 15 minutes unless it is stopped. After the start the radio modules of the line find out which of them hear each other; the gateway keeps what it hears of that and shows it on the [Radio Survey](radio-survey.md) page, whose [Find smoke detectors](radio-survey.md#finding-smoke-detectors) runs short line tests by itself.
 
 !!! info "Line test, not network test"
     The radio protocol knows two tests that share one packet: the **line test** (about 15 minutes) and the **network test** (about 30 minutes). Up to v1.5.0 this action sent the value that starts a network test - a network test started by hand on a smoke detector sends the same value. Since v1.6.0 it starts a line test. See [Line Test / Network Test](../reverse-engineering/protocol-analysis.md#line-test-startstop).

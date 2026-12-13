@@ -582,7 +582,7 @@ All fields are strings, empty by default. A POST may carry any subset of these f
 
 ### Signal Probe
 
-The [Signal Probe](../features/device-management.md#signal-probe-discovery) surveys which radio modules the gateway reaches directly. A survey sends two sweeps and listens for about 30 seconds after each; it takes about a minute. Its progress and result are reported with the [`config-check-probe`](websocket-api.md#config-check-probe) WebSocket event.
+The [Signal Probe](../features/device-management.md#finding-smoke-detectors) surveys which radio modules the gateway reaches directly. A survey sends two sweeps and listens for about 30 seconds after each; it takes about a minute. Its progress and result are reported with the [`config-check-probe`](websocket-api.md#config-check-probe) WebSocket event.
 
 #### `/rest/config-check-probe`
 - **Method:** POST
