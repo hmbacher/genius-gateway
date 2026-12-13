@@ -128,7 +128,7 @@
 		>
 		<svg width="40" height="14"
 			><line x1="2" y1="7" x2="38" y2="7" stroke={palette.link} stroke-width="1.5" /></svg
-		><span>Two smoke detectors hear each other</span>
+		><span>Hear each other</span>
 		<svg width="40" height="14"
 			><line
 				x1="2"

@@ -172,7 +172,7 @@ def test_legend_labels_are_short_and_the_rest_is_behind_info_icons(webui, page):
     assert labels == ["Legend", "Gateway", "Registered smoke detector", "Unknown smoke detector",
                       "Smoke detector in alarm", "Smoke detector with a fault", "Weak spot",
                       "Good connection", "Fair connection", "Weak connection",
-                      "Two smoke detectors hear each other", "Heard in this direction only", "Reported missing"]
+                      "Hear each other", "Heard in this direction only", "Reported missing"]
     assert legend.bounding_box()["height"] < 240, "no label takes more than a line on a wide screen"
     assert "not registered" in info(page, LEGEND, "About unknown smoke detectors")
     assert "falls apart" in info(page, LEGEND, "About weak spots")
