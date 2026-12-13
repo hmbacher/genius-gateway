@@ -436,7 +436,7 @@ def test_line_test_needs_an_alarm_line_and_asks_first(webui, page, dev_gg):
 
 def test_explanation_is_behind_the_info_icon(webui, page):
     open_map(webui, page)
-    note = "Drag a smoke detector to place it."
+    note = "Select a smoke detector to see what it hears."
     assert page.get_by_text(note).count() == 0
     page.locator("button[aria-label='About the radio survey']").click()
     assert page.get_by_text(note).is_visible()
