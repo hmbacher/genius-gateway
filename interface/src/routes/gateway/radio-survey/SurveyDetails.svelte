@@ -63,11 +63,8 @@
 	});
 </script>
 
-{#if !module}
-	<h3 class="font-semibold">No smoke detector selected</h3>
-	<p class="text-base-content/60">Select a smoke detector to see what it hears.</p>
-{:else}
-	<h3 class="font-semibold break-words">{module.name}</h3>
+{#if module}
+	<h3 class="pr-7 font-semibold break-words">{module.name}</h3>
 	<div class="text-base-content/60">
 		Radio module {module.sn} · {lineText(view.model, module)}
 		{#if !module.known}· not registered{/if}

@@ -148,7 +148,7 @@ def test_legend_is_below_the_map_and_folds_away(webui, page):
     legend, stage = page.locator(LEGEND), page.locator(STAGE)
     assert "Registered smoke detector" in legend.inner_text(), "open at first"
     assert legend.bounding_box()["y"] >= stage.bounding_box()["y"] + stage.bounding_box()["height"]
-    assert stage.bounding_box()["width"] > 700, "the map has the width"
+    assert stage.bounding_box()["width"] > 950, "the map has the width"
     legend.locator("button.btn-circle").click()
     page.wait_for_timeout(600)
     assert "Registered smoke detector" not in legend.inner_text()
@@ -174,7 +174,7 @@ def test_one_alarm_line_shows_its_smoke_detectors_only(webui, page):
 
 def test_selecting_a_smoke_detector_shows_its_details(webui, page):
     open_map(webui, page)
-    assert "No smoke detector selected" in page.locator(DETAILS).inner_text()
+    assert page.locator(DETAILS).count() == 0, "nothing selected, nothing in the way"
     page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
     page.wait_for_timeout(500)
     details = page.locator(DETAILS).inner_text()
@@ -182,7 +182,24 @@ def test_selecting_a_smoke_detector_shows_its_details(webui, page):
     assert page.evaluate(CY + ".nodes('.sel').length") == 1
     page.evaluate(CY + ".emit('tap')")  # a click on the background
     page.wait_for_timeout(400)
-    assert "No smoke detector selected" in page.locator(DETAILS).inner_text()
+    assert page.locator(DETAILS).count() == 0
+
+
+def test_details_float_in_the_corner_of_the_map(webui, page):
+    open_map(webui, page, settings=False)
+    stage = page.locator(STAGE).bounding_box()
+    assert stage["width"] > 950, "the map has the whole width"
+    page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
+    page.wait_for_timeout(500)
+    box = page.locator(DETAILS).bounding_box()
+    assert page.locator(STAGE).bounding_box() == stage, "the map keeps its size"
+    assert stage["y"] < box["y"] < stage["y"] + 40 and box["y"] + box["height"] < stage["y"] + stage["height"]
+    assert stage["x"] + stage["width"] - 30 < box["x"] + box["width"] <= stage["x"] + stage["width"]
+    assert 250 < box["width"] < 350
+    page.get_by_role("button", name="Close the details").click()
+    page.wait_for_timeout(400)
+    assert page.locator(DETAILS).count() == 0
+    assert page.evaluate(CY + ".nodes('.sel').length") == 0
 
 
 def test_dragged_smoke_detector_keeps_its_place(webui, page, dev_gg):
@@ -252,6 +269,8 @@ def test_matrix_has_a_row_per_smoke_detector(webui, page):
     page.locator("table.matrix tbody tr th button", has_text="Regression Survey Annex").click()
     page.wait_for_timeout(400)
     assert "Regression Survey Annex" in page.locator(DETAILS + " h3").inner_text()
+    stage, box = page.locator(STAGE).bounding_box(), page.locator(DETAILS).bounding_box()
+    assert box["y"] >= stage["y"] + stage["height"], "below the matrix, not on it"
     assert page.locator("label", has_text="Lock the arrangement").count() == 0, "the map controls go with the map"
     assert page.get_by_role("button", name="Fit").count() == 0
     assert page.get_by_role("button", name="Back to the rings").count() == 0
@@ -432,6 +451,10 @@ def test_page_fits_a_phone(webui, admin_credentials, detectors):
     assert overflow <= 1, "the page scrolls sideways by %d px" % overflow
     box = phone.locator(MAP).bounding_box()
     assert box["width"] > 250 and box["height"] > 300
+    phone.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
+    phone.wait_for_timeout(500)
+    stage, details = phone.locator(STAGE).bounding_box(), phone.locator(DETAILS).bounding_box()
+    assert details["y"] >= stage["y"] + stage["height"], "on a phone the details follow the map"
 
 
 def test_non_admin_user_does_not_get_the_page(webui, guest):

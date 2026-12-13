@@ -391,7 +391,10 @@
 							The map also grows by itself: a smoke detector that passes a packet on hears its sender,
 							and smoke detectors with radio link supervision report the ones they miss.
 						</p>
-						<p class="mt-2">Drag a smoke detector to place it. The arrangement is stored in the gateway.</p>
+						<p class="mt-2">
+							Select a smoke detector to see what it hears. Drag it to place it: the arrangement is stored
+							in the gateway.
+						</p>
 					</InfoPopover>
 				</span>
 			{/snippet}
@@ -547,8 +550,7 @@
 						</div>
 					{/if}
 
-					<div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
-						<div class="border-base-content/15 rounded-box self-start overflow-hidden border">
+					<div class="border-base-content/15 rounded-box relative overflow-hidden border">
 							<div class="stage bg-base-200 relative" data-testid="survey-stage">
 								{#if view.modules.length === 0}
 									<p class="text-base-content/60 p-6">
@@ -592,10 +594,22 @@
 									radio module not shown
 								{/if}
 							</div>
-						</div>
-						<aside data-testid="survey-details">
-							<SurveyDetails {view} {selected} onForget={forget} />
-						</aside>
+						{#if selected && view.byId[selected]}
+							<!-- On the map the details float in its corner; below a matrix or on a narrow screen they follow it -->
+							<aside
+								class="details border-base-content/15 relative border-t p-3 {mode === 'map' ? 'floating' : ''}"
+								data-testid="survey-details"
+							>
+								<button
+									class="btn btn-ghost btn-xs btn-circle absolute top-2 right-2"
+									aria-label="Close the details"
+									onclick={() => (selected = null)}
+								>
+									<Cancel class="h-4 w-4" />
+								</button>
+								<SurveyDetails {view} {selected} onForget={forget} />
+							</aside>
+						{/if}
 					</div>
 
 					<div data-testid="survey-legend">
@@ -618,5 +632,20 @@
 <style>
 	.stage {
 		height: max(520px, calc(100vh - 24rem));
+	}
+	@media (min-width: 1024px) {
+		.details.floating {
+			position: absolute;
+			top: 0.5rem;
+			right: 0.5rem;
+			z-index: 10;
+			width: 19rem;
+			max-height: calc(100% - 3.5rem);
+			overflow-y: auto;
+			border: 1px solid color-mix(in oklab, var(--color-base-content) 15%, transparent);
+			border-radius: var(--radius-box);
+			background: var(--color-base-100);
+			box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+		}
 	}
 </style>
