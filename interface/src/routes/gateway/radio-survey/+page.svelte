@@ -649,16 +649,16 @@
 											</button>
 										</div>
 										{#if survey.locked}
-											<!-- No button: it says that dragging is switched off; the switch is in the settings -->
+											<!-- No button, and not drawn like one: it says that dragging is switched off; the switch is in the settings -->
 											<div class="tooltip tooltip-right" data-tip="The arrangement is locked">
 												<span
-													class="bg-base-100 text-base-content/70 rounded-field relative flex h-8 w-8 items-center justify-center shadow-sm"
+													class="text-base-content/60 relative ml-1 flex h-8 w-6 items-center justify-center"
 													role="img"
 													aria-label="The arrangement is locked"
 													data-testid="survey-locked"
 												>
-													<Move class="h-4 w-4" />
-													<span class="bg-base-100 text-base-content absolute right-1 bottom-1 flex rounded-full p-px">
+													<Move class="h-5 w-5" />
+													<span class="bg-base-200 text-base-content absolute -right-0.5 bottom-0.5 flex rounded-full p-px">
 														<Lock class="h-2.5 w-2.5" />
 													</span>
 												</span>
