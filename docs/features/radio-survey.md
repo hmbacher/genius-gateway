@@ -45,6 +45,8 @@ It works in two stages:
 1. **Signal Probe** - silent, about a minute. Every radio module in direct range of the gateway answers, with its alarm line and how well it heard the gateway
 2. **Line tests** - audible, one per chosen alarm line, about one and a half minutes each. The gateway starts the test, listens and ends it
 
+![Starting the Discovery](../assets/images/software/gg-radio-survey-discovery-start.png)
+
 Between the two, the choice of the alarm lines opens by itself, see [below](#choosing-the-alarm-lines). At the end the result opens by itself, see [below](#the-result).
 
 A bar above the map shows the step, the time left and what was heard so far; the map fills in meanwhile. :tabler-hand-stop: **End** stops the discovery at any step: a line test that runs is ended, and what was heard is kept.
