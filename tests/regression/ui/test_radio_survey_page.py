@@ -26,6 +26,8 @@ POSITIONS = SURVEY + "/positions"
 STAGE, STATS, DETAILS = "[data-testid=survey-stage]", "[data-testid=survey-stats]", "[data-testid=survey-details]"
 MAP = "[aria-label='Radio map']"
 SETTINGS, LEGEND = "[data-testid=survey-settings]", "[data-testid=survey-legend]"
+FOLD = " button.btn-circle.btn-sm"  # folds a section; the info icons in it are smaller buttons
+INFO_TEXT = "[role=dialog]"
 VIEW = "select[aria-label='View']"
 CY = "document.querySelector(\"[aria-label='Radio map']\")._cyreg.cy"
 LINE_A, LINE_B = testdata.TEST_LINE + 0x15, testdata.TEST_LINE + 0x16
@@ -67,7 +69,7 @@ def page(webui, admin_credentials, detectors):
 def open_settings(page):
     """The settings are folded away when the page opens."""
     if page.locator(VIEW).count() == 0:
-        page.locator(SETTINGS + " button.btn-circle").click()
+        page.locator(SETTINGS + FOLD).click()
         page.wait_for_selector(VIEW, timeout=5000)
         page.wait_for_timeout(500)
 
@@ -137,7 +139,7 @@ def test_settings_are_folded_away_until_asked_for(webui, page):
     assert page.locator(SETTINGS + " input.checkbox").count() == 0
     assert page.locator("[data-testid=survey-settings-summary]").count() == 0
     page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_B))
-    page.locator(SETTINGS + " button.btn-circle").click()
+    page.locator(SETTINGS + FOLD).click()
     page.wait_for_timeout(600)
     assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map · Regression Survey Annex"
     assert page.evaluate(CY + ".nodes('[kind = \"own\"]').length") == 1, "the choice holds while they are folded away"
@@ -146,13 +148,53 @@ def test_settings_are_folded_away_until_asked_for(webui, page):
 def test_legend_is_below_the_map_and_folds_away(webui, page):
     open_map(webui, page, settings=False)
     legend, stage = page.locator(LEGEND), page.locator(STAGE)
-    assert "Registered smoke detector" in legend.inner_text(), "open at first"
+    assert "Registered" in legend.inner_text(), "open at first"
     assert legend.bounding_box()["y"] >= stage.bounding_box()["y"] + stage.bounding_box()["height"]
     assert stage.bounding_box()["width"] > 950, "the map has the width"
-    legend.locator("button.btn-circle").click()
+    legend.locator(FOLD.strip()).click()
     page.wait_for_timeout(600)
-    assert "Registered smoke detector" not in legend.inner_text()
+    assert "Registered" not in legend.inner_text()
     assert "Legend" in legend.inner_text()
+
+
+def info(page, section, label):
+    """Open an info icon and return the text behind it."""
+    page.keyboard.press("Escape")
+    page.locator("%s button[aria-label='%s']" % (section, label)).click()
+    page.wait_for_timeout(300)
+    return page.locator(section + " " + INFO_TEXT).inner_text()
+
+
+def test_legend_labels_are_short_and_the_rest_is_behind_info_icons(webui, page):
+    open_map(webui, page, settings=False)
+    legend = page.locator(LEGEND)
+    labels = [line.strip() for line in legend.inner_text().splitlines() if line.strip()]
+    assert labels == ["Legend", "DEVICES", "Gateway", "Registered", "Unknown", "Alarm", "Fault", "Weak spot",
+                      "GATEWAY LINKS", "Good", "Fair", "Weak",
+                      "DETECTOR LINKS", "Both directions", "One direction", "Reported missing"]
+    assert legend.bounding_box()["height"] < 220, "three rows on a wide screen"
+    assert "not registered" in info(page, LEGEND, "About unknown smoke detectors")
+    assert "falls apart" in info(page, LEGEND, "About weak spots")
+    assert "-70 dBm" in info(page, LEGEND, "About the links to the gateway")
+    assert "start of the arrow" in info(page, LEGEND, "About links in one direction")
+    assert "does not hear" in info(page, LEGEND, "About links reported missing")
+    page.keyboard.press("Escape")
+    assert page.locator(INFO_TEXT).count() == 0
+
+
+def test_settings_explain_themselves_behind_info_icons(webui, page):
+    open_map(webui, page)
+    for label, words in (("About the view", "table"), ("About the alarm line", "line test"),
+                         ("About unknown smoke detectors", "not registered"),
+                         ("About the links between smoke detectors", "links to the gateway"),
+                         ("About marking weak spots", "line test"),
+                         ("About locking the arrangement", "dragged")):
+        assert words in info(page, SETTINGS, label), label
+    # the icon is not part of the switch
+    lock = page.get_by_label("Lock the arrangement", exact=True)
+    assert not lock.is_checked()
+    page.keyboard.press("Escape")
+    assert not lock.is_checked() and page.locator(INFO_TEXT).count() == 0
 
 
 def test_alarm_lines_without_a_line_test_are_named(webui, page):
@@ -575,6 +617,13 @@ def test_page_fits_a_phone(webui, admin_credentials, detectors):
     phone.wait_for_timeout(500)
     stage, details = phone.locator(STAGE).bounding_box(), phone.locator(DETAILS).bounding_box()
     assert details["y"] >= stage["y"] + stage["height"], "on a phone the details follow the map"
+    # an info text opens to the side that has room
+    for section, label in ((SETTINGS, "About locking the arrangement"), (LEGEND, "About links reported missing")):
+        info(phone, section, label)
+        box = phone.locator(INFO_TEXT).bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= 390, "%s: %r" % (label, box)
+        overflow = phone.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        assert overflow <= 1, "%s makes the page scroll sideways by %d px" % (label, overflow)
 
 
 def test_non_admin_user_does_not_get_the_page(webui, guest):
