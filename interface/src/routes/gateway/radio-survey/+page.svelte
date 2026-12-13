@@ -47,6 +47,8 @@
 	import Clear from '~icons/tabler/trash';
 	import Fit from '~icons/tabler/arrows-maximize';
 	import Rings from '~icons/tabler/restore';
+	import Move from '~icons/tabler/arrows-move';
+	import Lock from '~icons/tabler/lock-filled';
 	import Cancel from '~icons/tabler/x';
 	import Check from '~icons/tabler/check';
 	import IconSettings from '~icons/tabler/adjustments';
@@ -646,6 +648,22 @@
 												<Rings class="h-4 w-4" />
 											</button>
 										</div>
+										{#if survey.locked}
+											<!-- No button: it says that dragging is switched off; the switch is in the settings -->
+											<div class="tooltip tooltip-right" data-tip="The arrangement is locked">
+												<span
+													class="bg-base-100 text-base-content/70 rounded-field relative flex h-8 w-8 items-center justify-center shadow-sm"
+													role="img"
+													aria-label="The arrangement is locked"
+													data-testid="survey-locked"
+												>
+													<Move class="h-4 w-4" />
+													<span class="bg-base-100 text-base-content absolute right-1 bottom-1 flex rounded-full p-px">
+														<Lock class="h-2.5 w-2.5" />
+													</span>
+												</span>
+											</div>
+										{/if}
 									</div>
 									<RadioMap
 										{view}

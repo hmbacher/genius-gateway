@@ -30,6 +30,7 @@ MAP = "[aria-label='Radio map']"
 SETTINGS, LEGEND = "[data-testid=survey-settings]", "[data-testid=survey-legend]"
 FOLD = " button.btn-circle.btn-sm"  # folds a section; the info icons in it are smaller buttons
 INFO_TEXT = "[role=dialog]"
+LOCKED = "[data-testid=survey-locked]"
 VIEW = "select[aria-label='View']"
 CY = "document.querySelector(\"[aria-label='Radio map']\")._cyreg.cy"
 LINE_A, LINE_B = testdata.TEST_LINE + 0x15, testdata.TEST_LINE + 0x16
@@ -294,18 +295,22 @@ def test_dragged_smoke_detector_keeps_its_place(webui, page, dev_gg):
 
 def test_locked_arrangement_cannot_be_dragged(webui, page, dev_gg):
     open_map(webui, page)
+    assert page.locator(LOCKED).count() == 0
     page.get_by_label("Lock the arrangement").check()
     page.wait_for_timeout(1000)
     assert dev_gg.get(SURVEY)["locked"] is True
+    assert page.locator(LOCKED).is_visible(), "the map says that dragging is switched off"
     before = place_of(page, ATTIC)
     drag(page, ATTIC, 80, 50)
     assert place_of(page, ATTIC) == before
 
     open_map(webui, page)
     assert page.get_by_label("Lock the arrangement").is_checked(), "the lock is the gateway's, not the browser's"
+    assert page.locator(LOCKED).is_visible(), "also after the page was opened again"
     page.get_by_label("Lock the arrangement").uncheck()
     page.wait_for_timeout(1000)
     assert dev_gg.get(SURVEY)["locked"] is False
+    assert page.locator(LOCKED).count() == 0
     drag(page, ATTIC, 80, 50)
     assert place_of(page, ATTIC) != before
 
