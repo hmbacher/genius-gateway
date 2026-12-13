@@ -116,7 +116,7 @@
 
 						{#if line.started}
 							<div class="text-base-content/70">
-								{line.modules} smoke detector{line.modules === 1 ? '' : 's'} of the line answered
+								{line.modules} detector{line.modules === 1 ? '' : 's'} of the line answered
 								{#if line.others}
 									· {line.others} radio module{line.others === 1 ? '' : 's'} of other installations answered
 									them as well
@@ -137,7 +137,7 @@
 
 						{#if !registered && line.started && line.modules > 0}
 							<div class="text-base-content/70">
-								If these smoke detectors are yours, add the alarm line and the smoke detectors.
+								If these detectors are yours, add the alarm line and the detectors.
 							</div>
 						{/if}
 
@@ -175,7 +175,7 @@
 							<div class="alert alert-warning alert-soft flex flex-wrap items-center gap-2" data-testid="discovery-result-open">
 								<Warning class="h-5 w-5 shrink-0" />
 								<span class="grow">
-									The line test was not ended. Its smoke detectors signal it
+									The line test was not ended. Its detectors signal it
 									{line.testLeftMs !== undefined && line.testLeftMs > 0
 										? `for up to ${clockText(line.testLeftMs)} min more`
 										: 'until they end it by themselves'}.

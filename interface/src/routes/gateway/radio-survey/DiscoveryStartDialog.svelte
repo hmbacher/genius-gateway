@@ -73,7 +73,7 @@
 								<h3 class="text-base font-semibold">Signal Probe</h3>
 								<span class="badge badge-sm badge-info">silent</span>
 							</div>
-							<p class="text-base-content/70 mt-0.5">Finds the smoke detectors in range and their alarm lines.</p>
+							<p class="text-base-content/70 mt-0.5">Finds the detectors in range and their alarm lines.</p>
 						</div>
 					</li>
 					<li class="flex items-center gap-3 border border-transparent px-3" data-stage="choice">
@@ -102,7 +102,7 @@
 								<span class="badge badge-sm badge-warning">audible</span>
 							</div>
 							<p class="text-base-content/70 mt-0.5">
-								The smoke detectors of each chosen alarm line signal the test and report which of them hear
+								The detectors of each chosen alarm line signal the test and report which of them hear
 								each other.
 							</p>
 						</div>
@@ -114,13 +114,13 @@
 					</div>
 				{:else if alarming}
 					<div class="alert alert-error alert-soft" data-testid="discovery-start-alarm">
-						A smoke detector is alarming. Start once the alarm is over.
+						A detector is alarming. Start once the alarm is over.
 					</div>
 				{:else if noLines}
 					<div class="alert alert-info alert-soft flex flex-col items-start gap-2" data-testid="discovery-start-no-lines">
 						<span>
-							No alarm line is registered yet. The smoke detectors of your neighbours answer as well, and a
-							line test makes every smoke detector of the tested line signal it. Read out one of your smoke
+							No alarm line is registered yet. The detectors of your neighbours answer as well, and a
+							line test makes every detector of the tested line signal it. Read out one of your
 							detectors first, acoustically on the page Smoke Detectors: it brings your alarm line along.
 						</span>
 						<button class="btn btn-sm" onclick={onSmokeDetectors}>

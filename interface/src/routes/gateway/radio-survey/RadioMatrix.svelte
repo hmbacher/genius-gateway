@@ -47,7 +47,7 @@
 
 <div class="absolute inset-0 overflow-auto p-3">
 	{#if list.length === 0}
-		<p class="text-base-content/60 p-4 text-sm">No smoke detectors to show.</p>
+		<p class="text-base-content/60 p-4 text-sm">No detectors to show.</p>
 	{:else}
 		<table class="matrix text-xs">
 			<thead>
@@ -127,8 +127,8 @@
 			</tbody>
 		</table>
 		<p class="text-base-content/60 mt-3 text-xs">
-			A row reads: this smoke detector hears the smoke detectors of the filled columns. Framed light
-			field: heard in this direction only. Red cross: it reported that smoke detector as missing.
+			A row reads: this detector hears the detectors of the filled columns. Framed light
+			field: heard in this direction only. Red cross: it reported that detector as missing.
 		</p>
 	{/if}
 </div>

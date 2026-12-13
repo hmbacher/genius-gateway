@@ -47,7 +47,7 @@
 					alt=""
 					style="border: {ICON_LINE}px solid {palette.node}"
 				/></span
-			><span>Registered smoke detector</span>
+			><span>Registered detector</span>
 
 			<!-- The dashed ring is drawn: as a border of this size the dashes run into a line -->
 			<span class="sym"
@@ -66,8 +66,8 @@
 					/></svg
 				></span
 			><span
-				>Unknown smoke detector
-				<InfoPopover class="align-middle" label="About unknown smoke detectors" placement="top-start">
+				>Unknown detector
+				<InfoPopover class="align-middle" label="About unknown detectors" placement="top-start">
 					<p>A radio module in range that is not registered - a neighbour's, for example.</p>
 				</InfoPopover></span
 			>
@@ -79,7 +79,7 @@
 					alt=""
 					style="border: {ALARM_RING}px solid {palette.red}; background: {palette.alarmFill}"
 				/><img class="sign" src={icons.flame} alt="" /></span
-			><span>Smoke detector in alarm</span>
+			><span>Detector in alarm</span>
 
 			<span class="sym"
 				><img
@@ -88,7 +88,7 @@
 					alt=""
 					style="border: {FAULT_RING}px solid {palette.red}"
 				/><img class="sign" src={icons.fault} alt="" /></span
-			><span>Smoke detector with a fault</span>
+			><span>Detector with a fault</span>
 
 			{#if marks}
 				<span class="sym"
@@ -111,19 +111,19 @@
 
 			<svg width="40" height="14"><line x1="2" y1="7" x2="38" y2="7" stroke="#0aac23" stroke-width="4" /></svg
 			><span
-				><span class="tooltip tooltip-top cursor-help" data-tip="The gateway hears the smoke detector at -70 dBm or better"
+				><span class="tooltip tooltip-top cursor-help" data-tip="The gateway hears the detector at -70 dBm or better"
 					>Good connection</span
 				></span
 			>
 			<svg width="40" height="14"><line x1="2" y1="7" x2="38" y2="7" stroke="#e0a100" stroke-width="3" /></svg
 			><span
-				><span class="tooltip tooltip-top cursor-help" data-tip="The gateway hears the smoke detector at -70 to -80 dBm"
+				><span class="tooltip tooltip-top cursor-help" data-tip="The gateway hears the detector at -70 to -80 dBm"
 					>Fair connection</span
 				></span
 			>
 			<svg width="40" height="14"><line x1="2" y1="7" x2="38" y2="7" stroke="#dc3c3d" stroke-width="2" /></svg
 			><span
-				><span class="tooltip tooltip-top cursor-help" data-tip="The gateway hears the smoke detector below -80 dBm"
+				><span class="tooltip tooltip-top cursor-help" data-tip="The gateway hears the detector below -80 dBm"
 					>Weak connection</span
 				></span
 			>
@@ -159,7 +159,7 @@
 			><span
 				>Reported missing
 				<InfoPopover class="align-middle" label="About links reported missing" placement="top-start">
-					<p>A smoke detector reported that it does not hear the other one any more.</p>
+					<p>A detector reported that it does not hear the other one any more.</p>
 				</InfoPopover></span
 			>
 		{/if}

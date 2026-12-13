@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { slide } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import {
 		lineOf,
 		lineText,
@@ -10,33 +12,39 @@
 	} from '$lib/genius/radioSurvey';
 	import { WEAK_RING } from '$lib/genius/radioSurveyDrawing';
 	import Add from '~icons/tabler/circle-plus';
+	import Edit from '~icons/tabler/pencil';
+	import Remove from '~icons/tabler/trash';
+	import Ring from '~icons/tabler/topology-ring-2';
+	import Plus from '~icons/tabler/plus';
+	import Close from '~icons/tabler/x';
+	import Down from '~icons/tabler/chevron-down';
 
 	interface Props {
 		view: SurveyView;
 		selected: string | null;
-		/** Forget an unknown smoke detector (admin action) */
+		/** Forget an unknown detector (admin action) */
 		onForget?: (id: string) => void;
-		/** Add an unknown smoke detector to the gateway */
+		/** Add an unknown detector to the gateway */
 		onAddDevice?: (id: string) => void;
-		/** Add the alarm line of a smoke detector to the gateway */
+		/** Edit a registered detector */
+		onEditDevice?: (id: string) => void;
+		/** Add the alarm line of a detector to the gateway */
 		onAddLine?: (lineId: number) => void;
+		onClose?: () => void;
 	}
 
-	let { view, selected, onForget, onAddDevice, onAddLine }: Props = $props();
+	let { view, selected, onForget, onAddDevice, onEditDevice, onAddLine, onClose }: Props = $props();
 
 	const module = $derived(selected ? view.byId[selected] : undefined);
 	const signal = $derived(module && module.rssi !== null ? rssiClass(module.rssi) : null);
 	const back = $derived(module && module.gwRssi !== null ? rssiClass(module.gwRssi) : null);
+	const line = $derived(module ? lineOf(view.model, module) : undefined);
 	/** Its alarm line is known, but not one of the gateway */
-	const newLine = $derived.by(() => {
-		if (!module || module.lineId === 0) return undefined;
-		const line = lineOf(view.model, module);
-		return line && !line.registered ? line : undefined;
-	});
+	const newLine = $derived(module && module.lineId !== 0 && line && !line.registered ? line : undefined);
 
 	type Item = { name: string; note: string };
 
-	/** The links of the selected smoke detector, by direction */
+	/** The links of the selected detector, by direction */
 	const groups = $derived.by(() => {
 		const both: Item[] = [];
 		const hearsOnly: Item[] = [];
@@ -74,13 +82,60 @@
 			{ title: 'Reported missing by', items: missedBy.sort(byName), always: false }
 		].filter((group) => group.always || group.items.length);
 	});
+
+	/** Folded sections, by title; they stay folded from one detector to the next */
+	let folded = $state<Record<string, boolean>>({});
+	const unfolded = (title: string, count: number) => count > 0 && !folded[title];
 </script>
 
+{#snippet action(tip: string, onclick: () => void, icon: import('svelte').Snippet)}
+	<div class="tooltip tooltip-bottom" data-tip={tip}>
+		<button class="btn btn-ghost btn-circle btn-sm" aria-label={tip} {onclick}>
+			{@render icon()}
+		</button>
+	</div>
+{/snippet}
+
 {#if module}
-	<h3 class="pr-7 font-semibold break-words">{module.name}</h3>
-	<div class="text-base-content/60">
-		Radio module {module.sn} · {lineText(view.model, module)}
-		{#if !module.known}· not registered{/if}
+	<div class="flex items-start gap-2">
+		<h3 class="min-w-0 grow pt-1 font-semibold break-words">{module.name}</h3>
+		<!-- above the grip of the floating details, which spans their top -->
+		<div class="relative z-10 -mr-1 flex shrink-0 items-center" data-testid="survey-details-actions">
+			{#if !module.known && onAddDevice}
+				{#snippet addIcon()}<Add class="h-5 w-5" />{/snippet}
+				{@render action('Add detector', () => onAddDevice(module.id), addIcon)}
+			{/if}
+			{#if module.known && onEditDevice}
+				{#snippet editIcon()}<Edit class="h-5 w-5" />{/snippet}
+				{@render action('Edit detector', () => onEditDevice(module.id), editIcon)}
+			{/if}
+			{#if newLine && onAddLine}
+				{#snippet lineIcon()}<span class="relative inline-flex"
+						><Ring class="h-5 w-5" /><Plus
+							class="bg-base-100 absolute -right-1.5 -bottom-1 h-3 w-3 rounded-full"
+						/></span
+					>{/snippet}
+				{@render action('Add alarm line', () => onAddLine(newLine.id), lineIcon)}
+			{/if}
+			{#if !module.known && onForget}
+				{#snippet removeIcon()}<Remove class="h-5 w-5" />{/snippet}
+				{@render action('Remove from the survey', () => onForget(module.id), removeIcon)}
+			{/if}
+			{#if onClose}
+				<button class="btn btn-ghost btn-circle btn-sm" aria-label="Close the details" onclick={onClose}>
+					<Close class="h-5 w-5" />
+				</button>
+			{/if}
+		</div>
+	</div>
+	<div class="text-base-content/60 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+		{#if module.known}<span>Radio module {module.sn}</span>{/if}
+		{#if line}
+			{#if module.known}<span>·</span>{/if}<span>{lineText(view.model, module)}</span>
+		{:else}
+			<span class="badge badge-sm badge-soft">alarm line not known</span>
+		{/if}
+		{#if !module.known}<span class="badge badge-sm badge-soft">not registered</span>{/if}
 	</div>
 	<div class="mt-1">
 		{#if signal}
@@ -110,11 +165,24 @@
 		</div>
 	{/if}
 	{#each groups as group (group.title)}
-		<h4 class="text-base-content/60 mt-3 text-xs font-semibold tracking-wide uppercase">
-			{group.title} ({group.items.length})
-		</h4>
-		{#if group.items.length}
-			<ul class="list-disc pl-4">
+		{@const open = unfolded(group.title, group.items.length)}
+		<button
+			class="text-base-content/60 enabled:hover:text-base-content mt-2 flex w-full items-center gap-1 py-1 text-start text-xs font-semibold tracking-wide uppercase disabled:cursor-default"
+			disabled={group.items.length === 0}
+			aria-expanded={open}
+			data-testid="survey-details-section"
+			onclick={() => (folded[group.title] = !folded[group.title])}
+		>
+			<span class="grow">{group.title} ({group.items.length})</span>
+			<Down
+				class="h-4 w-4 shrink-0 transition-transform duration-300 ease-in-out {open ? 'rotate-180' : ''} {group
+					.items.length === 0
+					? 'opacity-30'
+					: ''}"
+			/>
+		</button>
+		{#if open}
+			<ul class="list-disc pl-4" transition:slide|local={{ duration: 300, easing: cubicOut }}>
 				{#each group.items as item (item.name)}
 					<li>
 						{item.name}
@@ -122,29 +190,8 @@
 					</li>
 				{/each}
 			</ul>
-		{:else}
-			<span class="text-base-content/60">none</span>
 		{/if}
 	{/each}
-	{#if (!module.known && (onAddDevice || onForget)) || (newLine && onAddLine)}
-		<div class="mt-4 flex flex-wrap gap-2">
-			{#if !module.known && onAddDevice}
-				<button class="btn btn-sm btn-primary" onclick={() => onAddDevice(module.id)}>
-					<Add class="h-4 w-4" /> Add smoke detector
-				</button>
-			{/if}
-			{#if newLine && onAddLine}
-				<button class="btn btn-sm btn-primary" onclick={() => onAddLine(newLine.id)}>
-					<Add class="h-4 w-4" /> Add alarm line
-				</button>
-			{/if}
-			{#if !module.known && onForget}
-				<button class="btn btn-sm btn-outline" onclick={() => onForget(module.id)}>
-					Remove from the survey
-				</button>
-			{/if}
-		</div>
-	{/if}
 {/if}
 
 <style>

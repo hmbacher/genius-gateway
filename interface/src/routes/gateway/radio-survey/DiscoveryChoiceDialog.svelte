@@ -86,7 +86,7 @@
 			</div>
 			<p class="text-base-content/70 mt-1 text-sm">
 				{ctx.discovery.responders?.length ?? 0} radio module{ctx.discovery.responders?.length === 1 ? '' : 's'}
-				answered the Signal Probe. A line test makes every smoke detector of its alarm line signal the test.
+				answered the Signal Probe. A line test makes every detector of its alarm line signal the test.
 			</p>
 			<div class="divider my-2"></div>
 
@@ -108,7 +108,7 @@
 								</span>
 								<span class="text-base-content/60 block text-xs">
 									{#if line.registered}
-										{line.knownAnswered} of {line.detectors} smoke detector{line.detectors === 1 ? '' : 's'}
+										{line.knownAnswered} of {line.detectors} detector{line.detectors === 1 ? '' : 's'}
 										answered
 										{#if line.answered > line.knownAnswered}
 											· {line.answered - line.knownAnswered} not registered
@@ -125,7 +125,7 @@
 							<div class="text-warning mt-2 flex items-start gap-2 text-xs" data-testid="discovery-choice-neighbour">
 								<Warning class="mt-px h-4 w-4 shrink-0" />
 								<span>
-									Only if it is yours: if it is a neighbour's, their smoke detectors signal the test as well.
+									Only if it is yours: if it is a neighbour's, their detectors signal the test as well.
 								</span>
 							</div>
 						{/if}

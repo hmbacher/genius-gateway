@@ -39,6 +39,7 @@
 	} from '$lib/genius/radioSurveyPlacement';
 	import { authHeaders, fetchAlarmLines } from '../smoke-detectors/restApi';
 	import { openAddAlarmLine, openAddFoundDevice } from '../smoke-detectors/addFound';
+	import { openDeviceEditor } from '../smoke-detectors/deviceSave.svelte';
 	import RadioMap from './RadioMap.svelte';
 	import RadioMatrix from './RadioMatrix.svelte';
 	import SurveyDetails from './SurveyDetails.svelte';
@@ -152,7 +153,7 @@
 
 	function lineOption(line: { id: number; name: string; setting: string }): string {
 		const count = lineCounts[line.id] ?? 0;
-		const detectors = `${count} smoke detector${count === 1 ? '' : 's'}`;
+		const detectors = `${count} detector${count === 1 ? '' : 's'}`;
 		return `${line.name} (${line.setting ? `${line.setting}, ` : ''}${detectors})`;
 	}
 	const busy = $derived(discoveryRunning(discovery));
@@ -372,7 +373,7 @@
 		if (reason === null) return;
 		modals.open(InfoDialog, {
 			title: 'Line test not ended',
-			message: `${reason} The smoke detectors end the test by themselves after about 15 minutes.`,
+			message: `${reason} The detectors end the test by themselves after about 15 minutes.`,
 			variant: 'warning',
 			onDismiss: () => modals.close()
 		});
@@ -389,6 +390,12 @@
 			rssi: module.rssi,
 			rssiTime: module.rssiTime
 		});
+	}
+
+	function editDevice(id: string) {
+		const module = model?.byId[id];
+		const device = module && geniusDevices.devices.find((d) => d.radioModule.sn >>> 0 === module.sn);
+		if (device) openDeviceEditor(device);
 	}
 
 	async function addLine(lineId: number): Promise<boolean> {
@@ -446,7 +453,7 @@
 	function confirmBackToRings() {
 		modals.open(ConfirmDialog, {
 			title: 'Back to the rings',
-			message: 'Put every smoke detector back to its place in the rings? The places set by hand are lost.',
+			message: 'Put every detector back to its place in the rings? The places set by hand are lost.',
 			labels: {
 				cancel: { label: 'Abort', icon: Cancel },
 				confirm: { label: 'Yes', icon: Check }
@@ -469,7 +476,7 @@
 		modals.open(ConfirmDialog, {
 			title: 'Clear the radio survey',
 			message:
-				'Forget which smoke detectors hear each other and how well the gateway hears them? ' +
+				'Forget which detectors hear each other and how well the gateway hears them? ' +
 				'The arrangement of the map stays.',
 			labels: {
 				cancel: { label: 'Abort', icon: Cancel },
@@ -490,7 +497,7 @@
 	async function forget(id: string) {
 		const result = await post('/rest/radio-survey/forget', { sn: Number(id) });
 		if (!result.ok) {
-			notifications.error(result.reason ?? 'The smoke detector could not be removed.', 5000);
+			notifications.error(result.reason ?? 'The detector could not be removed.', 5000);
 			return;
 		}
 		selected = null;
@@ -522,8 +529,8 @@
 				<span class="flex items-center gap-2">
 					Radio Survey
 					<InfoPopover label="About the radio survey">
-						<p>Which smoke detectors hear each other, and how well the gateway hears them.</p>
-						<p class="mt-2">Select a smoke detector for details, drag it to move it.</p>
+						<p>Which detectors hear each other, and how well the gateway hears them.</p>
+						<p class="mt-2">Select a detector for details, drag it to move it.</p>
 					</InfoPopover>
 				</span>
 			{/snippet}
@@ -610,11 +617,11 @@
 								</div>
 								<label class="label cursor-pointer items-center justify-start gap-2">
 									<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.unknown} />
-									<span>Show unknown smoke detectors{unknownCount ? ` (${unknownCount})` : ''}</span>
+									<span>Show unknown detectors{unknownCount ? ` (${unknownCount})` : ''}</span>
 								</label>
 								<label class="label cursor-pointer items-center justify-start gap-2">
 									<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.links} />
-									<span>Show links between smoke detectors</span>
+									<span>Show links between detectors</span>
 								</label>
 								<!-- The info icon stays out of the label: a click on it is not a click on the switch -->
 								<div class="flex items-center gap-1">
@@ -640,7 +647,7 @@
 											<span>Lock the arrangement</span>
 										</label>
 										<InfoPopover label="About locking the arrangement">
-											<p>The smoke detectors can no longer be dragged on the map by mistake.</p>
+											<p>The detectors can no longer be dragged on the map by mistake.</p>
 										</InfoPopover>
 									</div>
 								{/if}
@@ -651,14 +658,14 @@
 					{#if shownLine?.lastRun}
 						<div class="text-base-content/60 text-xs" data-testid="survey-last-run">
 							Last line test of "{shownLine.name}": {seenText(shownLine.lastRun.time)} ·
-							{shownLine.lastRun.modules} smoke detector{shownLine.lastRun.modules === 1 ? '' : 's'}
+							{shownLine.lastRun.modules} detector{shownLine.lastRun.modules === 1 ? '' : 's'}
 							heard
 						</div>
 					{/if}
 					{#if notSurveyed.length}
 						<div class="text-base-content/60 text-xs" data-testid="survey-not-surveyed">
 							No line test yet for {notSurveyed.map((l) => `"${l.name}"`).join(', ')}: which of
-							{notSurveyed.length === 1 ? 'its' : 'their'} smoke detectors hear each other is not known.
+							{notSurveyed.length === 1 ? 'its' : 'their'} detectors hear each other is not known.
 						</div>
 					{/if}
 					{#if survey.full}
@@ -672,15 +679,15 @@
 								{#if view.modules.length === 0 && hiddenUnknown > 0}
 									<div class="text-base-content/60 flex flex-col items-start gap-3 p-6" data-testid="survey-hidden-unknown">
 										<p>
-											{hiddenUnknown} unknown smoke detector{hiddenUnknown === 1 ? ' is' : 's are'} hidden.
+											{hiddenUnknown} unknown detector{hiddenUnknown === 1 ? ' is' : 's are'} hidden.
 										</p>
 										<button class="btn btn-sm btn-primary" onclick={() => (filter.unknown = true)}>
-											<Eye class="h-4 w-4" /> Show unknown smoke detectors
+											<Eye class="h-4 w-4" /> Show unknown detectors
 										</button>
 									</div>
 								{:else if view.modules.length === 0}
 									<p class="text-base-content/60 p-6">
-										No smoke detectors to show. Register smoke detectors, or find them over the radio
+										No detectors to show. Register detectors, or find them over the radio
 										with "Find smoke detectors".
 									</p>
 								{:else if mode === 'map'}
@@ -733,7 +740,7 @@
 							<div class="border-base-content/15 text-base-content/60 border-t px-3 py-2 text-xs" data-testid="survey-stats">
 								{statsText(view)}
 								{#if model.withoutModule}
-									· {model.withoutModule} smoke detector{model.withoutModule === 1 ? '' : 's'} without a
+									· {model.withoutModule} detector{model.withoutModule === 1 ? '' : 's'} without a
 									radio module not shown
 								{/if}
 							</div>
@@ -759,19 +766,14 @@
 								>
 									<span></span>
 								</div>
-								<button
-									class="btn btn-ghost btn-xs btn-circle absolute top-2 right-2"
-									aria-label="Close the details"
-									onclick={() => (selected = null)}
-								>
-									<Cancel class="h-4 w-4" />
-								</button>
 								<SurveyDetails
 									{view}
 									{selected}
 									onForget={forget}
 									onAddDevice={addDevice}
+									onEditDevice={editDevice}
 									onAddLine={addLine}
+									onClose={() => (selected = null)}
 								/>
 							</aside>
 						{/if}
@@ -828,7 +830,7 @@
 			top: 0.5rem;
 			right: 0.5rem;
 			z-index: 10;
-			width: 19rem;
+			width: 20.5rem;
 			max-height: calc(100% - 3.5rem);
 			overflow-y: auto;
 			border: 1px solid color-mix(in oklab, var(--color-base-content) 15%, transparent);

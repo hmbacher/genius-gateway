@@ -133,7 +133,7 @@ export function outcomeText(d: Discovery): string {
 		case 'failed':
 			return `The discovery failed: ${lowerFirst(d.reason ?? 'reason not known.')}`;
 		case 'alarm':
-			return 'A smoke detector alarmed: the discovery was stopped.';
+			return 'A detector alarmed: the discovery was stopped.';
 		case 'interrupted':
 			return 'The gateway restarted during a line test.';
 		default:

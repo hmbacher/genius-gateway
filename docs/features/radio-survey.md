@@ -88,7 +88,7 @@ What is not registered can be added right away:
 
 **Test again** repeats the line tests of the same alarm lines, without a Signal Probe. Until the result is put away with :tabler-x:, **Show result** in the bar opens it again - after a restart of the gateway as well.
 
-The details of a smoke detector on the map offer the same: **Add smoke detector** for an unknown one, **Add alarm line** when its alarm line is not registered.
+The details of a smoke detector on the map offer the same with the buttons at their top: :tabler-circle-plus: **Add detector** for an unknown one, :tabler-topology-ring-2: **Add alarm line** when its alarm line is not registered. For a registered one :tabler-pencil: **Edit detector** opens its editor.
 
 ### Alarm and Open Line Tests
 
@@ -108,13 +108,13 @@ The gateway is in the centre. In the first arrangement the smoke detectors it he
 | Grey line | Two smoke detectors hear each other |
 | Dashed grey line with an arrow | Heard in this direction only: the smoke detector at the start of the arrow is heard by the one at its tip |
 | Dashed red line with a cross | [Reported missing](#reported-missing): one of the two smoke detectors does not hear the other one any more |
-| Blue symbol | Registered smoke detector |
-| Grey symbol | Unknown smoke detector: a radio module in range that is not registered - of a neighbouring installation, for example |
-| Red ring, flame | Smoke detector in alarm |
-| Red ring, exclamation mark | Smoke detector with a fault (battery, smoke chamber, radio link...) |
+| Blue symbol | Registered detector |
+| Grey symbol | Unknown detector: a radio module in range that is not registered - of a neighbouring installation, for example |
+| Red ring, flame | Detector in alarm |
+| Red ring, exclamation mark | Detector with a fault (battery, smoke chamber, radio link...) |
 | Amber ring, warning triangle | [Weak spot](#weak-spots) |
 
-Move the pointer over a smoke detector or a line for its details. Click a smoke detector to select it: the rest of the map is dimmed, and the panel beside the map lists the smoke detectors it hears and is heard by, with the age of each link.
+Move the pointer over a smoke detector or a line for its details. Click a smoke detector to select it: the rest of the map is dimmed, and the panel beside the map lists the smoke detectors it hears and is heard by, with the age of each link. Each list folds away with a click on its title.
 
 A link heard in one direction only means two different things, and the details tell which. After a line test both smoke detectors have asked, so the missing direction is a "does not hear". A link taken from a packet that was passed on says nothing about the other direction: the details add *other direction not known*.
 
@@ -132,8 +132,8 @@ Drag a smoke detector to where it belongs - by floor or by room, for example. Th
 ### What Is Shown
 
 - **Alarm line** - one alarm line or all of them. Each names its number of smoke detectors, unknown ones included
-- **Unknown smoke detectors** - also show the radio modules that are not registered. Select one and click **Remove from the survey** to forget it; it comes back when it is heard again. When the map is empty only because they are hidden, it says so and offers to show them
-- **Links between smoke detectors** - hide them to see the links of the gateway alone
+- **Unknown detectors** - also show the radio modules that are not registered. Select one and click :tabler-trash: **Remove from the survey** to forget it; it comes back when it is heard again. When the map is empty only because they are hidden, it says so and offers to show them
+- **Links between detectors** - hide them to see the links of the gateway alone
 - **Weak spots** - mark them
 
 ### Reported Missing { #reported-missing }

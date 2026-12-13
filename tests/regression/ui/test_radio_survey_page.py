@@ -147,7 +147,7 @@ def test_map_shows_the_gateway_and_every_registered_smoke_detector(webui, page, 
         assert location in labels
     box = page.locator(MAP).bounding_box()
     assert box["height"] > 400 and box["width"] > 400, "the map has room"
-    assert "smoke detector" in page.locator(STATS).inner_text()
+    assert "detector" in page.locator(STATS).inner_text()
     assert webui.errors == []
 
 
@@ -191,12 +191,12 @@ def test_legend_labels_are_short_and_the_rest_is_behind_info_icons(webui, page):
     open_map(webui, page, settings=False)
     legend = page.locator(LEGEND)
     labels = [line.strip() for line in legend.inner_text().splitlines() if line.strip()]
-    assert labels == ["Legend", "Genius Gateway", "Registered smoke detector", "Unknown smoke detector",
-                      "Smoke detector in alarm", "Smoke detector with a fault", "Weak spot",
+    assert labels == ["Legend", "Genius Gateway", "Registered detector", "Unknown detector",
+                      "Detector in alarm", "Detector with a fault", "Weak spot",
                       "Good connection", "Fair connection", "Weak connection",
                       "Hear each other", "Heard in this direction only", "Reported missing"]
     assert legend.bounding_box()["height"] < 240, "no label takes more than a line on a wide screen"
-    assert "not registered" in info(page, LEGEND, "About unknown smoke detectors")
+    assert "not registered" in info(page, LEGEND, "About unknown detectors")
     assert "falls apart" in info(page, LEGEND, "About weak spots")
     assert "does not hear" in info(page, LEGEND, "About links reported missing")
     page.keyboard.press("Escape")
@@ -635,23 +635,59 @@ def test_details_offer_to_add_what_is_not_registered(webui, page, dev_gg, own_su
                                       module(FOUND, line=NEW_LINE, rssi=-70, rssiTime=SEEN)])
     open_settings(page)
     page.locator("select[aria-label='Alarm line']").select_option(value="all")
-    page.locator("label", has_text="Show unknown smoke detectors").locator("input").check()
+    page.locator("label", has_text="Show unknown detectors").locator("input").check()
     page.wait_for_timeout(1000)
     details = select(page, str(FOUND))
-    assert "not registered" in details
+    assert details.count("Radio module %d" % FOUND) == 1, "the name is not repeated below it"
+    badges = page.locator(DETAILS + " .badge").all_inner_texts()
+    assert badges == ["not registered"], badges
+    assert page.locator(DETAILS).get_by_role("button", name="Edit detector").count() == 0
     page.locator(DETAILS).get_by_role("button", name="Add alarm line").click()
     page.wait_for_selector("#AlarmLineID")
     assert page.locator("#AlarmLineID").input_value() == str(NEW_LINE)
     page.locator(DIALOG).get_by_role("button", name="Cancel").click()
     page.wait_for_timeout(600)
-    page.locator(DETAILS).get_by_role("button", name="Add smoke detector").click()
+    page.locator(DETAILS).get_by_role("button", name="Add detector").click()
     page.wait_for_selector("#radioModuleSN")
     assert page.locator("#radioModuleSN").input_value() == str(FOUND)
     page.locator(DIALOG).get_by_role("button", name="Cancel").click()
     page.wait_for_timeout(600)
     assert not any(line["id"] == NEW_LINE for line in dev_gg.lines())
     assert not any((d.get("radioModule") or {}).get("sn") == FOUND for d in dev_gg.devices())
-    assert select(page, HALL).count("Add smoke detector") == 0, "a registered one has nothing to add"
+
+    # a registered one is edited instead
+    details = select(page, HALL)
+    assert "Radio module %s" % HALL in details and page.locator(DETAILS + " .badge").count() == 0
+    actions = page.locator("[data-testid=survey-details-actions] button").evaluate_all(
+        "els => els.map(e => e.getAttribute('aria-label'))")
+    assert actions == ["Edit detector", "Close the details"], actions
+    page.locator(DETAILS).get_by_role("button", name="Edit detector").click()
+    page.wait_for_selector("#radioModuleSN")
+    assert page.locator("#radioModuleSN").input_value() == HALL
+    assert page.locator("#location").input_value() == "Regression Survey Hall"
+    page.locator(DIALOG).get_by_role("button", name="Cancel").click()
+    page.wait_for_timeout(600)
+
+
+def test_detail_sections_fold_away_and_empty_ones_stay_shut(webui, page, dev_gg, own_survey):
+    with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_PROBE)], rssi=-60, rssiTime=SEEN),
+                                      module(ATTIC, [(HALL, SEEN, BY_PROBE)])], line_test=True)
+    select(page, HALL)
+    sections = page.locator(DETAILS + " [data-testid=survey-details-section]")
+    both, hears_only = sections.nth(0), sections.nth(1)
+    assert both.inner_text().upper().startswith("HEAR EACH OTHER (1)")
+    assert both.get_attribute("aria-expanded") == "true" and both.is_enabled()
+    assert "Regression Survey Attic" in page.locator(DETAILS).inner_text()
+    assert hears_only.is_disabled() and hears_only.get_attribute("aria-expanded") == "false", "nothing to show"
+    both.click()
+    page.wait_for_timeout(600)
+    assert both.get_attribute("aria-expanded") == "false"
+    assert "Regression Survey Attic" not in page.locator(DETAILS).inner_text()
+    select(page, ATTIC)
+    assert sections.nth(0).get_attribute("aria-expanded") == "false", "folded for the next one as well"
+    sections.nth(0).click()
+    page.wait_for_timeout(600)
+    assert "Regression Survey Hall" in page.locator(DETAILS).inner_text()
 
 
 def test_alarm_lines_to_choose_name_their_smoke_detectors(webui, page):
@@ -660,7 +696,7 @@ def test_alarm_lines_to_choose_name_their_smoke_detectors(webui, page):
     options = page.locator("select[aria-label='Alarm line'] option").all_inner_texts()
     house = next(o for o in options if o.startswith("Regression Survey House ("))
     annex = next(o for o in options if o.startswith("Regression Survey Annex ("))
-    assert house.endswith("2 smoke detectors)") and annex.endswith("1 smoke detector)"), (house, annex)
+    assert house.endswith("2 detectors)") and annex.endswith("1 detector)"), (house, annex)
 
 
 def test_map_says_that_only_unknown_smoke_detectors_are_hidden(webui, page, dev_gg, own_survey):
@@ -668,17 +704,17 @@ def test_map_says_that_only_unknown_smoke_detectors_are_hidden(webui, page, dev_
     with_survey(webui, page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN),
                                       module(FOUND, line=NEW_LINE, rssi=-70, rssiTime=SEEN)])
     lines = page.locator("select[aria-label='Alarm line']")
-    assert "Line %d (1 smoke detector)" % NEW_LINE in lines.locator("option").all_inner_texts()
+    assert "Line %d (1 detector)" % NEW_LINE in lines.locator("option").all_inner_texts()
     lines.select_option(value=str(NEW_LINE))
     page.wait_for_timeout(800)
     hint = page.locator("[data-testid=survey-hidden-unknown]")
-    assert hint.inner_text().startswith("1 unknown smoke detector is hidden.")
-    hint.get_by_role("button", name="Show unknown smoke detectors").click()
+    assert hint.inner_text().startswith("1 unknown detector is hidden.")
+    hint.get_by_role("button", name="Show unknown detectors").click()
     page.wait_for_function("() => { const el = document.querySelector(\"[aria-label='Radio map']\");"
                            " return el && el._cyreg && el._cyreg.cy && el._cyreg.cy.nodes().length > 1; }",
                            timeout=10000)
     assert page.evaluate("(id) => %s.getElementById(id).length" % CY, str(FOUND)) == 1
-    assert page.locator("label", has_text="Show unknown smoke detectors").locator("input").is_checked()
+    assert page.locator("label", has_text="Show unknown detectors").locator("input").is_checked()
     assert page.locator("[data-testid=survey-hidden-unknown]").count() == 0
 
 
@@ -761,7 +797,7 @@ def test_start_without_alarm_lines_recommends_a_readout_first(webui, page, dev_g
     page.locator(FIND).click()
     page.wait_for_selector(START)
     hint = page.locator("[data-testid=discovery-start-no-lines]")
-    assert "neighbours" in hint.inner_text() and "Read out one of your smoke detectors" in hint.inner_text()
+    assert "neighbours" in hint.inner_text() and "Read out one of your detectors" in hint.inner_text()
     assert hint.get_by_role("button", name="Smoke Detectors").is_visible()
     assert page.locator(START).get_by_role("button", name="Start").is_enabled(), "a hint, no bar"
     page.locator(START).get_by_role("button", name="Cancel").click()
@@ -800,12 +836,12 @@ def test_progress_bar_follows_the_steps(webui, page, dev_gg, own_discovery):
                line_state(LINE_B, "waiting")]))
     text = page.locator(BAR_TEXT).inner_text()
     assert 'Line test 1 of 2: "Regression Survey House"' in text
-    assert "2 smoke detectors of the line" in text and "1 of other installations" in text
+    assert "2 detectors of the line" in text and "1 of other installations" in text
 
     with_discovery(webui, page, dev_gg, discovery(
         "alarm-wait", elapsedMs=1000, stepMs=800000, current=1, responders=responders,
         lines=[line_state(LINE_A, "done"), line_state(LINE_B, "alarm", started=True, endSent=False)]))
-    assert "A smoke detector is alarming" in page.locator(BAR_TEXT).inner_text()
+    assert "A detector is alarming" in page.locator(BAR_TEXT).inner_text()
     assert page.locator("[data-testid=discovery-cancel]").count() == 0, "the end follows the alarm by itself"
 
 
@@ -820,7 +856,7 @@ def test_choice_takes_the_alarm_lines_of_the_gateway_and_leaves_new_ones_out(web
     row = lambda line: page.locator("%s li[data-line='%d']" % (CHOICE, line))  # noqa: E731
     assert row(LINE_A).locator("input").is_checked() and row(LINE_B).locator("input").is_checked()
     assert not row(NEW_LINE).locator("input").is_checked(), "it may be a neighbour's"
-    assert "1 of 2 smoke detectors answered" in row(LINE_A).inner_text()
+    assert "1 of 2 detectors answered" in row(LINE_A).inner_text()
     assert "1 not registered" in row(LINE_A).inner_text() and "-61 dBm" in row(LINE_A).inner_text()
     new = row(NEW_LINE).inner_text()
     assert "2 radio modules answered" in new and "C.4" in new and "-58 dBm" in new and "not registered" in new
@@ -850,7 +886,7 @@ def test_result_names_what_each_line_test_found(webui, page, dev_gg, own_discove
     page.wait_for_selector(RESULT)
     text = page.locator("[data-testid=discovery-result-line]").inner_text()
     assert "Regression Survey House" in text and "Done" in text
-    assert "2 smoke detectors of the line answered" in text and "1 radio module of other installations" in text
+    assert "2 detectors of the line answered" in text and "1 radio module of other installations" in text
     assert "Not heard: Regression Survey Attic" in text
     found = page.locator("[data-testid=discovery-result-found]")
     assert str(FOUND) in found.inner_text() and "-70 dBm" in found.inner_text()
@@ -892,7 +928,7 @@ def test_line_test_that_was_not_ended_can_be_ended(webui, page, dev_gg, own_disc
 
 def test_explanation_is_behind_the_info_icon(webui, page):
     open_map(webui, page)
-    note = "Select a smoke detector for details, drag it to move it."
+    note = "Select a detector for details, drag it to move it."
     assert page.get_by_text(note).count() == 0
     page.locator("button[aria-label='About the radio survey']").click()
     assert page.get_by_text(note).is_visible()

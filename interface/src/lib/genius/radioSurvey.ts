@@ -336,7 +336,7 @@ export function buildModel(
 		const module: SurveyModule = {
 			id: String(sn),
 			sn,
-			name: device.location || `Smoke detector ${device.smokeDetector?.sn ?? sn}`,
+			name: device.location || `Detector ${device.smokeDetector?.sn ?? sn}`,
 			lineId: (device.radioModule.lineId ?? heard?.line ?? 0) >>> 0,
 			known: true,
 			rssi,
@@ -519,7 +519,7 @@ export function weakSpots(model: SurveyModel): Record<string, string> {
 	};
 
 	const askedOften = (m: SurveyModule) =>
-		`Asked ${m.asked} times who hears it in the last line test: the other smoke detectors did not ` +
+		`Asked ${m.asked} times who hears it in the last line test: the other detectors did not ` +
 		'answer it, or only after several tries.';
 
 	const weak: Record<string, string> = {};
@@ -530,13 +530,13 @@ export function weakSpots(model: SurveyModel): Record<string, string> {
 
 		// its alarm has to reach a module the gateway hears, itself included
 		if (![...group(m.id, null)].some((id) => byId[id].rssi !== null)) {
-			weak[m.id] = 'The gateway hears neither this smoke detector nor one that passes its alarm on.';
+			weak[m.id] = 'The gateway hears neither this detector nor one that passes its alarm on.';
 			continue;
 		}
 		const mates = modules.filter((o) => o.id !== m.id && sameLine(o, m));
 		if (!mates.length) continue;
 		if (!near[m.id].length) {
-			weak[m.id] = 'No link to another smoke detector of its alarm line.';
+			weak[m.id] = 'No link to another detector of its alarm line.';
 			continue;
 		}
 		const parts: Set<string>[] = [];
@@ -551,7 +551,7 @@ export function weakSpots(model: SurveyModel): Record<string, string> {
 			.map((id) => byId[id].name)
 			.sort();
 		weak[m.id] =
-			`If this smoke detector fails, ${cut.join(', ')} ${cut.length === 1 ? 'loses' : 'lose'} ` +
+			`If this detector fails, ${cut.join(', ')} ${cut.length === 1 ? 'loses' : 'lose'} ` +
 			'the link to the rest of the alarm line.';
 	}
 	return weak;
@@ -730,7 +730,7 @@ export function statsText(view: SurveyView): string {
 	const missing = view.all.filter((l) => l.missing).length;
 	const marked = Object.keys(view.flagged).length;
 	return (
-		`${own} smoke detector${own === 1 ? '' : 's'}` +
+		`${own} detector${own === 1 ? '' : 's'}` +
 		(unknown ? ` + ${unknown} unknown` : '') +
 		` · the gateway hears ${heard} · ${linked.length} link${linked.length === 1 ? '' : 's'} between them` +
 		(linked.length ? ` (${oneWay} in one direction only)` : '') +

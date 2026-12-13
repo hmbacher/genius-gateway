@@ -78,12 +78,12 @@
 				{:else if d.step === 'lines' && current}
 					Line test {(d.current ?? 0) + 1} of {lines.length}: "{alarmLineName(current.line, alarmLines)}" -
 					{#if left > 0}{clockText(left)} left{:else}ending the test{/if}
-					· {current.modules} smoke detector{current.modules === 1 ? '' : 's'} of the line
+					· {current.modules} detector{current.modules === 1 ? '' : 's'} of the line
 					{#if current.others}· {current.others} of other installations{/if}
 				{:else if d.step === 'lines'}
 					Starting the line test
 				{:else if d.step === 'alarm-wait'}
-					A smoke detector is alarming: the discovery stopped. The line test is ended once the alarm is
+					A detector is alarming: the discovery stopped. The line test is ended once the alarm is
 					over.
 				{/if}
 			</span>
@@ -111,7 +111,7 @@
 		<span class="grow" data-testid="discovery-bar-text">
 			{outcomeText(d)}
 			{#if open}
-				The line test of "{alarmLineName(open.line, alarmLines)}" was not ended: its smoke detectors may still
+				The line test of "{alarmLineName(open.line, alarmLines)}" was not ended: its detectors may still
 				signal it.
 			{/if}
 		</span>
