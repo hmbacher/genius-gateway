@@ -152,7 +152,10 @@ on the air through two fields of the [common part](#base-packet-structure):
   one on each retransmission, limiting how far a packet propagates.
 - **`Fwd-SN` (offset 14–17)** is rewritten to the serial number of the forwarding module,
   while **`Org-SN` (offset 9–12)** keeps the original sender. A forwarded copy can therefore
-  be told apart from the original: `Fwd-SN != Org-SN` and `Hops < 0x0F`.
+  be told apart from the original: `Fwd-SN != Org-SN` and `Hops < 0x0F`. A copy with
+  `Hops = 0x0E` went through one hand only: its `Fwd-SN` names a module that received the
+  original itself, i.e. one that hears the originator. The [Radio Survey](../features/radio-survey.md)
+  takes its links between smoke detectors from such copies, too.
 
 A packet is only forwarded when it comes from the module's own line - the line code of the
 originator (`Org-Line`, offset 8) equals the module's own line code, and the `Line-ID` matches

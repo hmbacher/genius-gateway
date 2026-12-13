@@ -13,16 +13,25 @@ The Radio Survey page shows the radio links of your installation: how well the g
 
 ## Where the Data Comes From
 
-The gateway only listens. It keeps two things it hears:
+The gateway only listens. It keeps what it hears from four sources - two that you start, two that come by themselves:
 
 | Source | What it tells | Audible |
 |--------|---------------|---------|
 | :tabler-radar: **Signal Probe** | How well the gateway hears each smoke detector in its range | No |
 | :tabler-location: **Line test** | Which smoke detectors of the alarm line hear each other, and how well the gateway hears them | Yes - the smoke detectors signal the test |
+| **Packets that are passed on** | A smoke detector that passes a packet on which it received from the sender itself hears that sender | No - everyday radio traffic |
+| **Radio link supervision** (FM Pro X) | Which smoke detector another one misses, and which one still hears it; how well the gateway hears the daily sign of life of each smoke detector | No |
 
 After the start of a line test every radio module of the line asks which modules hear it, and every module in range answers each of these questions. The gateway hears the answers of the modules in its own range and learns from each one that the answering module hears the asking one. A link is therefore only known when the gateway hears the module that reports it - what a smoke detector out of the gateway's range hears stays unknown, while other smoke detectors may still report that they hear it.
 
 The same exchange takes place during the commissioning of an alarm line and during a line or network test started at a smoke detector. The gateway keeps what it hears then, too.
+
+A line test asks every smoke detector of the line, so only a line test gives the whole picture. The other two sources add to it over time, one pair of smoke detectors at a time:
+
+- **Packets that are passed on.** Every status change, alarm or test a smoke detector sends is passed on by the smoke detectors of its line. The ones that received it from the sender itself say so in the packet, and the gateway takes from each of them that it hears the sender. This tells nothing about the other direction.
+- **Radio link supervision.** FM Pro X modules with [radio link supervision](device-management.md#radio-link-supervision) switched on check each other once a day. A smoke detector that misses another one reports it, and the link between the two is shown as [reported missing](#reported-missing). A smoke detector that still hears the missing one says so as well, which is a link like any other.
+
+A link stays in the survey once it was heard - a survey does not have to be repeated to keep it. The details of a smoke detector tell when each of its links was last confirmed.
 
 !!! note "Old FM Basis / FM Pro modules"
     These modules do not answer a Signal Probe. How well the gateway hears them shows after a line test.
@@ -58,7 +67,7 @@ The gateway is in the centre. In the first arrangement the smoke detectors it he
 | Coloured line to the gateway | The gateway hears the smoke detector: green - well (-70 dBm or better), amber - fair (-70 to -80 dBm), red - weak (below -80 dBm). The value is written on the line |
 | Grey line | Two smoke detectors hear each other |
 | Dashed grey line with an arrow | Heard in this direction only: the smoke detector at the start of the arrow is heard by the one at its tip |
-| Pale line | Old: not seen for 30 days |
+| Dashed red line with a cross | [Reported missing](#reported-missing): one of the two smoke detectors does not hear the other one any more |
 | Blue symbol | Registered smoke detector |
 | Grey symbol | Unknown smoke detector: a radio module in range that is not registered - of a neighbouring installation, for example |
 | Red ring, flame | Smoke detector in alarm |
@@ -66,6 +75,8 @@ The gateway is in the centre. In the first arrangement the smoke detectors it he
 | Amber ring, warning triangle | [Weak spot](#weak-spots) |
 
 Move the pointer over a smoke detector or a line for its details. Click a smoke detector to select it: the rest of the map is dimmed, and the panel beside the map lists the smoke detectors it hears and is heard by, with the age of each link.
+
+A link heard in one direction only means two different things, and the details tell which. After a line test both smoke detectors have asked, so the missing direction is a "does not hear". A link taken from a packet that was passed on says nothing about the other direction: the details add *other direction not known*.
 
 ![A Selected Smoke Detector](../assets/images/software/gg-radio-survey-selected.png)
 
@@ -83,8 +94,15 @@ Drag a smoke detector to where it belongs - by floor or by room, for example. Th
 - **Alarm line** - one alarm line or all of them
 - **Unknown smoke detectors** - also show the radio modules that are not registered. Select one and click **Remove from the survey** to forget it; it comes back when it is heard again
 - **Links between smoke detectors** - hide them to see the links of the gateway alone
-- **Old links** - links not seen for 30 days
 - **Weak spots** - mark them
+
+### Reported Missing { #reported-missing }
+
+With radio link supervision a smoke detector that does not receive the daily sign of life of another one reports it as missing. The map shows that report on the link between the two - a dashed red line with a cross - and the details of both smoke detectors name it: *Reported as missing* for the one that sent the report, *Reported missing by* for the other. The smoke detector that is missed shows the fault *Reported missing* as well, as in the [list of smoke detectors](device-management.md#radio-link-supervision).
+
+The report is about one direction of one link. The missing smoke detector may still be heard by others, and the map keeps those links.
+
+The mark goes when a packet tells that the smoke detector is heard again by the one that reported it: an answer in a line test, a packet it passed on, or its confirmation in the supervision. After the cause is removed, a line test of the alarm line brings the map up to date.
 
 ## Weak Spots { #weak-spots }
 
@@ -92,21 +110,28 @@ An alarm is passed on from smoke detector to smoke detector within its alarm lin
 
 - other smoke detectors of the line lose the link to the rest of the line if it fails - the details of the selected smoke detector name them, or
 - it has no link to another smoke detector of its alarm line, or
-- the gateway hears neither the smoke detector itself nor one that passes its alarm on
+- the gateway hears neither the smoke detector itself nor one that passes its alarm on, or
+- it asked three times or more who hears it in the last line test of the survey
 
 A weak spot is not a fault: as long as every smoke detector works, so does the line. It tells where a second path is missing - a smoke detector placed in between, or a better place for the gateway, removes it.
 
-Only links seen in both directions within the last 30 days count, and only alarm lines that were surveyed by a line test are judged: without one the gateway does not know which smoke detectors hear each other.
+Only links in both directions count - a link that is reported missing does not - and only alarm lines that were surveyed by a line test are judged: without one the gateway does not know which smoke detectors hear each other.
+
+### How Often a Smoke Detector Asked
+
+In a line test a smoke detector asks who hears it, and it asks again until it receives an answer. The gateway counts the questions of every smoke detector it hears during a line test of the survey; the details of a smoke detector show the number. *Asked once* is the normal case. A second question can be chance - all smoke detectors of a line ask at about the same time, and answers get lost. A smoke detector that asked three times or more went without an answer for a long time: the others do not hear it, or it does not hear them.
+
+The number is known only for smoke detectors the gateway hears itself, and it is the one of the last line test started from this page.
 
 ## The Matrix
 
-**View > Matrix** shows the same data as a table: a row reads "this smoke detector hears the smoke detectors of the filled columns". The first column is the gateway with the signal strength. A framed light field is a link heard in this direction only, a pale field an old one.
+**View > Matrix** shows the same data as a table: a row reads "this smoke detector hears the smoke detectors of the filled columns". The first column is the gateway with the signal strength. A framed light field is a link heard in this direction only, a red cross a smoke detector that the one of the row [reported missing](#reported-missing).
 
 ![Matrix of the Radio Survey](../assets/images/software/gg-radio-survey-matrix.png)
 
 ## Clearing the Survey
 
-:tabler-trash: **Clear the radio survey** forgets which smoke detectors hear each other and how well the gateway hears them. The arrangement of the map stays.
+:tabler-trash: **Clear the radio survey** forgets which smoke detectors hear each other, which were reported missing and how well the gateway hears them. The arrangement of the map stays. Use it after smoke detectors were moved or taken out of service: links are not dropped by age.
 
 The survey holds up to 128 radio modules and 2048 links between them. The page says so when it is full; clear the survey or remove unknown smoke detectors then.
 

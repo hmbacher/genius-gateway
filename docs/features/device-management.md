@@ -323,6 +323,8 @@ FM Pro X radio modules can supervise their line (DIP switch 5 on the module, off
 
 ![Radio module of an FM Pro X in the Device Details dialog with Last Seen and Signal](../assets/images/software/gg-gateway-devices-details-radio.png)
 
+The [Radio Survey](radio-survey.md#reported-missing) shows the reports on its map: the link between the smoke detector that sent a report and the one it misses, and the links of the smoke detectors that still hear it.
+
 !!! info "Last seen is not stored"
     These two values live in the gateway's memory only. After a restart the dialog says *Not heard since the gateway started* until the next packet of the module arrives - it never assumes that a module is there.
 

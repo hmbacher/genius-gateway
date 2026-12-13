@@ -676,7 +676,9 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
       "rssi": -62,
       "rssiTime": 1765540800,
       "seen": 1765540800,
-      "hears": [[87654322, 1765540795], [87654323, 1765540797]]
+      "asked": 1,
+      "hears": [[87654322, 1765540795, 1], [87654323, 1765540797, 3]],
+      "misses": [[87654324, 1765537200]]
     }
   ],
   "positions": [{ "sn": 87654321, "x": 140, "y": -85 }],
@@ -693,8 +695,10 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
     - `line` - Alarm line ID of the module; missing if not known
     - `code` - Line setting of the module as line code, `letter << 4 | number`; missing if not known
     - `rssi`, `rssiTime` - Signal strength in dBm at which the gateway heard the module, and when (Unix time); missing if the gateway never heard it directly
-    - `seen` - When the module was last heard or reported by another one (Unix time; 0 if the gateway had no time then)
-    - `hears` - The modules this module hears, as `[serial number, Unix time]` pairs
+    - `seen` - When the module was last heard or reported by another one (Unix time; 0 if the gateway had no time then, or if the module is only known from a report that it is missing)
+    - `asked` - How often the module asked who hears it in the last guided line test of its alarm line; missing if it was not heard asking
+    - `hears` - The modules this module hears, as `[serial number, Unix time, source]`. The source tells what the link is known from, as a sum of `1` - the module answered the other one's question after the start of a test, `2` - it passed a packet on that it received from the other one itself, `4` - it confirmed in the radio link supervision that it hears the other one
+    - `misses` - The modules this module reported as missing in the radio link supervision, as `[serial number, Unix time]`; left out if there are none. A module is listed in `hears` or in `misses`, never in both: the report ends the link, and a later packet that tells the module is heard again ends the report
 - `positions` - Places on the map set by hand, in map units; the gateway itself has the serial number 4294967294
 - `runs` - The last guided line test of each alarm line: `line`, `time` of its end, and the radio modules and "hears" entries heard during it
 - `full` - Something was not kept since the start of the gateway because the survey holds its maximum, given in `limits`

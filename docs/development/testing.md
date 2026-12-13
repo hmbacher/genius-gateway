@@ -79,7 +79,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `tests/native/test_tree.cpp` | The MQTT value tree: which topic carries which value, what is cleared |
 | `tests/native/test_packets.cpp` | Classification of radio frames: packet families and types, line tests and network tests, forwarded copies |
 | `tests/native/test_status.cpp` | Status flags and the activity log of a smoke detector: what a status change, a readout and a reset do |
-| `tests/native/test_survey.cpp` | The radio survey: who hears whom from the answers of the radio modules, the signal of the gateway, a guided line test, places on the map, limits |
+| `tests/native/test_survey.cpp` | The radio survey: who hears whom from the answers of the radio modules, from packets that are passed on and from the radio link supervision, reports of missing modules, how often a module asked, the signal of the gateway, a guided line test, places on the map, limits |
 | `mkdocs build --strict` | The documentation builds without a warning - no dead link |
 | `test_guard.py` | The safety rules themselves: wrong device refused, radio gate, frames of real modules and lines refused |
 | `test_snapshot.py` | Backup and restore of the device under test, against a gateway that only exists in memory |
@@ -152,7 +152,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_radio_off_banner.py` | The radio switched off: the banner on every page, the indicator, switching on again |
 | `test_radio_off_send_actions.py` | While the radio is off the pages do not offer what would be sent over it |
 | `test_radio_statistics_card.py` | The card with the counters of the reception |
-| `test_radio_survey_page.py` | The Radio Survey page: map and matrix, a smoke detector dragged to its place, lock, back to the rings, what the page offers a non-admin user |
+| `test_radio_survey_page.py` | The Radio Survey page: map and matrix, links in one direction and links reported missing, weak spots, a smoke detector dragged to its place, lock, back to the rings, what the page offers a non-admin user |
 | `test_visualizer_decoding.py` | The Packet Visualizer decodes what it receives: packet type, detector, flags, sender and line by name |
 | `test_visualizer_copies.py` | Copies of a frame are shown once and counted |
 | `test_visualizer_file.py` | A packets log loaded from a file, the display settings, copy, save and clear |
@@ -179,7 +179,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_lines_from_packets.py` | Alarm lines taken over from line test and commissioning frames, as the gateway settings say |
 | `test_mount_event.py` | A detector with an old radio module taken off its base and put back |
 | `test_signal_probe.py` | The Signal Probe: answers of made-up modules, stop, what is stored, modules out of range |
-| `test_radio_survey_radio.py` | The radio survey over the air: a guided line test of a made-up line, who hears whom from the answers of made-up modules, stop, restart, forget |
+| `test_radio_survey_radio.py` | The radio survey over the air: a guided line test of a made-up line, who hears whom from the answers of made-up modules, a packet that is passed on, the reports of the radio link supervision, stop, restart, forget |
 | `test_gateway_transmits.py` | The line tests the gateway sends itself, for the line setting of the alarm line |
 | `test_alarm_line_actions.py` | Alarm line actions as other systems see them: events, the transmission sensor, the buttons in Home Assistant |
 | `test_radio_off_radio.py` | A radio that is switched off: frames do not reach the gateway, it sends nothing |
