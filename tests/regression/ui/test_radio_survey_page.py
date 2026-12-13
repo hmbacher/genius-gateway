@@ -138,6 +138,7 @@ def test_map_shows_the_gateway_and_every_registered_smoke_detector(webui, page, 
     open_map(webui, page)
     assert page.evaluate(CY + ".nodes('[kind = \"own\"]').length") + 1 == expected_nodes(dev_gg)
     assert page.evaluate(CY + ".nodes('[kind = \"gw\"]').length") == 1
+    assert page.evaluate(CY + ".nodes('[kind = \"gw\"]')[0].data('label')") == "", "the logo needs no name"
     labels = page.evaluate(CY + ".nodes().map(n => n.data('label'))")
     for _, location, _ in DETECTORS:
         assert location in labels

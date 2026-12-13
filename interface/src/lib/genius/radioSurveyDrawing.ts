@@ -217,8 +217,7 @@ export function mapStyle(palette: MapPalette, icons: MapIcons): StylesheetJson {
 				'background-height': '100%',
 				width: 61,
 				height: 38,
-				'border-width': 0,
-				'font-weight': 'bold'
+				'border-width': 0
 			}
 		},
 		{
@@ -323,7 +322,8 @@ export function mapElements(
 	const elements: MapElement[] = [
 		{
 			group: 'nodes',
-			data: { id: GATEWAY_NODE, label: 'Gateway', kind: 'gw' },
+			// No name below it: the logo says what it is
+			data: { id: GATEWAY_NODE, label: '', kind: 'gw' },
 			position: { ...(places[GATEWAY_NODE] ?? { x: 0, y: 0 }) }
 		}
 	];

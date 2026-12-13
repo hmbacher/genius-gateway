@@ -563,7 +563,7 @@ export function positions(view: SurveyView): Record<string, { x: number; y: numb
 }
 
 export function nodeTip(view: SurveyView, id: string): string {
-	if (id === GATEWAY_NODE) return 'Gateway';
+	if (id === GATEWAY_NODE) return 'Genius Gateway';
 	const m = view.byId[id];
 	if (!m) return '';
 	const state = stateText(m);
