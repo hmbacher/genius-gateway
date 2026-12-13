@@ -540,26 +540,17 @@
 									{/if}
 								</span>
 							{/snippet}
-							<div class="grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 px-4 text-base sm:grid-cols-2">
+							<!-- "fieldset" as in the other forms: it sets the size of the labels -->
+							<div class="fieldset grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 px-4 sm:grid-cols-2">
 								<div>
-									<div class="flex items-center gap-1">
-										<label class="label" for="surveyView">View</label>
-										<InfoPopover label="About the view">
-											<p>Map: the smoke detectors and their links as a network. Matrix: the same as a table.</p>
-										</InfoPopover>
-									</div>
+									<label class="label" for="surveyView">View</label>
 									<select class="select select-bordered w-full pl-3" id="surveyView" bind:value={mode} aria-label="View">
 										<option value="map">Map</option>
 										<option value="matrix">Matrix</option>
 									</select>
 								</div>
 								<div>
-									<div class="flex items-center gap-1">
-										<label class="label" for="surveyLine">Alarm line</label>
-										<InfoPopover label="About the alarm line">
-											<p>Shows the smoke detectors of one alarm line only. A line test runs on the alarm line chosen here.</p>
-										</InfoPopover>
-									</div>
+									<label class="label" for="surveyLine">Alarm line</label>
 									<select
 										class="select select-bordered w-full pl-3"
 										id="surveyLine"
@@ -572,60 +563,40 @@
 										{/each}
 									</select>
 								</div>
-							</div>
-							<div class="mt-2 grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 px-4 text-base sm:grid-cols-2">
-								<!-- The info icon follows the text and stays out of the label: a click on it is not a click on the switch -->
-								<div class="flex items-center gap-2">
-									<input id="surveyUnknown" type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.unknown} />
-									<span>
-										<label class="label inline cursor-pointer whitespace-normal" for="surveyUnknown">Show unknown smoke detectors{unknownCount ? ` (${unknownCount})` : ''}</label>
-										<InfoPopover class="align-middle" label="About unknown smoke detectors">
-											<p>
-												Radio modules in range that are not registered - a neighbour's, for example. Select one to
-												remove it from the survey.
-											</p>
-										</InfoPopover>
-									</span>
-								</div>
-								<div class="flex items-center gap-2">
-									<input id="surveyLinks" type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.links} />
-									<span>
-										<label class="label inline cursor-pointer whitespace-normal" for="surveyLinks">Show links between smoke detectors</label>
-										<InfoPopover class="align-middle" label="About the links between smoke detectors">
-											<p>
-												Off: only the links to the gateway are drawn.
-											</p>
-										</InfoPopover>
-									</span>
-								</div>
-								<div class="flex items-center gap-2">
-									<input id="surveyMark" type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.mark} />
-									<span>
-										<label class="label inline cursor-pointer whitespace-normal" for="surveyMark">Mark weak spots</label>
-										<InfoPopover class="align-middle" label="About marking weak spots">
-											<p>
-												Marks where an alarm has no second radio path. Only alarm lines with a line test are judged.
-											</p>
-										</InfoPopover>
-									</span>
+								<label class="label cursor-pointer items-center justify-start gap-2">
+									<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.unknown} />
+									<span>Show unknown smoke detectors{unknownCount ? ` (${unknownCount})` : ''}</span>
+								</label>
+								<label class="label cursor-pointer items-center justify-start gap-2">
+									<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.links} />
+									<span>Show links between smoke detectors</span>
+								</label>
+								<!-- The info icon stays out of the label: a click on it is not a click on the switch -->
+								<div class="flex items-center gap-1">
+									<label class="label cursor-pointer items-center justify-start gap-2">
+										<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.mark} />
+										<span>Mark weak spots</span>
+									</label>
+									<InfoPopover label="About marking weak spots">
+										<p>
+											Marks where an alarm has no second radio path. Only alarm lines with a line test are judged.
+										</p>
+									</InfoPopover>
 								</div>
 								{#if mode === 'map'}
-									<div class="flex items-center gap-2">
-										<input
-											id="surveyLock"
-											type="checkbox"
-											class="toggle toggle-primary shrink-0"
-											checked={survey.locked}
-											onchange={(event) => setLocked(event.currentTarget.checked)}
-										/>
-										<span>
-											<label class="label inline cursor-pointer whitespace-normal" for="surveyLock">Lock the arrangement</label>
-											<InfoPopover class="align-middle" label="About locking the arrangement">
-												<p>
-													The smoke detectors can no longer be dragged on the map by mistake.
-												</p>
-											</InfoPopover>
-										</span>
+									<div class="flex items-center gap-1">
+										<label class="label cursor-pointer items-center justify-start gap-2">
+											<input
+												type="checkbox"
+												class="toggle toggle-primary shrink-0"
+												checked={survey.locked}
+												onchange={(event) => setLocked(event.currentTarget.checked)}
+											/>
+											<span>Lock the arrangement</span>
+										</label>
+										<InfoPopover label="About locking the arrangement">
+											<p>The smoke detectors can no longer be dragged on the map by mistake.</p>
+										</InfoPopover>
 									</div>
 								{/if}
 							</div>

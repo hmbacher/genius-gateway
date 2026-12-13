@@ -169,27 +169,30 @@ def test_legend_labels_are_short_and_the_rest_is_behind_info_icons(webui, page):
     open_map(webui, page, settings=False)
     legend = page.locator(LEGEND)
     labels = [line.strip() for line in legend.inner_text().splitlines() if line.strip()]
-    assert labels == ["Legend", "DEVICES", "Gateway", "Registered", "Unknown", "Alarm", "Fault", "Weak spot",
-                      "GATEWAY LINKS", "Good", "Fair", "Weak",
-                      "DETECTOR LINKS", "Both directions", "One direction", "Reported missing"]
-    assert legend.bounding_box()["height"] < 220, "three rows on a wide screen"
+    assert labels == ["Legend", "Gateway", "Registered smoke detector", "Unknown smoke detector",
+                      "Smoke detector in alarm", "Smoke detector with a fault", "Weak spot",
+                      "Gateway hears it well (-70 dBm or better)", "Fair (-70 to -80 dBm)", "Weak (below -80 dBm)",
+                      "Two smoke detectors hear each other", "Heard in this direction only", "Reported missing"]
+    assert legend.bounding_box()["height"] < 240, "no label takes more than a line on a wide screen"
     assert "not registered" in info(page, LEGEND, "About unknown smoke detectors")
     assert "falls apart" in info(page, LEGEND, "About weak spots")
-    assert "-70 dBm" in info(page, LEGEND, "About the links to the gateway")
-    assert "start of the arrow" in info(page, LEGEND, "About links in one direction")
     assert "does not hear" in info(page, LEGEND, "About links reported missing")
     page.keyboard.press("Escape")
     assert page.locator(INFO_TEXT).count() == 0
+    # the ring of an unknown smoke detector is dashed, on the map and in the legend
+    assert legend.locator("svg.dashes circle").get_attribute("stroke-dasharray")
 
 
-def test_settings_explain_themselves_behind_info_icons(webui, page):
+def test_settings_look_like_the_other_forms(webui, page):
+    """Labels in the size of a fieldset, and an info icon only where a switch needs a word."""
     open_map(webui, page)
-    for label, words in (("About the view", "table"), ("About the alarm line", "line test"),
-                         ("About unknown smoke detectors", "not registered"),
-                         ("About the links between smoke detectors", "links to the gateway"),
-                         ("About marking weak spots", "line test"),
-                         ("About locking the arrangement", "dragged")):
-        assert words in info(page, SETTINGS, label), label
+    settings = page.locator(SETTINGS)
+    assert settings.locator(".fieldset").count() == 1
+    sizes = settings.locator("label.label").evaluate_all("els => [...new Set(els.map(e => getComputedStyle(e).fontSize))]")
+    assert sizes == ["12px"], sizes
+    assert settings.locator("button[aria-label^='About']").count() == 2
+    assert "line test" in info(page, SETTINGS, "About marking weak spots")
+    assert "dragged" in info(page, SETTINGS, "About locking the arrangement")
     # the icon is not part of the switch
     lock = page.get_by_label("Lock the arrangement", exact=True)
     assert not lock.is_checked()
