@@ -8,6 +8,7 @@
 		children?: import('svelte').Snippet;
 		/** Accessible label for the trigger icon. */
 		label?: string;
+		/** Where the popover opens. It opens to the other side when this one has too little room. */
 		placement?: Placement;
 		class?: string;
 		iconClass?: string;
@@ -29,6 +30,14 @@
 	let triggerEl = $state<HTMLElement>();
 	let triggerCenter = $state(12);
 	let maxWidth = $state(PREFERRED_WIDTH);
+	let flipped = $state(false);
+	const OTHER_SIDE: Record<Placement, Placement> = {
+		'bottom-start': 'bottom-end',
+		'bottom-end': 'bottom-start',
+		'top-start': 'top-end',
+		'top-end': 'top-start'
+	};
+	const shown = $derived(flipped ? OTHER_SIDE[placement] : placement);
 	const popoverId = `info-popover-${Math.random().toString(36).slice(2)}`;
 
 	function updateGeometry() {
@@ -36,8 +45,13 @@
 		triggerCenter = triggerEl.offsetWidth / 2;
 		const rect = el.getBoundingClientRect();
 		const isEnd = placement === 'bottom-end' || placement === 'top-end';
-		const available = isEnd ? rect.right - VIEWPORT_MARGIN : window.innerWidth - rect.left - VIEWPORT_MARGIN;
-		maxWidth = Math.max(160, Math.min(PREFERRED_WIDTH, available));
+		const toEnd = rect.right - VIEWPORT_MARGIN;
+		const toStart = window.innerWidth - rect.left - VIEWPORT_MARGIN;
+		const wanted = isEnd ? toEnd : toStart;
+		const other = isEnd ? toStart : toEnd;
+		// Too little room on the wanted side, and more on the other one: open there
+		flipped = wanted < PREFERRED_WIDTH && other > wanted;
+		maxWidth = Math.max(160, Math.min(PREFERRED_WIDTH, flipped ? other : wanted));
 	}
 
 	$effect(() => {
@@ -96,13 +110,13 @@
 			id={popoverId}
 			role="dialog"
 			class="absolute z-50 whitespace-normal rounded-field bg-neutral py-1 px-2 text-sm font-normal text-neutral-content {placementClass[
-				placement
+				shown
 			]}"
 			style="width: {PREFERRED_WIDTH}px; max-width: {maxWidth}px"
 		>
 			<span
-				class="absolute h-2.5 w-2.5 rotate-45 bg-neutral {arrowVertical[placement]}"
-				style="{arrowSide[placement]}: {triggerCenter - 5}px"
+				class="absolute h-2.5 w-2.5 rotate-45 bg-neutral {arrowVertical[shown]}"
+				style="{arrowSide[shown]}: {triggerCenter - 5}px"
 			></span>
 			{@render children?.()}
 		</div>
