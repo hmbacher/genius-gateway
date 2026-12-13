@@ -1,6 +1,6 @@
 """The Radio Survey page (Gateway > Radio Survey): map and matrix of the smoke detectors, a smoke detector
-dragged to its place, the lock, back to the rings, what the line test button offers, and that the page is
-for administrators.
+dragged to its place, the lock, back to the rings, what the line test button offers, the settings and the
+legend that fold away, and that the page is for administrators.
 
 Three made-up smoke detectors on two made-up alarm lines. Nothing is transmitted: the confirmation of the
 line test is aborted and the Signal Probe is never started. The arrangement of the map and the lock of
@@ -25,6 +25,8 @@ SURVEY = "/rest/radio-survey"
 POSITIONS = SURVEY + "/positions"
 STAGE, STATS, DETAILS = "[data-testid=survey-stage]", "[data-testid=survey-stats]", "[data-testid=survey-details]"
 MAP = "[aria-label='Radio map']"
+SETTINGS, LEGEND = "[data-testid=survey-settings]", "[data-testid=survey-legend]"
+VIEW = "select[aria-label='View']"
 CY = "document.querySelector(\"[aria-label='Radio map']\")._cyreg.cy"
 LINE_A, LINE_B = testdata.TEST_LINE + 0x15, testdata.TEST_LINE + 0x16
 DETECTORS = [(900261, "Regression Survey Hall", LINE_A), (900262, "Regression Survey Attic", LINE_A),
@@ -62,12 +64,22 @@ def page(webui, admin_credentials, detectors):
     return webui.sign_in(*admin_credentials, width=1500, height=1100)
 
 
-def open_map(webui, page):
+def open_settings(page):
+    """The settings are folded away when the page opens."""
+    if page.locator(VIEW).count() == 0:
+        page.locator(SETTINGS + " button.btn-circle").click()
+        page.wait_for_selector(VIEW, timeout=5000)
+        page.wait_for_timeout(500)
+
+
+def open_map(webui, page, settings=True):
     webui.goto(page, PAGE, STAGE, settle=500)
     page.wait_for_function("() => { const el = document.querySelector(\"[aria-label='Radio map']\");"
                            " return el && el._cyreg && el._cyreg.cy && el._cyreg.cy.nodes().length > 0; }",
                            timeout=30000)
     page.wait_for_timeout(1000)
+    if settings:
+        open_settings(page)
 
 
 def place_of(page, node):
@@ -113,6 +125,34 @@ def test_map_shows_the_gateway_and_every_registered_smoke_detector(webui, page, 
     assert box["height"] > 400 and box["width"] > 400, "the map has room"
     assert "smoke detector" in page.locator(STATS).inner_text()
     assert webui.errors == []
+
+
+def test_settings_are_folded_away_until_asked_for(webui, page):
+    open_map(webui, page, settings=False)
+    assert page.locator(VIEW).count() == 0 and page.locator(SETTINGS + " input").count() == 0
+    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map · All alarm lines"
+    open_settings(page)
+    assert page.locator(SETTINGS + " select").count() == 2
+    assert page.locator(SETTINGS + " input.toggle").count() == 4, "switches, as on the other pages"
+    assert page.locator(SETTINGS + " input.checkbox").count() == 0
+    assert page.locator("[data-testid=survey-settings-summary]").count() == 0
+    page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_B))
+    page.locator(SETTINGS + " button.btn-circle").click()
+    page.wait_for_timeout(600)
+    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map · Regression Survey Annex"
+    assert page.evaluate(CY + ".nodes('[kind = \"own\"]').length") == 1, "the choice holds while they are folded away"
+
+
+def test_legend_is_below_the_map_and_folds_away(webui, page):
+    open_map(webui, page, settings=False)
+    legend, stage = page.locator(LEGEND), page.locator(STAGE)
+    assert "Registered smoke detector" in legend.inner_text(), "open at first"
+    assert legend.bounding_box()["y"] >= stage.bounding_box()["y"] + stage.bounding_box()["height"]
+    assert stage.bounding_box()["width"] > 700, "the map has the width"
+    legend.locator("button.btn-circle").click()
+    page.wait_for_timeout(600)
+    assert "Registered smoke detector" not in legend.inner_text()
+    assert "Legend" in legend.inner_text()
 
 
 def test_alarm_lines_without_a_line_test_are_named(webui, page):
@@ -213,6 +253,8 @@ def test_matrix_has_a_row_per_smoke_detector(webui, page):
     page.wait_for_timeout(400)
     assert "Regression Survey Annex" in page.locator(DETAILS + " h3").inner_text()
     assert page.locator("label", has_text="Lock the arrangement").count() == 0, "the map controls go with the map"
+    assert page.get_by_role("button", name="Fit").count() == 0
+    assert page.get_by_role("button", name="Back to the rings").count() == 0
 
 
 # -- what the page makes of a survey (the answer of the gateway is written by the test) --------------

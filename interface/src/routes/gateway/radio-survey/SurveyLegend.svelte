@@ -130,8 +130,22 @@
 	.legend {
 		display: grid;
 		grid-template-columns: 44px 1fr;
-		gap: 6px 8px;
+		gap: 8px 8px;
 		align-items: center;
+	}
+	/* Below the map there is room for the entries side by side */
+	@media (min-width: 640px) {
+		.legend {
+			grid-template-columns: repeat(2, 44px 1fr);
+		}
+	}
+	@media (min-width: 1100px) {
+		.legend {
+			grid-template-columns: repeat(3, 44px 1fr);
+		}
+	}
+	.legend > span:not(.sym) {
+		padding-right: 1rem;
 	}
 	.legend svg {
 		display: block;

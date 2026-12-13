@@ -10,6 +10,7 @@
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import InfoDialog from '$lib/components/InfoDialog.svelte';
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
+	import Collapsible from '$lib/components/Collapsible.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import SpinnerSmall from '$lib/components/SpinnerSmall.svelte';
 	import type { AlarmLine, ConfigCheckProbeEvent, GeniusDevices } from '$lib/types/models';
@@ -42,6 +43,8 @@
 	import Rings from '~icons/tabler/restore';
 	import Cancel from '~icons/tabler/x';
 	import Check from '~icons/tabler/check';
+	import IconSettings from '~icons/tabler/adjustments';
+	import IconLegend from '~icons/tabler/list-details';
 
 	$effect(() => {
 		if (!$user.admin) goto('/');
@@ -55,6 +58,7 @@
 	let mode = $state<'map' | 'matrix'>('map');
 	let selected = $state<string | null>(null);
 	let fitRequest = $state(0);
+	let settingsOpen = $state(false);
 
 	let run = $state<RadioSurveyRunState>({ active: false });
 	let stopping = $state(false);
@@ -404,7 +408,7 @@
 				</div>
 				<div
 					class="tooltip tooltip-left"
-					data-tip={testLine ? `Start a line test of "${testLine.name}"` : 'Line test: choose an alarm line first'}
+					data-tip={testLine ? `Start a line test of "${testLine.name}"` : 'Line test: choose an alarm line in the settings first'}
 				>
 					<button
 						class="btn btn-primary btn-md"
@@ -458,58 +462,70 @@
 						</div>
 					{/if}
 
-					<div class="flex flex-wrap items-end gap-x-5 gap-y-2">
-						<label class="flex flex-col gap-0.5">
-							<span class="text-base-content/60 text-xs">View</span>
-							<select class="select select-sm w-auto" bind:value={mode} aria-label="View">
-								<option value="map">Map</option>
-								<option value="matrix">Matrix</option>
-							</select>
-						</label>
-						<label class="flex flex-col gap-0.5">
-							<span class="text-base-content/60 text-xs">Alarm line</span>
-							<select class="select select-sm w-auto" bind:value={filter.line} aria-label="Alarm line">
-								<option value="all">All alarm lines</option>
-								{#each model.lines as line (line.id)}
-									<option value={line.id}>{line.name}{line.setting ? ` (${line.setting})` : ''}</option>
-								{/each}
-							</select>
-						</label>
-						<label class="flex cursor-pointer items-center gap-2 pb-1">
-							<input type="checkbox" class="checkbox checkbox-sm" bind:checked={filter.unknown} />
-							Unknown smoke detectors{unknownCount ? ` (${unknownCount})` : ''}
-						</label>
-						<label class="flex cursor-pointer items-center gap-2 pb-1">
-							<input type="checkbox" class="checkbox checkbox-sm" bind:checked={filter.links} />
-							Links between smoke detectors
-						</label>
-						<label class="flex cursor-pointer items-center gap-2 pb-1">
-							<input type="checkbox" class="checkbox checkbox-sm" bind:checked={filter.mark} />
-							Weak spots
-						</label>
-						{#if mode === 'map'}
-							<label class="flex cursor-pointer items-center gap-2 pb-1">
-								<input
-									type="checkbox"
-									class="checkbox checkbox-sm"
-									checked={survey.locked}
-									onchange={(event) => setLocked(event.currentTarget.checked)}
-								/>
-								Lock the arrangement
-							</label>
-							<div class="flex gap-2">
-								<button class="btn btn-sm" onclick={() => fitRequest++}>
-									<Fit class="h-4 w-4" /> Fit
-								</button>
-								<button
-									class="btn btn-sm"
-									disabled={survey.positions.length === 0}
-									onclick={confirmBackToRings}
-								>
-									<Rings class="h-4 w-4" /> Back to the rings
-								</button>
+					<div data-testid="survey-settings">
+						<Collapsible bind:open={settingsOpen} class="max-w-none! shadow-lg">
+							{#snippet icon()}
+								<IconSettings class="h-6 w-6" />
+							{/snippet}
+							{#snippet title()}
+								<span class="flex flex-wrap items-baseline gap-x-3">
+									<span>Settings</span>
+									{#if !settingsOpen}
+										<span class="text-base-content/60 text-sm font-normal" data-testid="survey-settings-summary">
+											{mode === 'map' ? 'Map' : 'Matrix'} · {shownLine ? shownLine.name : 'All alarm lines'}
+										</span>
+									{/if}
+								</span>
+							{/snippet}
+							<div class="grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 px-4 text-base sm:grid-cols-2">
+								<div>
+									<label class="label" for="surveyView">View</label>
+									<select class="select select-bordered w-full pl-3" id="surveyView" bind:value={mode} aria-label="View">
+										<option value="map">Map</option>
+										<option value="matrix">Matrix</option>
+									</select>
+								</div>
+								<div>
+									<label class="label" for="surveyLine">Alarm line</label>
+									<select
+										class="select select-bordered w-full pl-3"
+										id="surveyLine"
+										bind:value={filter.line}
+										aria-label="Alarm line"
+									>
+										<option value="all">All alarm lines</option>
+										{#each model.lines as line (line.id)}
+											<option value={line.id}>{line.name}{line.setting ? ` (${line.setting})` : ''}</option>
+										{/each}
+									</select>
+								</div>
 							</div>
-						{/if}
+							<div class="mt-2 grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 px-4 text-base sm:grid-cols-2">
+								<label class="label cursor-pointer items-center justify-start gap-2 whitespace-normal">
+									<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.unknown} />
+									<span>Show unknown smoke detectors{unknownCount ? ` (${unknownCount})` : ''}</span>
+								</label>
+								<label class="label cursor-pointer items-center justify-start gap-2 whitespace-normal">
+									<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.links} />
+									<span>Show links between smoke detectors</span>
+								</label>
+								<label class="label cursor-pointer items-center justify-start gap-2 whitespace-normal">
+									<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.mark} />
+									<span>Mark weak spots</span>
+								</label>
+								{#if mode === 'map'}
+									<label class="label cursor-pointer items-center justify-start gap-2 whitespace-normal">
+										<input
+											type="checkbox"
+											class="toggle toggle-primary shrink-0"
+											checked={survey.locked}
+											onchange={(event) => setLocked(event.currentTarget.checked)}
+										/>
+										<span>Lock the arrangement</span>
+									</label>
+								{/if}
+							</div>
+						</Collapsible>
 					</div>
 
 					{#if shownLine?.lastRun}
@@ -540,6 +556,23 @@
 										the ones in range.
 									</p>
 								{:else if mode === 'map'}
+									<div class="absolute top-2 left-2 z-10 flex gap-1">
+										<div class="tooltip tooltip-right" data-tip="Fit the map into the window">
+											<button class="btn btn-sm btn-square bg-base-100 shadow-sm" aria-label="Fit" onclick={() => fitRequest++}>
+												<Fit class="h-4 w-4" />
+											</button>
+										</div>
+										<div class="tooltip tooltip-right" data-tip="Back to the rings">
+											<button
+												class="btn btn-sm btn-square bg-base-100 shadow-sm"
+												aria-label="Back to the rings"
+												disabled={survey.positions.length === 0}
+												onclick={confirmBackToRings}
+											>
+												<Rings class="h-4 w-4" />
+											</button>
+										</div>
+									</div>
 									<RadioMap
 										{view}
 										{selected}
@@ -560,15 +593,21 @@
 								{/if}
 							</div>
 						</div>
-						<aside class="flex flex-col gap-4" data-testid="survey-details">
-							<div><SurveyDetails {view} {selected} onForget={forget} /></div>
-							<div>
-								<h4 class="text-base-content/60 mb-2 text-xs font-semibold tracking-wide uppercase">
-									Legend
-								</h4>
-								<SurveyLegend marks={filter.mark} />
-							</div>
+						<aside data-testid="survey-details">
+							<SurveyDetails {view} {selected} onForget={forget} />
 						</aside>
+					</div>
+
+					<div data-testid="survey-legend">
+						<Collapsible open={true} class="max-w-none! shadow-lg">
+							{#snippet icon()}
+								<IconLegend class="h-6 w-6" />
+							{/snippet}
+							{#snippet title()}
+								<span>Legend</span>
+							{/snippet}
+							<div class="px-4"><SurveyLegend marks={filter.mark} /></div>
+						</Collapsible>
 					</div>
 				</div>
 			{/if}
