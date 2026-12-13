@@ -292,6 +292,51 @@ def test_details_keep_clear_of_what_the_selection_highlights(webui, page, dev_gg
         time.sleep(1)
 
 
+def drag_details(page, dx, dy):
+    grip = page.locator("[data-testid=survey-details-grip]").bounding_box()
+    x, y = grip["x"] + 20, grip["y"] + 8
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx / 2, y + dy / 2, steps=4)
+    page.mouse.move(x + dx, y + dy, steps=4)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+
+
+def test_details_can_be_moved_by_hand(webui, page):
+    open_map(webui, page, settings=False)
+    page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
+    page.wait_for_timeout(800)
+    details, stage = page.locator(DETAILS), page.locator(STAGE).bounding_box()
+    before = details.bounding_box()
+    step = -200 if before["x"] - stage["x"] > 300 else 200  # away from the side they are at
+    drag_details(page, step, 60)
+    moved = details.bounding_box()
+    assert abs(moved["x"] - (before["x"] + step)) <= 2 and abs(moved["y"] - (before["y"] + 60)) <= 2
+    assert details.get_attribute("data-place") == "manual"
+    assert page.evaluate(CY + ".nodes('.sel').length") == 1, "moving them does not end the selection"
+
+    # the map zoomed: they stay where they were put
+    box = page.locator(MAP).bounding_box()
+    page.mouse.move(box["x"] + 60, box["y"] + box["height"] - 60)
+    page.mouse.wheel(0, -200)
+    page.wait_for_timeout(900)
+    assert details.bounding_box() == moved and details.get_attribute("data-place") == "manual"
+
+    # never out of the map
+    drag_details(page, 3000, 3000)
+    far = details.bounding_box()
+    assert far["x"] + far["width"] <= stage["x"] + stage["width"] + 1
+    assert far["y"] + far["height"] <= stage["y"] + stage["height"] + 1
+
+    # closed and opened again: placed by the page
+    page.get_by_role("button", name="Close the details").click()
+    page.wait_for_timeout(400)
+    page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
+    page.wait_for_timeout(800)
+    assert details.get_attribute("data-place") not in (None, "manual")
+
+
 def test_matrix_has_a_row_per_smoke_detector(webui, page):
     open_map(webui, page)
     page.locator("select[aria-label='View']").select_option("matrix")

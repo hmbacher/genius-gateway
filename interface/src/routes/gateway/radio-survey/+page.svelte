@@ -29,7 +29,12 @@
 		type RadioSurveyRunState,
 		type SurveyFilter
 	} from '$lib/genius/radioSurvey';
-	import { placeDetails, type MapHighlight, type Placement } from '$lib/genius/radioSurveyPlacement';
+	import {
+		manualPlace,
+		placeDetails,
+		type MapHighlight,
+		type Placement
+	} from '$lib/genius/radioSurveyPlacement';
 	import { authHeaders, fetchAlarmLines } from '../smoke-detectors/restApi';
 	import RadioMap from './RadioMap.svelte';
 	import RadioMatrix from './RadioMatrix.svelte';
@@ -66,6 +71,28 @@
 	let detailsElement = $state<HTMLElement>();
 	let place = $state<Placement | null>(null);
 	let placeMoves = $state(false);
+	/** Where the user moved the details, and for which smoke detector */
+	let manual: { x: number; y: number; id: string } | null = null;
+	let dragging = $state<{ dx: number; dy: number } | null>(null);
+
+	function dragStart(event: PointerEvent) {
+		if (!place || !detailsElement) return;
+		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		dragging = { dx: event.clientX - place.x, dy: event.clientY - place.y };
+		event.preventDefault();
+	}
+
+	function dragMove(event: PointerEvent) {
+		if (!dragging || !detailsElement || !highlight || !selected) return;
+		const size = { width: detailsElement.offsetWidth, height: detailsElement.offsetHeight };
+		const at = { x: event.clientX - dragging.dx, y: event.clientY - dragging.dy };
+		place = manualPlace(highlight, size, at);
+		manual = { x: place.x, y: place.y, id: selected };
+	}
+
+	$effect(() => {
+		if (!selected) manual = null; // closed: the next smoke detector is placed anew
+	});
 
 	$effect(() => {
 		const shapes = highlight;
@@ -77,9 +104,17 @@
 			return;
 		}
 		const size = { width: element.offsetWidth, height: element.offsetHeight };
+		const id = selected;
 		untrack(() => {
-			const next = placeDetails(shapes, size, place?.key);
-			if (!place || place.x !== next.x || place.y !== next.y) place = next;
+			let next: Placement | null = null;
+			if (manual) {
+				// Where the user put them they stay - unless that covers part of another selection
+				next = manualPlace(shapes, size, manual);
+				if (manual.id !== id && next.cost > 0) next = manual = null;
+				else manual.id = id;
+			}
+			next ??= placeDetails(shapes, size, place?.key);
+			if (!place || place.key !== next.key || place.x !== next.x || place.y !== next.y) place = next;
 			// The first place is taken at once; from then on the details glide to a better one
 			if (!placeMoves) requestAnimationFrame(() => (placeMoves = !!place));
 		});
@@ -625,11 +660,23 @@
 							<aside
 								bind:this={detailsElement}
 								class="details border-base-content/15 relative border-t p-3 {mode === 'map' ? 'floating' : ''}"
-								class:moves={placeMoves}
+								class:moves={placeMoves && !dragging}
 								style={place ? `left: ${place.x}px; top: ${place.y}px; right: auto` : undefined}
 								data-testid="survey-details"
 								data-place={place?.key}
 							>
+								<div
+									class="grip"
+									role="presentation"
+									title="Drag to move"
+									data-testid="survey-details-grip"
+									onpointerdown={dragStart}
+									onpointermove={dragMove}
+									onpointerup={() => (dragging = null)}
+									onpointercancel={() => (dragging = null)}
+								>
+									<span></span>
+								</div>
 								<button
 									class="btn btn-ghost btn-xs btn-circle absolute top-2 right-2"
 									aria-label="Close the details"
@@ -663,6 +710,30 @@
 	.stage {
 		height: max(520px, calc(100vh - 24rem));
 	}
+	/* The handle the floating details are moved by: across their top, left of the close button */
+	.grip {
+		display: none;
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 2.25rem;
+		height: 2rem;
+		justify-content: center;
+		cursor: move;
+		touch-action: none;
+		user-select: none;
+	}
+	.grip span {
+		width: 2.25rem;
+		height: 4px;
+		margin-top: 4px;
+		margin-left: 2.25rem;
+		border-radius: 2px;
+		background: color-mix(in oklab, var(--color-base-content) 25%, transparent);
+	}
+	.grip:hover span {
+		background: color-mix(in oklab, var(--color-base-content) 50%, transparent);
+	}
 	@media (min-width: 1024px) {
 		.details.floating {
 			position: absolute;
@@ -676,6 +747,9 @@
 			border-radius: var(--radius-box);
 			background: var(--color-base-100);
 			box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+		}
+		.details.floating .grip {
+			display: flex;
 		}
 		.details.floating.moves {
 			transition:

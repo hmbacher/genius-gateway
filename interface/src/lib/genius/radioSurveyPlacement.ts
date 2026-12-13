@@ -15,7 +15,7 @@ export interface MapHighlight {
 }
 
 export interface Placement {
-	/** Name of the place, e.g. `top-right` */
+	/** Name of the place, e.g. `top-right`; `manual`: where the user moved the details */
 	key: string;
 	x: number;
 	y: number;
@@ -79,6 +79,27 @@ function lengthInside(line: Rect, rect: Rect): number {
 	return (to - from) * Math.hypot(dx, dy);
 }
 
+/** How much of the highlighted part a rectangle of the map covers; 0: nothing */
+export function coverCost(highlight: MapHighlight, rect: Rect): number {
+	let cost = 0;
+	for (const box of highlight.boxes)
+		cost += overlap(box, rect) * (box.main ? COST_SELECTED : COST_NODE);
+	for (const line of highlight.lines) cost += lengthInside(line, rect) * COST_LINE;
+	return Math.round(cost);
+}
+
+/** A place the user chose, moved back into the map where it sticks out */
+export function manualPlace(
+	highlight: MapHighlight,
+	panel: { width: number; height: number },
+	at: { x: number; y: number }
+): Placement {
+	const x = Math.round(Math.max(0, Math.min(at.x, highlight.width - panel.width)));
+	const y = Math.round(Math.max(0, Math.min(at.y, highlight.height - panel.height)));
+	const rect = { x1: x, y1: y, x2: x + panel.width, y2: y + panel.height };
+	return { key: 'manual', x, y, cost: coverCost(highlight, rect) };
+}
+
 /**
  * The place for the details.
  *
@@ -106,12 +127,7 @@ export function placeDetails(
 		const x = Math.max(MARGIN, Math.round(xs[horizontal]));
 		let y = Math.max(MARGIN, Math.round(ys[vertical]));
 		if (key === 'top-left' && y + BUTTONS + panel.height <= highlight.height) y += BUTTONS;
-		const rect = { x1: x, y1: y, x2: x + panel.width, y2: y + panel.height };
-		let cost = 0;
-		for (const box of highlight.boxes)
-			cost += overlap(box, rect) * (box.main ? COST_SELECTED : COST_NODE);
-		for (const line of highlight.lines) cost += lengthInside(line, rect) * COST_LINE;
-		cost = Math.round(cost);
+		const cost = coverCost(highlight, { x1: x, y1: y, x2: x + panel.width, y2: y + panel.height });
 		if (!best || cost < best.cost || (cost === best.cost && key === current))
 			best = { key, x, y, cost };
 	}
