@@ -9,6 +9,8 @@ and what they are known from, reports of the radio link supervision, the count o
 is tested with an answer of the gateway that the test writes itself (`with_survey`); that the gateway
 collects it from frames over the air is the part of rf/test_radio_survey_radio.py.
 """
+import faulthandler
+import os
 import time
 
 import pytest
@@ -35,6 +37,22 @@ DETECTORS = [(900261, "Regression Survey Hall", LINE_A), (900262, "Regression Su
              (900263, "Regression Survey Annex", LINE_B)]
 HALL, ATTIC, ANNEX = (str(module_of(d[0])) for d in DETECTORS)
 LINE_TEST = "button[aria-label='Start a line test']"
+
+
+@pytest.fixture(autouse=True)
+def no_endless_wait():
+    """Now and then the page loses its browser process without a word, and a call to it waits for ever
+    (seen at the tests that write the survey themselves). After five minutes in one test the run says where
+    it waits (reports/hang-radio-survey-page.txt: the output of the run is captured) and ends - what it made
+    up on Dev-GG is removed by the next run."""
+    reports = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reports")
+    os.makedirs(reports, exist_ok=True)
+    with open(os.path.join(reports, "hang-radio-survey-page.txt"), "a") as note:
+        note.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), os.environ.get("PYTEST_CURRENT_TEST", "")))
+        note.flush()
+        faulthandler.dump_traceback_later(300, exit=True, file=note)
+        yield
+        faulthandler.cancel_dump_traceback_later()
 
 
 def put_back(gg, found):
@@ -169,7 +187,7 @@ def test_legend_labels_are_short_and_the_rest_is_behind_info_icons(webui, page):
     open_map(webui, page, settings=False)
     legend = page.locator(LEGEND)
     labels = [line.strip() for line in legend.inner_text().splitlines() if line.strip()]
-    assert labels == ["Legend", "Gateway", "Registered smoke detector", "Unknown smoke detector",
+    assert labels == ["Legend", "Genius Gateway", "Registered smoke detector", "Unknown smoke detector",
                       "Smoke detector in alarm", "Smoke detector with a fault", "Weak spot",
                       "Good connection", "Fair connection", "Weak connection",
                       "Hear each other", "Heard in this direction only", "Reported missing"]

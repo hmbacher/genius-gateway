@@ -37,7 +37,7 @@
 <!-- A label is a few words: what needs a sentence is behind its info icon -->
 <div bind:this={root} class="legend">
 	{#if palette && icons}
-		<span class="sym"><img src={icons.gateway} alt="" width="38" /></span><span>Gateway</span>
+		<span class="sym"><img src={icons.gateway} alt="" width="38" /></span><span>Genius Gateway</span>
 
 		<span class="sym"
 			><img
