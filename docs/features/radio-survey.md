@@ -159,7 +159,7 @@ Only links in both directions count - a link that is reported missing does not -
 
 ### How Often a Smoke Detector Asked
 
-In a line test a smoke detector asks who hears it, and it asks again until it receives an answer. The gateway counts the questions of every smoke detector it hears during a line test of the survey; the details of a smoke detector show the number. *Asked once* is the normal case. A second question can be chance - all smoke detectors of a line ask at about the same time, and answers get lost. A smoke detector that asked three times or more went without an answer for a long time: the others do not hear it, or it does not hear them.
+In a line test a smoke detector asks who hears it, and it asks again until it receives an answer. The gateway counts the questions of every smoke detector it hears during a line test of the survey. Once is the normal case. A second question can be chance - all smoke detectors of a line ask at about the same time, and answers get lost. A smoke detector that asked three times or more went without an answer for a long time: the others do not hear it, or it does not hear them. It is marked as a [weak spot](#weak-spots), and its details give the number.
 
 The number is known only for smoke detectors the gateway hears itself, and it is the one of the last line test of a discovery.
 

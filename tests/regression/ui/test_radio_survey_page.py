@@ -524,7 +524,7 @@ def test_two_smoke_detectors_that_hear_each_other(webui, page, dev_gg, own_surve
     assert link and not link["oneWay"] and not link["missing"]
     assert "hear each other" in link["tip"]
     assert flagged(page) == []
-    assert "Asked once" in select(page, HALL)
+    assert "Asked" not in select(page, HALL), "asking once is what every detector does"
     assert page.locator("[data-testid=survey-not-surveyed]").count() == 0
     assert webui.errors == []
 
@@ -594,7 +594,7 @@ def test_smoke_detector_that_asked_again_and_again_is_a_weak_spot(webui, page, d
     attic = select(page, ATTIC)
     assert "Weak spot: Asked 5 times who hears it in the last line test" in attic
     assert attic.count("Asked 5 times") == 1, "said once"
-    assert "Asked 2 times" in select(page, HALL)
+    assert "Asked" not in select(page, HALL), "twice is no weak spot, and not worth a line"
 
 
 def test_links_do_not_go_old(webui, page, dev_gg, own_survey):
@@ -625,8 +625,17 @@ def test_gateway_link_takes_the_weaker_direction(webui, page, dev_gg, own_survey
     assert "hears Regression Survey Hall at -60 dBm" in hall["tip"] and "hears the gateway at -75 dBm" in hall["tip"]
     attic = page.evaluate("(id) => %s.getElementById('gw-' + id).data()" % CY, ATTIC)
     assert attic["label"] == "-62" and "hears the gateway" not in attic["tip"], "not told: the one direction"
-    details = select(page, HALL)
-    assert "Gateway hears it at -60 dBm" in details and "It hears the gateway at -75 dBm (fair" in details
+    select(page, HALL)
+    # each value at the side that receives it: the gateway's next to the gateway
+    gateway_hears = page.locator(DETAILS + " [data-testid=survey-details-gateway-hears]")
+    it_hears = page.locator(DETAILS + " [data-testid=survey-details-it-hears]")
+    assert gateway_hears.inner_text().startswith("-60 dBm")
+    assert gateway_hears.get_attribute("data-tip").startswith("Gateway hears it at -60 dBm (good")
+    assert it_hears.inner_text().startswith("-75 dBm")
+    assert it_hears.get_attribute("data-tip").startswith("It hears the gateway at -75 dBm (fair")
+    order = page.locator(DETAILS + " [data-testid=survey-details-link] > *").evaluate_all(
+        "els => els.map(e => e.getAttribute('alt') || e.dataset.testid || e.querySelector('img')?.alt || '')")
+    assert order == ["Genius Gateway", "survey-details-gateway-hears", "", "survey-details-it-hears", "Detector"], order
 
 
 def test_details_offer_to_add_what_is_not_registered(webui, page, dev_gg, own_survey):
@@ -641,6 +650,12 @@ def test_details_offer_to_add_what_is_not_registered(webui, page, dev_gg, own_su
     assert details.count("Radio module %d" % FOUND) == 1, "the name is not repeated below it"
     badges = page.locator(DETAILS + " .badge").all_inner_texts()
     assert badges == ["not registered"], badges
+    actions = page.locator("[data-testid=survey-details-actions] button")
+    assert actions.evaluate_all("els => els.map(e => e.getAttribute('aria-label'))") == [
+        "Add detector", "Add alarm line", "Remove from the survey"]
+    assert "btn-error" in actions.nth(2).get_attribute("class"), "removing is told apart"
+    close = page.locator(DETAILS).get_by_role("button", name="Close the details").bounding_box()
+    assert actions.nth(2).bounding_box()["y"] > close["y"] + close["height"] - 1, "below the close button"
     assert page.locator(DETAILS).get_by_role("button", name="Edit detector").count() == 0
     page.locator(DETAILS).get_by_role("button", name="Add alarm line").click()
     page.wait_for_selector("#AlarmLineID")
@@ -660,7 +675,8 @@ def test_details_offer_to_add_what_is_not_registered(webui, page, dev_gg, own_su
     assert "Radio module %s" % HALL in details and page.locator(DETAILS + " .badge").count() == 0
     actions = page.locator("[data-testid=survey-details-actions] button").evaluate_all(
         "els => els.map(e => e.getAttribute('aria-label'))")
-    assert actions == ["Edit detector", "Close the details"], actions
+    assert actions == ["Edit detector"], actions
+    assert "btn-primary" in page.locator(DETAILS).get_by_role("button", name="Edit detector").get_attribute("class")
     page.locator(DETAILS).get_by_role("button", name="Edit detector").click()
     page.wait_for_selector("#radioModuleSN")
     assert page.locator("#radioModuleSN").input_value() == HALL
