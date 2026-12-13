@@ -524,7 +524,9 @@ def test_two_smoke_detectors_that_hear_each_other(webui, page, dev_gg, own_surve
     assert link and not link["oneWay"] and not link["missing"]
     assert "hear each other" in link["tip"]
     assert flagged(page) == []
-    assert "Asked" not in select(page, HALL), "asking once is what every detector does"
+    details = select(page, HALL)
+    assert "Asked" not in details, "asking once is what every detector does"
+    assert "ago" not in details, "links do not go old: their age is in the tooltips only"
     assert page.locator("[data-testid=survey-not-surveyed]").count() == 0
     assert webui.errors == []
 
@@ -797,7 +799,7 @@ def test_find_smoke_detectors_starts_nothing_before_it_is_confirmed(webui, page,
     assert "Signal Probe" in text and "You choose" in text and "line test" in text
     stages = page.locator(START + " [data-stage]")
     assert stages.evaluate_all("els => els.map(e => e.dataset.stage)") == ["silent", "choice", "audible"]
-    assert "Stage 1" in stages.nth(0).inner_text() and "Stage 2" in stages.nth(2).inner_text()
+    assert "STAGE 1" in stages.nth(0).inner_text().upper() and "STAGE 2" in stages.nth(2).inner_text().upper()
     assert page.locator("[data-testid=discovery-start-no-lines]").count() == 0, "Dev-GG has alarm lines"
     page.locator(START).get_by_role("button", name="Cancel").click()
     page.wait_for_timeout(500)

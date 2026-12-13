@@ -92,15 +92,15 @@
 				const theirs = isA ? link.ba : link.ab;
 				const myReport = isA ? link.abMissing : link.baMissing;
 				const theirReport = isA ? link.baMissing : link.abMissing;
-				if (myReport !== null) misses.push({ name, note: seenText(myReport) });
-				if (theirReport !== null) missedBy.push({ name, note: seenText(theirReport) });
-				if (link.both) both.push({ name, note: seenText(link.seen) });
+				if (myReport !== null) misses.push({ name, note: '' });
+				if (theirReport !== null) missedBy.push({ name, note: '' });
+				if (link.both) both.push({ name, note: '' });
 				else if (mine || theirs) {
 					// the other direction is not known unless the two asked each other or one reported the other
 					const open = !link.missing && !otherWayKnown(link);
 					(mine ? hearsOnly : heardOnly).push({
 						name,
-						note: seenText(link.seen) + (open ? ', other direction not known' : '')
+						note: open ? 'other direction not known' : ''
 					});
 				}
 			}
@@ -175,27 +175,25 @@
 			{/if}
 		</div>
 	</div>
-	{#snippet level(dbm: number | null, time: number, quality: { color: string } | null, tip: string, testid: string)}
+	{#snippet level(dbm: number | null, quality: { color: string } | null, tip: string, testid: string)}
 		<span
-			class="tooltip tooltip-bottom flex shrink-0 flex-col items-center leading-tight"
+			class="tooltip tooltip-bottom flex shrink-0 items-center font-medium whitespace-nowrap"
 			data-tip={tip}
 			data-testid={testid}
 		>
-			<span class="font-medium whitespace-nowrap">
-				{#if quality && dbm !== null}<span class="dot" style="background: {quality.color}"></span>{dbm} dBm{:else}–{/if}
-			</span>
-			{#if quality && time > 0}<span class="text-base-content/60 text-xs">{seenText(time)}</span>{/if}
+			{#if quality && dbm !== null}<span class="dot" style="background: {quality.color}"></span>{dbm} dBm
+			{:else}<span class="text-base-content/40 block h-0.5 w-2.5 bg-current"></span>{/if}
 		</span>
 	{/snippet}
 	<div class="mt-2 flex items-center gap-2" data-testid="survey-details-link">
 		{#if icons}<img src={icons.gateway} alt="Genius Gateway" width="34" class="shrink-0" />{/if}
-		{@render level(module.rssi, module.rssiTime, signal, towardsGateway, 'survey-details-gateway-hears')}
+		{@render level(module.rssi, signal, towardsGateway, 'survey-details-gateway-hears')}
 		<span class="text-base-content/40 flex min-w-6 grow items-center" aria-hidden="true">
 			<svg width="7" height="10" viewBox="0 0 7 10" class="shrink-0"><path d="M7 0 L0 5 L7 10 Z" fill="currentColor" /></svg>
 			<span class="grow {signal || back ? 'h-0.5 bg-current' : 'h-0 border-t-2 border-dashed border-current'}"></span>
 			<svg width="7" height="10" viewBox="0 0 7 10" class="shrink-0"><path d="M0 0 L7 5 L0 10 Z" fill="currentColor" /></svg>
 		</span>
-		{@render level(module.gwRssi, module.gwRssiTime, back, fromGateway, 'survey-details-it-hears')}
+		{@render level(module.gwRssi, back, fromGateway, 'survey-details-it-hears')}
 		{#if icons && palette}
 			<span class="relative flex shrink-0">
 				{#if module.known}
@@ -247,7 +245,7 @@
 				{#each group.items as item (item.name)}
 					<li>
 						{item.name}
-						<span class="text-base-content/60">({item.note})</span>
+						{#if item.note}<span class="text-base-content/60">({item.note})</span>{/if}
 					</li>
 				{/each}
 			</ul>

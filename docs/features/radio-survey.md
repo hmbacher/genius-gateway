@@ -31,7 +31,7 @@ A line test asks every smoke detector of the line, so only a line test gives the
 - **Packets that are passed on.** Every status change, alarm or test a smoke detector sends is passed on by the smoke detectors of its line. The ones that received it from the sender itself say so in the packet, and the gateway takes from each of them that it hears the sender. This tells nothing about the other direction.
 - **Radio link supervision.** FM Pro X modules with [radio link supervision](device-management.md#radio-link-supervision) switched on check each other once a day. A smoke detector that misses another one reports it, and the link between the two is shown as [reported missing](#reported-missing). A smoke detector that still hears the missing one says so as well, which is a link like any other.
 
-A link stays in the survey once it was heard - a survey does not have to be repeated to keep it. The details of a smoke detector tell when each of its links was last confirmed.
+A link stays in the survey once it was heard - a survey does not have to be repeated to keep it. The tooltip of a link on the map tells when it was last confirmed.
 
 !!! note "Old FM Basis / FM Pro modules"
     These modules do not answer a Signal Probe. How well the gateway hears them shows after a line test.
@@ -114,7 +114,7 @@ The gateway is in the centre. In the first arrangement the smoke detectors it he
 | Red ring, exclamation mark | Detector with a fault (battery, smoke chamber, radio link...) |
 | Amber ring, warning triangle | [Weak spot](#weak-spots) |
 
-Move the pointer over a smoke detector or a line for its details. Click a smoke detector to select it: the rest of the map is dimmed, and the panel beside the map lists the smoke detectors it hears and is heard by, with the age of each link. Each list folds away with a click on its title.
+Move the pointer over a smoke detector or a line for its details. Click a smoke detector to select it: the rest of the map is dimmed, and the panel beside the map lists the smoke detectors it hears and is heard by. Each list folds away with a click on its title.
 
 A link heard in one direction only means two different things, and the details tell which. After a line test both smoke detectors have asked, so the missing direction is a "does not hear". A link taken from a packet that was passed on says nothing about the other direction: the details add *other direction not known*.
 
