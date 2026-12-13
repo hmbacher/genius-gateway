@@ -13,7 +13,7 @@
 	import ListCheck from '~icons/tabler/list-check';
 	import Cancel from '~icons/tabler/x';
 	import Start from '~icons/tabler/player-play';
-	import Stop from '~icons/tabler/player-stop';
+	import Stop from '~icons/tabler/hand-stop';
 	import Warning from '~icons/tabler/alert-triangle';
 
 	interface Props extends ModalProps {

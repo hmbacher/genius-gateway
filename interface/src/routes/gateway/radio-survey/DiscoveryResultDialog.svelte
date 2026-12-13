@@ -15,7 +15,7 @@
 	import Close from '~icons/tabler/x';
 	import Add from '~icons/tabler/circle-plus';
 	import Again from '~icons/tabler/reload';
-	import Stop from '~icons/tabler/player-stop';
+	import Stop from '~icons/tabler/hand-stop';
 	import Warning from '~icons/tabler/alert-triangle';
 
 	interface Props extends ModalProps {

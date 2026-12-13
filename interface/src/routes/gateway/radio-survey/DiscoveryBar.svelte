@@ -8,7 +8,7 @@
 	} from '$lib/genius/radioSurvey';
 	import { alarmLineName, clockText, outcomeText, stepElapsedMs } from '$lib/genius/discovery';
 	import type { AlarmLine } from '$lib/types/models';
-	import Stop from '~icons/tabler/player-stop';
+	import Stop from '~icons/tabler/hand-stop';
 	import ListCheck from '~icons/tabler/list-check';
 	import ListDetails from '~icons/tabler/list-details';
 	import Close from '~icons/tabler/x';
