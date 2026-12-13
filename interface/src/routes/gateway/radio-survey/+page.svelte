@@ -58,6 +58,7 @@
 	import Check from '~icons/tabler/check';
 	import IconSettings from '~icons/tabler/adjustments';
 	import IconLegend from '~icons/tabler/list-details';
+	import Eye from '~icons/tabler/eye';
 
 	$effect(() => {
 		if (!$user.admin) goto('/');
@@ -136,6 +137,24 @@
 	const model = $derived(survey ? buildModel(survey, geniusDevices.devices, alarmLines) : null);
 	const view = $derived(model ? buildView(model, filter) : null);
 	const unknownCount = $derived(model ? model.modules.filter((m) => !m.known).length : 0);
+	/** Unknown smoke detectors of the chosen alarm line that the filter hides */
+	const hiddenUnknown = $derived(
+		model && !filter.unknown
+			? model.modules.filter((m) => !m.known && (filter.line === 'all' || m.lineId === filter.line)).length
+			: 0
+	);
+	/** Smoke detectors per alarm line, unknown ones included - they tell the lines apart */
+	const lineCounts = $derived.by(() => {
+		const counts: Record<number, number> = {};
+		for (const m of model?.modules ?? []) counts[m.lineId] = (counts[m.lineId] ?? 0) + 1;
+		return counts;
+	});
+
+	function lineOption(line: { id: number; name: string; setting: string }): string {
+		const count = lineCounts[line.id] ?? 0;
+		const detectors = `${count} smoke detector${count === 1 ? '' : 's'}`;
+		return `${line.name} (${line.setting ? `${line.setting}, ` : ''}${detectors})`;
+	}
 	const busy = $derived(discoveryRunning(discovery));
 
 	const shownLine = $derived(
@@ -599,7 +618,7 @@
 									>
 										<option value="all">All alarm lines</option>
 										{#each model.lines as line (line.id)}
-											<option value={line.id}>{line.name}{line.setting ? ` (${line.setting})` : ''}</option>
+											<option value={line.id}>{lineOption(line)}</option>
 										{/each}
 									</select>
 								</div>
@@ -664,7 +683,16 @@
 
 					<div class="border-base-content/15 rounded-box relative overflow-hidden border">
 							<div class="stage bg-base-200 relative" data-testid="survey-stage">
-								{#if view.modules.length === 0}
+								{#if view.modules.length === 0 && hiddenUnknown > 0}
+									<div class="text-base-content/60 flex flex-col items-start gap-3 p-6" data-testid="survey-hidden-unknown">
+										<p>
+											{hiddenUnknown} unknown smoke detector{hiddenUnknown === 1 ? ' is' : 's are'} hidden.
+										</p>
+										<button class="btn btn-sm btn-primary" onclick={() => (filter.unknown = true)}>
+											<Eye class="h-4 w-4" /> Show unknown smoke detectors
+										</button>
+									</div>
+								{:else if view.modules.length === 0}
 									<p class="text-base-content/60 p-6">
 										No smoke detectors to show. Register smoke detectors, or find them over the radio
 										with "Find smoke detectors".

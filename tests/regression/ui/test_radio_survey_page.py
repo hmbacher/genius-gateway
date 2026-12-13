@@ -654,6 +654,34 @@ def test_details_offer_to_add_what_is_not_registered(webui, page, dev_gg, own_su
     assert select(page, HALL).count("Add smoke detector") == 0, "a registered one has nothing to add"
 
 
+def test_alarm_lines_to_choose_name_their_smoke_detectors(webui, page):
+    """The number tells the alarm lines apart."""
+    open_map(webui, page)
+    options = page.locator("select[aria-label='Alarm line'] option").all_inner_texts()
+    house = next(o for o in options if o.startswith("Regression Survey House ("))
+    annex = next(o for o in options if o.startswith("Regression Survey Annex ("))
+    assert house.endswith("2 smoke detectors)") and annex.endswith("1 smoke detector)"), (house, annex)
+
+
+def test_map_says_that_only_unknown_smoke_detectors_are_hidden(webui, page, dev_gg, own_survey):
+    """An alarm line of unknown smoke detectors only: the map is not just empty."""
+    with_survey(webui, page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN),
+                                      module(FOUND, line=NEW_LINE, rssi=-70, rssiTime=SEEN)])
+    lines = page.locator("select[aria-label='Alarm line']")
+    assert "Line %d (1 smoke detector)" % NEW_LINE in lines.locator("option").all_inner_texts()
+    lines.select_option(value=str(NEW_LINE))
+    page.wait_for_timeout(800)
+    hint = page.locator("[data-testid=survey-hidden-unknown]")
+    assert hint.inner_text().startswith("1 unknown smoke detector is hidden.")
+    hint.get_by_role("button", name="Show unknown smoke detectors").click()
+    page.wait_for_function("() => { const el = document.querySelector(\"[aria-label='Radio map']\");"
+                           " return el && el._cyreg && el._cyreg.cy && el._cyreg.cy.nodes().length > 1; }",
+                           timeout=10000)
+    assert page.evaluate("(id) => %s.getElementById(id).length" % CY, str(FOUND)) == 1
+    assert page.locator("label", has_text="Show unknown smoke detectors").locator("input").is_checked()
+    assert page.locator("[data-testid=survey-hidden-unknown]").count() == 0
+
+
 # -- the discovery (its state and the answers to its requests come from the test: nothing is sent) ---
 
 FIND = "button[aria-label='Find smoke detectors']"
