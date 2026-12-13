@@ -130,10 +130,14 @@ def _header(module, line, code, flags, sender=None):
             + bytes([0x0F, _next_sequence(), flags, 0x00]))
 
 
+PROBE_BYTE_30 = 0x28  # what FM Basis X modules (line code 0x00) send at offset 30 of the answer: not the line code
+
+
 def probe_response(device_id, line=testdata.TEST_LINE, code=0x03, status=0x00):
-    """The answer of a made-up radio module to a Signal Probe (ConfigCheckProbe, 36 bytes)."""
+    """The answer of a made-up radio module to a Signal Probe (ConfigCheckProbe, 36 bytes). Its line code is in the
+    header only, as on the air (2026-12-13): offset 30 holds PROBE_BYTE_30 whatever the line code."""
     frame = (_header(module_of(device_id), line, code, 0x40)
-             + bytes([FAMILY_CONFIG_CHECK_PROBE, TYPE_PROBE_RESPONSE, 0x00, status, code]) + bytes(5))
+             + bytes([FAMILY_CONFIG_CHECK_PROBE, TYPE_PROBE_RESPONSE, 0x00, status, PROBE_BYTE_30]) + bytes(5))
     assert len(frame) == 36
     return frame
 

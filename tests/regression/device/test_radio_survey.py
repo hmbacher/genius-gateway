@@ -221,7 +221,9 @@ def test_reset_discards_every_place_and_takes_new_ones_in_the_same_request(dev_g
 def test_discovery_without_proper_alarm_lines_is_refused(dev_gg, body):
     """{} starts one with a Signal Probe: never sent here. Anything else must name alarm lines."""
     r = dev_gg.request("POST", DISCOVERY, json=body)
-    assert r.status_code in (400, 404) and r.json()["success"] is False
+    assert r.status_code in (400, 404)
+    if body is not None:  # without a body the web server refuses it before the gateway sees it
+        assert r.json()["success"] is False
     assert dev_gg.get(SURVEY)["discovery"]["step"] in AT_REST
 
 
@@ -255,7 +257,9 @@ def test_cancelling_a_discovery_that_does_not_run_changes_nothing(dev_gg):
 @pytest.mark.parametrize("body", [{}, {"lineId": "A"}, [], None])
 def test_ending_a_line_test_without_an_alarm_line_is_refused(dev_gg, body):
     r = dev_gg.request("POST", END_TEST, json=body)
-    assert r.status_code == 400 and r.json()["success"] is False
+    assert r.status_code == 400
+    if body is not None:  # without a body the web server refuses it before the gateway sees it
+        assert r.json()["success"] is False
 
 
 def test_ending_a_line_test_the_gateway_did_not_start_is_refused(dev_gg):

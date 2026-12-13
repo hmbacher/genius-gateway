@@ -83,7 +83,7 @@ def test_answers_are_reported_as_they_come(stopped_survey):
     for event in events.values():
         assert event["sweepId"] == sweep
         r = event["responder"]
-        assert (r["lineId"], r["groupLine"], r["status"]) == (LINE, CODE, 0)
+        assert (r["lineId"], r["groupLine"], r["status"]) == (LINE, sim.PROBE_BYTE_30, 0)
         assert -120 <= r["rssi"] < 0
 
 

@@ -105,8 +105,13 @@ def line(dev_gg, made_up):
 def discovered(dev_gg, simulator, line):
     """A discovery with a Signal Probe. Chosen: the registered line, then the one only the Signal Probe found. The
     first test runs its full time; an alarm stops the second."""
-    # Known before: LATER, a module of the line, from an earlier answer only
-    simulator.send(sim.probe_response(LATER, line=LINE, code=CODE), "Survey: LATER names its line", settle=1)
+    # Known before: LATER, a module of the line, from an earlier answer only. A frame can be lost on air
+    # (seen 2026-12-13 with the first frame of a run): sent again if the line did not arrive.
+    for attempt in range(2):
+        simulator.send(sim.probe_response(LATER, line=LINE, code=CODE), "Survey: LATER names its line", settle=1)
+        if wait_for(lambda: survey_of(dev_gg)[0].get(sim.module_of(LATER), {}).get("line") == LINE, timeout=8):
+            break
+    assert survey_of(dev_gg)[0][sim.module_of(LATER)]["line"] == LINE, "LATER's answer names its alarm line"
     simulator.send(sim.who_hears_me_response(LATER, TWO, CODE), "Survey: LATER hears TWO (before)", settle=1)
     wait_for(lambda: hears(survey_of(dev_gg)[0].get(sim.module_of(LATER), {"hears": []})) == [sim.module_of(TWO)],
              timeout=15)

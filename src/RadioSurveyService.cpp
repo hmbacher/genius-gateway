@@ -592,11 +592,12 @@ esp_err_t RadioSurveyService::_handleStartDiscovery(PsychicRequest *request, Jso
     // {}: Signal Probe first. With alarm lines: their line tests without a Signal Probe, to test lines again.
     if (!json.is<JsonObject>())
         return replyRefused(request, 400, "Invalid JSON");
+    // Asked first: its own Signal Probe would be named otherwise
+    if (_discoveryActive.load())
+        return replyRefused(request, 409, "A discovery is already running.");
     const char *refusal = _startRefusal();
     if (refusal != nullptr)
         return replyRefused(request, 409, refusal);
-    if (_discoveryActive.load())
-        return replyRefused(request, 409, "A discovery is already running.");
 
     const bool withProbe = json["lines"].isNull();
     std::vector<DiscoveryLine> lines;

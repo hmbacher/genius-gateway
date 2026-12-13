@@ -209,7 +209,7 @@ export type ConfigCheckResponder = {
 	lineId: number;
 	/** Response status/capability byte. */
 	status: number;
-	/** Line code of the responder: position of its rotary switches (high nibble = letter A–H, low nibble = number 0–9). */
+	/** A byte of the answer (offset 30), as received. Not the line code: FM Basis X modules (A.0) send 0x28 or 0x29. */
 	groupLine: number;
 };
 

@@ -228,7 +228,7 @@ void GeniusGateway::begin()
             RadioSurveyResponder answer;
             answer.sn = r.radioModuleSN;
             answer.lineId = r.lineId;
-            answer.lineCode = r.groupLine;
+            answer.lineCode = r.lineCode; // what a line test of its line has to be sent with
             answer.rssi = r.rssi;
             answer.known = _geniusDevices.isRadioModuleKnown(r.radioModuleSN);
             answers.push_back(answer);
@@ -649,6 +649,7 @@ void GeniusGateway::_recordProbeResponse(const genius_packet_t *details, const c
                     r.rssi = rssi;
                 r.status = status;
                 r.groupLine = groupLine;
+                r.lineCode = details->origin_line_code;
                 r.lineId = details->line_id;
                 found = true;
                 break;
@@ -662,6 +663,7 @@ void GeniusGateway::_recordProbeResponse(const genius_packet_t *details, const c
             r.rssi = rssi;
             r.status = status;
             r.groupLine = groupLine;
+            r.lineCode = details->origin_line_code;
             _probeResponders.push_back(r);
             isNew = true;
             snapshot = r;
@@ -1085,11 +1087,10 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
             // no survey is running). RSSI comes from this frame's appended status byte.
             _recordProbeResponse(&packet_details, &packet);
             // The radio survey keeps how well the gateway hears the module, whoever asked
+            // The line code from the header: the byte at offset 30 of the answer is not one (FM Basis X)
             _radioSurvey.signalProbeResponse(packet_details.origin_id, packet_details.sender_id == packet_details.origin_id,
                                              cc1101_packet_rssi_dbm(&packet), packet_details.line_id,
-                                             packet.length > DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE
-                                                 ? packet.data[DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE]
-                                                 : packet_details.origin_line_code);
+                                             packet_details.origin_line_code);
         }
         else if (packet_details.type == HPT_COMMISSIONING_PROBE_REQUEST)
         {

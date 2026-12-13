@@ -100,7 +100,8 @@ typedef struct config_check_responder_t
   uint32_t lineId;        ///< Responder's own Line-ID
   int8_t rssi;            ///< Best measured RSSI this sweep, in dBm
   uint8_t status;         ///< Response status/capability byte (offset 29)
-  uint8_t groupLine;      ///< Line code of the responder: position of its rotary switches, letter << 4 | number (offset 30)
+  uint8_t groupLine;      ///< Byte at offset 30. Not the line code: FM Basis X modules (line code 0x00) send 0x28 or 0x29 there
+  uint8_t lineCode;       ///< Line code the responder names in the frame header (offset 8), letter << 4 | number
 } config_check_responder_t;
 
 /// Main gateway service for managing genius protocol communication

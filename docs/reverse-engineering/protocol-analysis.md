@@ -590,7 +590,7 @@ Field            | Rem-TX |                             |   Org-SN    |    |   F
 ```
 Byte offset |  0 |  1-2  |  3 |  4 |  5 |  6 |  7 |  8 |    9-12     | 13 |    14-17    |    18-21    |  22  | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 |
 Value (hex) | 02 | XX XX | 00 | FF | FF | FF | FF | 00 | XX XX XX XX | 00 | XX XX XX XX | XX XX XX XX |  0F  | XX | XX | 00 | 55 | 08 | 00 | XX | XX | 00 | 60 | 00 | 00 | XX |
-Field            | Rem-TX |                             |   Org-SN    |    |   Fwd-SN    |   Line-ID   | Hops |                   | Ty |    | St | LC |    |    |    |    | Ck |
+Field            | Rem-TX |                             |   Org-SN    |    |   Fwd-SN    |   Line-ID   | Hops |                   | Ty |    | St |    |    |    |    |    | Ck |
 ```
 
 <div class="pckt-table" markdown>
@@ -601,7 +601,7 @@ Field            | Rem-TX |                             |   Org-SN    |    |   F
 | 27 | 1 | `0x08` | Type | [Message type](#message-type-byte) - ConfigCheckProbe response |
 | 28 | 1 | `0x00` | | Constant |
 | 29 | 1 | `XX` | Status | Per-device status/capability flag (`0x00` or `0x40` observed) |
-| 30 | 1 | `XX` | Line code | [Line code](#line-addressing-fm-basis-x-vs-old-fm-basis) of the responder, i.e. the position of its rotary switches: high nibble = letter `A–H`, low nibble = number `0–9`. The same value as `Org-Line` at offset 8. |
+| 30 | 1 | `XX` | | Not the [line code](#line-addressing-fm-basis-x-vs-old-fm-basis): FM Basis X modules, whose line code is `0x00`, send `0x28` or `0x29` here, modules of another line `0x08` or `0x09`. Meaning not known. The line code of the responder is `Org-Line` at offset 8. |
 | 31 | 1 | `0x00` | | Constant |
 | 32 | 1 | `0x60` | | Constant |
 | 33-34 | 2 | `00 00` | | Constant |
@@ -1036,8 +1036,8 @@ two FM Pro X modules (see the examples under [Radio Link Supervision](#radio-lin
 offsets 3, 8 and 13 in all packets of a line of old FM Basis, old FM Pro and FM Pro X modules set to A.1 - in the
 copies the modules forwarded as well ([#33](https://github.com/hmbacher/genius-gateway/issues/33), see
 [Tests on old modules](#tests-on-old-modules)). The same byte appears
-in the [acoustic readout](acoustic-readout.md) (byte 29) and in the [ConfigCheckProbe response](#configcheckprobe)
-(offset 30).
+in the [acoustic readout](acoustic-readout.md) (byte 29). Offset 30 of the [ConfigCheckProbe response](#configcheckprobe)
+is not the line code, as this page said up to v1.7.0: FM Basis X modules send `0x28` or `0x29` there.
 
 ### Receiving
 

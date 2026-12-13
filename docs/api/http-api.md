@@ -651,7 +651,7 @@ The [Signal Probe](../features/device-management.md#signal-probe-discovery) surv
 - `rssi` - Best signal strength of its answers in dBm
 - `lineId` - Alarm line the module belongs to
 - `status` - Status byte of its answer, as received
-- `groupLine` - Line setting of the module as line code, `letter << 4 | number` (see `lineCode` in [`/rest/alarm-lines`](#restalarm-lines))
+- `groupLine` - A byte of its answer, as received. Not the line setting of the module: FM Basis X modules, all set to A.0, send 40 or 41
 
 Registered modules are not listed here: their signal strength is stored in the device list (`radioModule.rssi`, `radioModule.lastRangeTest`; `rssi` 0 = included in a survey but did not answer).
 
