@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		lineOf,
 		lineText,
 		otherWayKnown,
 		rssiClass,
@@ -8,18 +9,30 @@
 		type SurveyView
 	} from '$lib/genius/radioSurvey';
 	import { WEAK_RING } from '$lib/genius/radioSurveyDrawing';
+	import Add from '~icons/tabler/circle-plus';
 
 	interface Props {
 		view: SurveyView;
 		selected: string | null;
 		/** Forget an unknown smoke detector (admin action) */
 		onForget?: (id: string) => void;
+		/** Add an unknown smoke detector to the gateway */
+		onAddDevice?: (id: string) => void;
+		/** Add the alarm line of a smoke detector to the gateway */
+		onAddLine?: (lineId: number) => void;
 	}
 
-	let { view, selected, onForget }: Props = $props();
+	let { view, selected, onForget, onAddDevice, onAddLine }: Props = $props();
 
 	const module = $derived(selected ? view.byId[selected] : undefined);
 	const signal = $derived(module && module.rssi !== null ? rssiClass(module.rssi) : null);
+	const back = $derived(module && module.gwRssi !== null ? rssiClass(module.gwRssi) : null);
+	/** Its alarm line is known, but not one of the gateway */
+	const newLine = $derived.by(() => {
+		if (!module || module.lineId === 0) return undefined;
+		const line = lineOf(view.model, module);
+		return line && !line.registered ? line : undefined;
+	});
 
 	type Item = { name: string; note: string };
 
@@ -77,6 +90,12 @@
 			Not heard by the gateway
 		{/if}
 	</div>
+	{#if back}
+		<div data-testid="survey-details-back">
+			<span class="dot" style="background: {back.color}"></span>It hears the gateway at {module.gwRssi} dBm
+			({back.name}{module.gwRssiTime > 0 ? ', ' + seenText(module.gwRssiTime) : ''})
+		</div>
+	{/if}
 	{#if stateText(module)}
 		<div><span class="dot bg-error"></span>{stateText(module)}</div>
 	{/if}
@@ -107,10 +126,24 @@
 			<span class="text-base-content/60">none</span>
 		{/if}
 	{/each}
-	{#if !module.known && onForget}
-		<button class="btn btn-sm btn-outline mt-4" onclick={() => onForget(module.id)}>
-			Remove from the survey
-		</button>
+	{#if (!module.known && (onAddDevice || onForget)) || (newLine && onAddLine)}
+		<div class="mt-4 flex flex-wrap gap-2">
+			{#if !module.known && onAddDevice}
+				<button class="btn btn-sm btn-primary" onclick={() => onAddDevice(module.id)}>
+					<Add class="h-4 w-4" /> Add smoke detector
+				</button>
+			{/if}
+			{#if newLine && onAddLine}
+				<button class="btn btn-sm btn-primary" onclick={() => onAddLine(newLine.id)}>
+					<Add class="h-4 w-4" /> Add alarm line
+				</button>
+			{/if}
+			{#if !module.known && onForget}
+				<button class="btn btn-sm btn-outline" onclick={() => onForget(module.id)}>
+					Remove from the survey
+				</button>
+			{/if}
+		</div>
 	{/if}
 {/if}
 

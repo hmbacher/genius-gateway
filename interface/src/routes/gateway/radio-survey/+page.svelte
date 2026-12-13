@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, replaceState } from '$app/navigation';
+	import { page } from '$app/state';
 	import { modals } from 'svelte-modals';
 	import { user } from '$lib/stores/user';
 	import { socket } from '$lib/stores/socket';
 	import { geniusDevices } from '$lib/stores/geniusDevices.svelte';
+	import { cc1101Status } from '$lib/stores/cc1101.svelte';
 	import { notifications } from '$lib/components/toasts/notifications';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
@@ -12,23 +14,23 @@
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
 	import Collapsible from '$lib/components/Collapsible.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
-	import SpinnerSmall from '$lib/components/SpinnerSmall.svelte';
-	import type { AlarmLine, ConfigCheckProbeEvent, GeniusDevices } from '$lib/types/models';
+	import type { AlarmLine, GeniusDevices } from '$lib/types/models';
 	import { jsonDateReviver } from '$lib/utils/misc';
-	import { escapeHtml } from '$lib/genius/entityRename';
-	import { lineMismatchWarningHtml, resolveLineSetting } from '$lib/genius/line';
 	import {
 		buildModel,
 		buildView,
+		discoveryOver,
+		discoveryRunning,
 		GATEWAY_NODE,
 		GATEWAY_SN,
 		seenText,
 		statsText,
+		type Discovery,
 		type RadioSurveyData,
 		type RadioSurveyEvent,
-		type RadioSurveyRunState,
 		type SurveyFilter
 	} from '$lib/genius/radioSurvey';
+	import type { DiscoveryContext } from '$lib/genius/discovery';
 	import {
 		manualPlace,
 		placeDetails,
@@ -36,14 +38,17 @@
 		type Placement
 	} from '$lib/genius/radioSurveyPlacement';
 	import { authHeaders, fetchAlarmLines } from '../smoke-detectors/restApi';
+	import { openAddAlarmLine, openAddFoundDevice } from '../smoke-detectors/addFound';
 	import RadioMap from './RadioMap.svelte';
 	import RadioMatrix from './RadioMatrix.svelte';
 	import SurveyDetails from './SurveyDetails.svelte';
 	import SurveyLegend from './SurveyLegend.svelte';
+	import DiscoveryBar from './DiscoveryBar.svelte';
+	import DiscoveryStartDialog from './DiscoveryStartDialog.svelte';
+	import DiscoveryChoiceDialog from './DiscoveryChoiceDialog.svelte';
+	import DiscoveryResultDialog from './DiscoveryResultDialog.svelte';
 	import SurveyIcon from '~icons/tabler/chart-dots-3';
 	import Radar from '~icons/tabler/radar';
-	import LineTest from '~icons/tabler/location';
-	import Stop from '~icons/tabler/player-stop';
 	import Clear from '~icons/tabler/trash';
 	import Fit from '~icons/tabler/arrows-maximize';
 	import Rings from '~icons/tabler/restore';
@@ -122,23 +127,17 @@
 		});
 	});
 
-	let run = $state<RadioSurveyRunState>({ active: false });
-	let stopping = $state(false);
-	let probing = $state(false);
+	// The guided discovery: its state as the gateway last sent it, and when
+	let discovery = $state<Discovery>({ id: 0, step: 'idle' });
+	let discoveryAt = $state(Date.now());
+	/** A request about the discovery is under way */
+	let requesting = $state(false);
 
 	const model = $derived(survey ? buildModel(survey, geniusDevices.devices, alarmLines) : null);
 	const view = $derived(model ? buildView(model, filter) : null);
 	const unknownCount = $derived(model ? model.modules.filter((m) => !m.known).length : 0);
-	const busy = $derived(run.active || probing);
+	const busy = $derived(discoveryRunning(discovery));
 
-	/** The alarm line a line test would be started for: the one chosen, or the only one there is */
-	const testLine = $derived.by(() => {
-		if (!model) return null;
-		const registered = model.lines.filter((l) => l.registered);
-		if (filter.line !== 'all') return registered.find((l) => l.id === filter.line) ?? null;
-		return registered.length === 1 ? registered[0] : null;
-	});
-	const runLine = $derived(model?.lines.find((l) => l.id === run.lineId));
 	const shownLine = $derived(
 		model && filter.line !== 'all' ? model.lines.find((l) => l.id === filter.line) : undefined
 	);
@@ -171,8 +170,7 @@
 			if (response.status !== 200) throw new Error(String(response.status));
 			const data = (await response.json()) as RadioSurveyData;
 			survey = data;
-			run = data.run?.active ? data.run : { active: false };
-			if (!run.active) stopping = false;
+			if (data.discovery) applyDiscovery(data.discovery);
 			loadFailed = false;
 		} catch (error) {
 			console.error('Failed to read the radio survey:', error);
@@ -198,127 +196,199 @@
 		}
 	}
 
-	async function post(path: string, body?: unknown): Promise<{ ok: boolean; reason?: string }> {
+	/** POST to the gateway; the reason it gave if it refused */
+	async function post(
+		path: string,
+		body?: unknown
+	): Promise<{ ok: boolean; reason?: string; answer?: Record<string, unknown> }> {
 		try {
 			const response = await fetch(path, {
 				method: 'POST',
 				headers: authHeaders(),
 				body: body === undefined ? undefined : JSON.stringify(body)
 			});
-			if (response.ok) return { ok: true };
 			const answer = await response.json().catch(() => ({}));
+			if (response.ok) return { ok: true, answer };
 			return { ok: false, reason: answer?.reason };
 		} catch {
 			return { ok: false };
 		}
 	}
 
-	// ── Signal Probe ───────────────────────────────────────────────────────────
+	// ── Discovery ──────────────────────────────────────────────────────────────
+	// The gateway runs it: a Signal Probe, the choice of the alarm lines, their line tests. The
+	// page shows its progress above the map, asks for the choice, and shows the result.
 
-	let probeTimer: ReturnType<typeof setTimeout> | undefined;
+	const DISCOVERY = '/rest/radio-survey/discovery';
+	const CHOICE_DIALOG = 'discovery-choice';
+	const RESULT_DIALOG = 'discovery-result';
+	/** The discovery whose choice / result this page opened by itself already */
+	let choiceShownFor = -1;
+	let resultShownFor = -1;
+	/** The last discovery seen running on this page: only its result opens by itself */
+	let seenRunning = -1;
 
-	async function startProbe() {
+	/** Read live by the dialogs */
+	const context: DiscoveryContext = {
+		get discovery() {
+			return discovery;
+		},
+		get receivedAt() {
+			return discoveryAt;
+		},
+		get alarmLines() {
+			return alarmLines;
+		},
+		get devices() {
+			return geniusDevices.devices;
+		},
+		get model() {
+			return model;
+		},
+		get radioOff() {
+			return cc1101Status.off;
+		}
+	};
+
+	function applyDiscovery(next: Discovery) {
+		const wasRunning = discoveryRunning(discovery) && discovery.id === next.id;
+		discovery = next;
+		discoveryAt = Date.now();
+		if (discoveryRunning(next)) seenRunning = next.id;
+
+		if (next.step === 'choose' && choiceShownFor !== next.id) {
+			choiceShownFor = next.id;
+			openChoice();
+		} else if (next.step !== 'choose') {
+			modals.closeById(CHOICE_DIALOG);
+		}
+		if (discoveryOver(next) && (wasRunning || seenRunning === next.id) && resultShownFor !== next.id) {
+			resultShownFor = next.id;
+			refreshDevices(); // the Signal Probe stored how well the gateway hears the smoke detectors
+			openResult();
+		}
+	}
+
+	function openStart() {
 		if (busy) return;
-		probing = true;
-		const result = await post('/rest/config-check-probe');
-		if (!result.ok) {
-			probing = false;
-			notifications.error(result.reason ?? 'Could not start the Signal Probe.', 5000);
-			return;
-		}
-		// Should the event that ends it be missed
-		clearTimeout(probeTimer);
-		probeTimer = setTimeout(() => (probing = false), 75000);
-	}
-
-	function onProbeEvent(event: ConfigCheckProbeEvent) {
-		if (event.phase === 'started') probing = true;
-		else if (event.phase === 'cancelled') probing = false;
-		else if (event.phase === 'done') {
-			probing = false;
-			clearTimeout(probeTimer);
-			const count = event.responderCount ?? 0;
-			notifications.success(
-				`Signal Probe done: ${count} smoke detector${count === 1 ? '' : 's'} answered.`,
-				5000
-			);
-			refreshDevices();
-			fetchSurvey();
-		}
-	}
-
-	// ── Line test ──────────────────────────────────────────────────────────────
-
-	function confirmLineTest() {
-		const line = testLine;
-		if (!line || busy) return;
-		const alarmLine = alarmLines.find((l) => l.id >>> 0 === line.id);
-		modals.open(ConfirmDialog, {
-			title: 'Confirm line test',
-			message:
-				`Start a line test of the alarm line "${escapeHtml(line.name)}"?<br />` +
-				'Its smoke detectors signal the test, audibly, until the gateway ends it after about ' +
-				'90 seconds.' +
-				(alarmLine ? lineMismatchWarningHtml(resolveLineSetting(alarmLine, geniusDevices.devices)) : ''),
-			labels: {
-				cancel: { label: 'Abort', icon: Cancel },
-				confirm: { label: 'Start', icon: Check }
+		modals.open(DiscoveryStartDialog, {
+			radioOff: cc1101Status.off,
+			alarming: geniusDevices.devices.some((d) => d.isAlarming),
+			noLines: alarmLines.length === 0,
+			onStart: async () => {
+				const result = await post(DISCOVERY, {});
+				if (!result.ok) return result.reason ?? 'The discovery could not be started.';
+				seenRunning = Number(result.answer?.id ?? -1);
+				await fetchSurvey();
+				return null;
 			},
-			onConfirm: async () => {
+			onSmokeDetectors: () => {
 				modals.close();
-				const result = await post('/rest/radio-survey/run', { lineId: line.id });
-				if (!result.ok) {
-					notifications.error(result.reason ?? 'Could not start the line test.', 5000);
-					return;
-				}
-				stopping = false;
-				run = { active: true, lineId: line.id, elapsedMs: 0, durationMs: 90000, modules: 0, links: 0 };
+				goto('/gateway/smoke-detectors');
 			}
 		});
 	}
 
-	async function stopLineTest() {
-		if (!run.active || stopping) return;
-		stopping = true;
-		const result = await post('/rest/radio-survey/run/stop');
-		if (!result.ok) {
-			stopping = false;
-			notifications.error(result.reason ?? 'Could not end the line test.', 5000);
-		}
+	function openChoice() {
+		modals.open(
+			DiscoveryChoiceDialog,
+			{
+				ctx: context,
+				onChoose: async (lines: number[]) => {
+					const result = await post(DISCOVERY + '/lines', { lines });
+					if (!result.ok) return result.reason ?? 'The choice could not be sent.';
+					return null;
+				}
+			},
+			{ id: CHOICE_DIALOG }
+		);
+	}
+
+	function openResult() {
+		modals.closeById(RESULT_DIALOG);
+		modals.open(
+			DiscoveryResultDialog,
+			{
+				ctx: context,
+				onAddDevice: (module) => addDevice(module.id),
+				onAddLine: addLine,
+				onEndTest: endTest,
+				onTestAgain: async (lines: number[]) => {
+					const result = await post(DISCOVERY, { lines });
+					if (!result.ok) return result.reason ?? 'The line tests could not be started.';
+					seenRunning = Number(result.answer?.id ?? -1);
+					await fetchSurvey();
+					return null;
+				}
+			},
+			{ id: RESULT_DIALOG }
+		);
+	}
+
+	async function cancelDiscovery() {
+		requesting = true;
+		const result = await post(DISCOVERY + '/cancel');
+		requesting = false;
+		if (!result.ok) notifications.error(result.reason ?? 'The discovery could not be ended.', 5000);
+	}
+
+	async function dismissDiscovery() {
+		const result = await post(DISCOVERY + '/dismiss');
+		if (!result.ok) notifications.error(result.reason ?? 'The result could not be put away.', 5000);
+		await fetchSurvey();
+	}
+
+	/** End a line test that is still on; the reason if it failed */
+	async function endTest(lineId: number): Promise<string | null> {
+		requesting = true;
+		const result = await post(DISCOVERY + '/end-test', { lineId });
+		requesting = false;
+		await fetchSurvey();
+		return result.ok ? null : (result.reason ?? 'The line test could not be ended.');
+	}
+
+	/** From the progress bar: a failure must not go unseen - the smoke detectors keep signalling */
+	async function endTestFromBar(lineId: number) {
+		const reason = await endTest(lineId);
+		if (reason === null) return;
+		modals.open(InfoDialog, {
+			title: 'Line test not ended',
+			message: `${reason} The smoke detectors end the test by themselves after about 15 minutes.`,
+			variant: 'warning',
+			onDismiss: () => modals.close()
+		});
+	}
+
+	// ── Adding what was found ──────────────────────────────────────────────────
+
+	function addDevice(id: string): Promise<boolean> {
+		const module = model?.byId[id];
+		if (!module) return Promise.resolve(false);
+		return openAddFoundDevice({
+			sn: module.sn,
+			lineId: module.lineId,
+			rssi: module.rssi,
+			rssiTime: module.rssiTime
+		});
+	}
+
+	async function addLine(lineId: number): Promise<boolean> {
+		const added = await openAddAlarmLine(lineId);
+		if (added) await fetchLines();
+		return added;
 	}
 
 	function onSurveyEvent(event: RadioSurveyEvent) {
-		if (event.phase === 'running') {
-			run = { active: true, ...event };
-		} else if (event.phase === 'done') {
-			run = { active: false };
-			stopping = false;
-			fetchSurvey();
-			const modules = event.modules ?? 0;
-			const links = event.links ?? 0;
-			notifications.success(
-				`Line test done: ${modules} smoke detector${modules === 1 ? '' : 's'} heard, ` +
-					`${links} time${links === 1 ? '' : 's'} one heard another.`,
-				6000
-			);
-			if (event.stopSent === false) {
-				modals.open(InfoDialog, {
-					title: 'Line test not ended',
-					message:
-						'The gateway could not end the line test. The smoke detectors end it by themselves ' +
-						'after about 15 minutes; "Stop line test" on the page Alarm Lines ends it earlier.',
-					variant: 'warning',
-					onDismiss: () => modals.close()
-				});
-			}
+		if (event.phase === 'discovery' && event.discovery) {
+			applyDiscovery(event.discovery);
 		} else if (event.phase === 'changed') {
 			fetchSurvey();
 		}
 	}
 
-	// While a line test runs the map fills in
+	// While a discovery runs the map fills in
 	$effect(() => {
-		if (!run.active) return;
+		if (!busy) return;
 		const timer = setInterval(fetchSurvey, 5000);
 		return () => clearInterval(timer);
 	});
@@ -408,22 +478,19 @@
 		await fetchSurvey();
 	}
 
-	onMount(() => {
-		fetchSurvey();
-		fetchLines();
+	onMount(async () => {
 		socket.on<RadioSurveyEvent>('radio-survey', onSurveyEvent);
-		socket.on<ConfigCheckProbeEvent>('config-check-probe', onProbeEvent);
+		await Promise.all([fetchSurvey(), fetchLines()]);
+		// Opened from "Find smoke detectors" on the page Smoke Detectors
+		if (page.url.searchParams.has('discover')) {
+			replaceState(page.url.pathname, page.state);
+			openStart();
+		}
 	});
 
 	onDestroy(() => {
 		socket.off('radio-survey', onSurveyEvent);
-		socket.off('config-check-probe', onProbeEvent);
-		clearTimeout(probeTimer);
 	});
-
-	const remainingS = $derived(
-		Math.max(0, Math.ceil(((run.durationMs ?? 0) - (run.elapsedMs ?? 0)) / 1000))
-	);
 </script>
 
 {#if $user.admin}
@@ -437,17 +504,12 @@
 					Radio Survey
 					<InfoPopover label="About the radio survey">
 						<p>
-							The map shows how well the gateway hears each smoke detector and which smoke detectors
-							hear each other.
+							The map shows how well the gateway and each smoke detector hear each other, and which
+							smoke detectors hear each other.
 						</p>
 						<p class="mt-2">
-							<strong>Signal Probe</strong> is silent. It measures how well the gateway hears the smoke
-							detectors in its range.
-						</p>
-						<p class="mt-2">
-							<strong>Line test</strong> starts a line test of one alarm line and ends it after about 90
-							seconds. Its smoke detectors signal the test, audibly. It shows which smoke detectors of
-							the line hear each other.
+							<strong>Find smoke detectors</strong> runs a silent Signal Probe, then a line test of each
+							alarm line you choose. The smoke detectors of a tested line signal the test audibly.
 						</p>
 						<p class="mt-2">
 							The map also grows by itself: a smoke detector that passes a packet on hears its sender,
@@ -461,27 +523,14 @@
 				</span>
 			{/snippet}
 			{#snippet actions()}
-				<div class="tooltip tooltip-bottom" data-tip="Start a Signal Probe">
+				<div class="tooltip tooltip-bottom" data-tip="Find smoke detectors">
 					<button
 						class="btn btn-primary btn-md"
-						aria-label="Start a Signal Probe"
-						disabled={!survey || busy}
-						onclick={startProbe}
+						aria-label="Find smoke detectors"
+						disabled={!survey || busy || cc1101Status.off}
+						onclick={openStart}
 					>
-						{#if probing}<SpinnerSmall />{:else}<Radar class="h-6 w-6" />{/if}
-					</button>
-				</div>
-				<div
-					class="tooltip tooltip-left"
-					data-tip={testLine ? `Start a line test of "${testLine.name}"` : 'Line test: choose an alarm line in the settings first'}
-				>
-					<button
-						class="btn btn-primary btn-md"
-						aria-label="Start a line test"
-						disabled={!survey || busy || !testLine}
-						onclick={confirmLineTest}
-					>
-						{#if run.active}<SpinnerSmall />{:else}<LineTest class="h-6 w-6" />{/if}
+						<Radar class="h-6 w-6" />
 					</button>
 				</div>
 				<div class="tooltip tooltip-left" data-tip="Clear the radio survey">
@@ -503,29 +552,18 @@
 				<Spinner />
 			{:else}
 				<div class="survey-ground bg-base-200 flex flex-col gap-3 p-4 text-sm">
-					{#if run.active}
-						<div class="alert alert-info alert-soft flex flex-wrap items-center gap-3" data-testid="survey-run">
-							<SpinnerSmall />
-							<span class="grow">
-								Line test of "{runLine?.name ?? run.lineId}" -
-								{#if stopping || remainingS === 0}
-									ending the test
-								{:else}
-									listening, {remainingS} s left
-								{/if}
-								· {run.modules ?? 0} smoke detector{run.modules === 1 ? '' : 's'} heard, {run.links ?? 0}
-								time{run.links === 1 ? '' : 's'} one heard another
-							</span>
-							<button class="btn btn-sm" disabled={stopping || remainingS === 0} onclick={stopLineTest}>
-								<Stop class="h-4 w-4" /> End now
-							</button>
-						</div>
-					{:else if probing}
-						<div class="alert alert-info alert-soft flex items-center gap-3" data-testid="survey-probe">
-							<SpinnerSmall />
-							<span>Signal Probe is running - this takes about a minute.</span>
-						</div>
-					{/if}
+					<DiscoveryBar
+						{discovery}
+						receivedAt={discoveryAt}
+						{alarmLines}
+						busy={requesting}
+						radioOff={cc1101Status.off}
+						onCancel={cancelDiscovery}
+						onChoose={openChoice}
+						onShowResult={openResult}
+						onDismiss={dismissDiscovery}
+						onEndTest={endTestFromBar}
+					/>
 
 					<div data-testid="survey-settings">
 						<Collapsible bind:open={settingsOpen} class="max-w-none! overflow-visible! shadow-lg">
@@ -628,8 +666,8 @@
 							<div class="stage bg-base-200 relative" data-testid="survey-stage">
 								{#if view.modules.length === 0}
 									<p class="text-base-content/60 p-6">
-										No smoke detectors to show. Register smoke detectors, or run a Signal Probe to find
-										the ones in range.
+										No smoke detectors to show. Register smoke detectors, or find them over the radio
+										with "Find smoke detectors".
 									</p>
 								{:else if mode === 'map'}
 									<div class="absolute top-2 left-2 z-10 flex gap-1">
@@ -714,7 +752,13 @@
 								>
 									<Cancel class="h-4 w-4" />
 								</button>
-								<SurveyDetails {view} {selected} onForget={forget} />
+								<SurveyDetails
+									{view}
+									{selected}
+									onForget={forget}
+									onAddDevice={addDevice}
+									onAddLine={addLine}
+								/>
 							</aside>
 						{/if}
 					</div>

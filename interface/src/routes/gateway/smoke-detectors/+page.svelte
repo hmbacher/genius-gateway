@@ -14,20 +14,11 @@
 		GeniusAlarm,
 		GeniusSmokeDetectorInfo,
 		GeniusRadioModuleInfo,
-		AlarmLine,
 		ReportSettings,
 		StaticSystemInformation,
-		WifiStatus,
-		ConfigCheckProbeEvent,
-		ConfigCheckResponder
+		WifiStatus
 	} from '$lib/types/models';
-	import {
-		GeniusDeviceRegistration,
-		AlarmLineAcquisition,
-		GeniusAlarmEnding,
-		GeniusRadioModule,
-		GeniusSmokeDetector
-	} from '$lib/types/enums';
+	import { GeniusDeviceRegistration, GeniusAlarmEnding } from '$lib/types/enums';
 	import type { TunerData } from '$lib/audio/tuner-pipeline';
 	import { jsonDateReviver, downloadObjectAsJson } from '$lib/utils/misc';
 	import {
@@ -40,7 +31,6 @@
 	import { deviceAlarms } from '$lib/genius/activity';
 	import { geniusDevices } from '$lib/stores/geniusDevices.svelte';
 	import { cc1101Status } from '$lib/stores/cc1101.svelte';
-	import { socket } from '$lib/stores/socket';
 	import { watchHaEntityRename } from '$lib/stores/haEntityRename.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
@@ -55,8 +45,6 @@
 	import AcousticDetectionDialog from './AcousticDetectionDialog.svelte';
 	import DeviceImportDialog from './DeviceImportDialog.svelte';
 	import DeviceDetailsDialog from './DeviceDetailsDialog.svelte';
-	import ProbeProgressDialog from './ProbeProgressDialog.svelte';
-	import EditAlarmLine from '../alarm-lines/EditAlarmLine.svelte';
 	import PdfReportDialog from './PdfReportDialog.svelte';
 	import SmokeDetectorRow from './SmokeDetectorRow.svelte';
 	import {
@@ -68,12 +56,7 @@
 	} from './deviceSave.svelte';
 	import { escapeHtml } from '$lib/genius/entityRename';
 	import { homeAssistantCutOff, cutOffWarning, tellNotInformed } from '$lib/genius/haCutOff';
-	import {
-		authHeaders,
-		fetchAlarmLines,
-		fetchRegisteredLineIds,
-		postAlarmLines
-	} from './restApi';
+	import { authHeaders } from './restApi';
 	import { matchAcousticResult, matchAcousticUpdate } from './acousticMatch';
 	import DeleteAll from '~icons/tabler/trash-x';
 	import Add from '~icons/tabler/circle-plus';
@@ -384,161 +367,12 @@
 		openDeviceEditor(undefined, { title: 'Add smoke detector', titleIcon: Add });
 	}
 
-	// ── ConfigCheckProbe signal survey ─────────────────────────────────────────
-	let probing = $state(false);
-
-	/** Re-fetch the device list so the survey's persisted RSSI shows in the list. */
-	async function refreshDevices() {
-		try {
-			const response = await fetch('/rest/gateway-devices', {
-				method: 'GET',
-				headers: {
-					Authorization: data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic',
-					'Content-Type': 'application/json'
-				}
-			});
-			if (response.status === 200) {
-				geniusDevices.devices = (
-					JSON.parse(await response.text(), jsonDateReviver) as GeniusDevices
-				).devices;
-			}
-		} catch (error) {
-			console.error('Failed to refresh devices after probe:', error);
-		}
+	// ── Finding smoke detectors over the radio ─────────────────────────────────
+	// The guided discovery of the Radio Survey page: a Signal Probe, then the line tests of the
+	// alarm lines the user chooses, with "Add" for what it found.
+	function findSmokeDetectors() {
+		goto('/gateway/radio-survey?discover=1');
 	}
-
-	/** Trigger a ConfigCheckProbe RSSI survey (measures directly-reachable radio modules). */
-	async function handleProbeSignal() {
-		if (probing) return;
-		probing = true;
-		try {
-			const response = await fetch('/rest/config-check-probe', {
-				method: 'POST',
-				headers: {
-					Authorization: data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic',
-					'Content-Type': 'application/json'
-				}
-			});
-			if (response.status !== 202) {
-				probing = false;
-				const body = await response.json().catch(() => ({}));
-				notifications.error(body?.reason ?? 'Could not start signal probe.', 5000);
-				return;
-			}
-			// On 202 keep the spinner until the 'done' WS event (~1 min: two 30 s listening sweeps);
-			// safety net (survey window + margin) clears it if the event is missed.
-			const body = await response.json().catch(() => ({}));
-			const windowMs = typeof body?.windowMs === 'number' ? body.windowMs : 60000;
-			const sweepId = typeof body?.sweepId === 'number' ? body.sweepId : 0;
-			setTimeout(() => (probing = false), windowMs + 5000);
-			// Snapshot the configured alarm lines so the dialog can offer to register lines it hasn't seen.
-			const registeredLineIds = await fetchRegisteredLineIds();
-			// Live progress dialog: fills in responders (known grouped first, then new nearby) as they answer.
-			modals.open(ProbeProgressDialog, {
-				title: 'Signal probe',
-				windowMs,
-				sweepId,
-				registeredLineIds,
-				onAdd: (r: ConfigCheckResponder, onAdded: () => void) => handleAddDiscovered(r, onAdded),
-				onAddLine: (lineId: number, onRegistered: () => void) =>
-					openAddAlarmLine(lineId, onRegistered),
-				onStop: () => stopProbe(),
-				onCancel: () => cancelProbe()
-			});
-		} catch {
-			probing = false;
-			notifications.error('Could not start signal probe.', 5000);
-		}
-	}
-
-	/** Finalize a running survey early (user pressed "Stop probing"). The backend keeps + persists the
-	 *  responders heard so far and emits 'done', which the WS effect below handles (clears the spinner,
-	 *  refreshes the list). The dialog stays open on the results so the user can add what showed up. */
-	async function stopProbe() {
-		try {
-			await fetch('/rest/config-check-probe/stop', {
-				method: 'POST',
-				headers: {
-					Authorization: data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic',
-					'Content-Type': 'application/json'
-				}
-			});
-		} catch {
-			/* best-effort - the backend also self-terminates at the end of its window */
-		}
-	}
-
-	/** Abort a running survey (dialog closed before it finished). Best-effort: clears the local
-	 *  spinner immediately; the backend stops collecting and skips finalize/persist. */
-	async function cancelProbe() {
-		probing = false;
-		try {
-			await fetch('/rest/config-check-probe/cancel', {
-				method: 'POST',
-				headers: {
-					Authorization: data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic',
-					'Content-Type': 'application/json'
-				}
-			});
-		} catch {
-			/* best-effort - the backend also self-terminates at the end of its window */
-		}
-	}
-
-	/** Open the device editor pre-seeded with a discovered radio module's serial + RSSI.
-	 *  onAdded is called once the device is saved so the probe dialog can mark its row "Added". */
-	function handleAddDiscovered(r: ConfigCheckResponder, onAdded: () => void) {
-		const device: GeniusDevice = {
-			id: 0,
-			smokeDetector: {
-				model: GeniusSmokeDetector.GeniusPlusX,
-				sn: 0,
-				productionDate: new Date()
-			} as GeniusSmokeDetectorInfo,
-			radioModule: {
-				model: GeniusRadioModule.FmBasisX,
-				sn: r.sn,
-				lineId: r.lineId,
-				rssi: r.rssi,
-				lastRangeTest: new Date()
-			} as GeniusRadioModuleInfo,
-			location: '',
-			registration: GeniusDeviceRegistration.Manual,
-			isAlarming: false
-		};
-		openDeviceEditor(device, {
-			title: 'Add discovered device',
-			titleIcon: Add,
-			onSaved: onAdded
-		});
-	}
-
-	// Subscribe to the survey progress/result event while this page is mounted. The live per-module
-	// breakdown is shown by ProbeProgressDialog; here we only keep the toolbar spinner in sync and
-	// refresh the list on completion so persisted RSSI lands.
-	$effect(() => {
-		const handler = (evt: ConfigCheckProbeEvent) => {
-			if (evt.phase === 'started') {
-				probing = true;
-			} else if (evt.phase === 'cancelled') {
-				probing = false;
-				notifications.info('Signal probe cancelled', 5000);
-			} else if (evt.phase === 'done') {
-				probing = false;
-				refreshDevices();
-				const known = evt.knownUpdated ?? 0;
-				const disc = evt.discovered?.length ?? 0;
-				const label = evt.stopped ? 'Signal probe stopped' : 'Signal probe';
-				notifications.success(
-					`${label}: ${evt.responderCount ?? 0} responded, ${known} updated` +
-						(disc > 0 ? `, ${disc} new nearby` : ''),
-					5000
-				);
-			}
-		};
-		socket.on<ConfigCheckProbeEvent>('config-check-probe', handler);
-		return () => socket.off('config-check-probe', handler);
-	});
 
 	function handleAlarmLog(index: number) {
 		const device = geniusDevices.devices[index];
@@ -627,42 +461,6 @@
 			readoutTime: new Date(),
 			readoutProtocolVersion: data.protocolVersion
 		} as GeniusDevice;
-	}
-
-	/** Open the alarm-line editor pre-seeded with a probe-discovered line ID (default name "Line <id>"),
-	 *  mirroring the device-add flow which opens the device editor. The discovered ID is locked
-	 *  (acquisition = SignalProbe) so only the name is edited. Calls onRegistered after a successful
-	 *  save so the caller (the probe dialog) can drop its per-line "Add alarm line" button. */
-	async function openAddAlarmLine(lineId: number, onRegistered?: () => void) {
-		if (!lineId || lineId === 0xffffffff) return;
-		const alarmLines = await fetchAlarmLines();
-		if (!alarmLines) {
-			notifications.error('Could not load alarm lines.', 3000);
-			return;
-		}
-		if (alarmLines.lines.some((l) => (l.id >>> 0) === (lineId >>> 0))) {
-			onRegistered?.();
-			return;
-		}
-		modals.open(EditAlarmLine, {
-			title: 'Add alarm line',
-			titleIcon: Add,
-			existingAlarmLines: alarmLines.lines,
-			alarmLine: {
-				id: lineId,
-				name: `Line ${lineId}`,
-				created: new Date(),
-				acquisition: AlarmLineAcquisition.SignalProbe
-			},
-			onSaveAlarmLine: async (newAlarmLine: AlarmLine) => {
-				modals.close();
-				const ok = await postAlarmLines({
-					...alarmLines,
-					lines: [...alarmLines.lines, newAlarmLine]
-				});
-				if (ok) onRegistered?.();
-			}
-		});
 	}
 
 	/**
@@ -1279,21 +1077,14 @@
 						</span>
 					</button>
 				</div>
-				<div
-					class="tooltip tooltip-bottom"
-					data-tip="Discover directly reachable detectors"
-				>
+				<div class="tooltip tooltip-bottom" data-tip="Find smoke detectors over the radio">
 					<button
 						class="btn btn-primary btn-md"
-						aria-label="Probe signal strength of reachable modules"
-						disabled={!geniusDevices.isLoaded || probing || cc1101Status.off}
-						onclick={handleProbeSignal}
+						aria-label="Find smoke detectors"
+						disabled={!geniusDevices.isLoaded || cc1101Status.off}
+						onclick={findSmokeDetectors}
 					>
-						{#if probing}
-							<span class="loading loading-spinner h-6 w-6"></span>
-						{:else}
-							<Radar class="h-6 w-6" />
-						{/if}
+						<Radar class="h-6 w-6" />
 					</button>
 				</div>
 				<div class="tooltip tooltip-left" data-tip="Load smoke detector configuration from file">

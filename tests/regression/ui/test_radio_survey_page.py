@@ -1,13 +1,14 @@
 """The Radio Survey page (Gateway > Radio Survey): map and matrix of the smoke detectors, a smoke detector
-dragged to its place, the lock, back to the rings, what the line test button offers, the settings and the
-legend that fold away, and that the page is for administrators.
+dragged to its place, the lock, back to the rings, the settings and the legend that fold away, the guided
+discovery ("Find smoke detectors") and what it offers to add, and that the page is for administrators.
 
-Three made-up smoke detectors on two made-up alarm lines. Nothing is transmitted: the confirmation of the
-line test is aborted and the Signal Probe is never started. The arrangement of the map and the lock of
+Three made-up smoke detectors on two made-up alarm lines. Nothing is transmitted and nothing found is
+saved: the state of the discovery and the answers to its requests are written by the test
+(`with_discovery`), and the editors it opens are cancelled. The arrangement of the map and the lock of
 Dev-GG are put back as they were found; its survey is not cleared. What the page makes of a survey - links
 and what they are known from, reports of the radio link supervision, the count of questions, weak spots -
 is tested with an answer of the gateway that the test writes itself (`with_survey`); that the gateway
-collects it from frames over the air is the part of rf/test_radio_survey_radio.py.
+collects it from frames over the air, and runs the discovery, is the part of rf/test_radio_survey_radio.py.
 """
 import faulthandler
 import os
@@ -37,7 +38,8 @@ LINE_A, LINE_B = testdata.TEST_LINE + 0x15, testdata.TEST_LINE + 0x16
 DETECTORS = [(900261, "Regression Survey Hall", LINE_A), (900262, "Regression Survey Attic", LINE_A),
              (900263, "Regression Survey Annex", LINE_B)]
 HALL, ATTIC, ANNEX = (str(module_of(d[0])) for d in DETECTORS)
-LINE_TEST = "button[aria-label='Start a line test']"
+NEW_LINE = testdata.TEST_LINE + 0x18  # an alarm line Dev-GG does not have
+FOUND = module_of(900268)  # a made-up radio module of no smoke detector
 
 
 @pytest.fixture(autouse=True)
@@ -612,21 +614,249 @@ def test_links_do_not_go_old(webui, page, dev_gg, own_survey):
     page.keyboard.press("Escape")
 
 
-def test_line_test_needs_an_alarm_line_and_asks_first(webui, page, dev_gg):
-    """Nothing is sent: the confirmation is aborted."""
-    open_map(webui, page)
-    assert page.locator(LINE_TEST).is_disabled(), "several alarm lines: one has to be chosen"
-    page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_B))
+def test_gateway_link_takes_the_weaker_direction(webui, page, dev_gg, own_survey):
+    """Hall told in its answer to a Signal Probe that it heard the gateway at -75 dBm; the gateway hears it at -60."""
+    with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_PROBE)], rssi=-60, rssiTime=SEEN,
+                                             gwRssi=-75, gwRssiTime=SEEN),
+                                      module(ATTIC, [(HALL, SEEN, BY_PROBE)], rssi=-62, rssiTime=SEEN)],
+                line_test=True)
+    hall = page.evaluate("(id) => %s.getElementById('gw-' + id).data()" % CY, HALL)
+    assert hall["label"] == "-75" and "fair" in hall["tip"]
+    assert "hears Regression Survey Hall at -60 dBm" in hall["tip"] and "hears the gateway at -75 dBm" in hall["tip"]
+    attic = page.evaluate("(id) => %s.getElementById('gw-' + id).data()" % CY, ATTIC)
+    assert attic["label"] == "-62" and "hears the gateway" not in attic["tip"], "not told: the one direction"
+    details = select(page, HALL)
+    assert "Gateway hears it at -60 dBm" in details and "It hears the gateway at -75 dBm (fair" in details
+
+
+def test_details_offer_to_add_what_is_not_registered(webui, page, dev_gg, own_survey):
+    """A radio module of an alarm line Dev-GG does not have: both can be added from its details. Nothing is saved."""
+    with_survey(webui, page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN),
+                                      module(FOUND, line=NEW_LINE, rssi=-70, rssiTime=SEEN)])
+    open_settings(page)
+    page.locator("select[aria-label='Alarm line']").select_option(value="all")
+    page.locator("label", has_text="Show unknown smoke detectors").locator("input").check()
     page.wait_for_timeout(1000)
-    assert page.locator(LINE_TEST).is_enabled()
-    page.locator(LINE_TEST).click()
-    page.wait_for_selector(DIALOG)
-    text = dialog_text(page)
-    assert "Regression Survey Annex" in text and "90 seconds" in text
-    page.get_by_role("button", name="Abort", exact=True).click()
-    page.wait_for_timeout(800)
-    assert page.locator("[data-testid=survey-run]").count() == 0
-    assert dev_gg.get(SURVEY)["run"] == {"active": False}
+    details = select(page, str(FOUND))
+    assert "not registered" in details
+    page.locator(DETAILS).get_by_role("button", name="Add alarm line").click()
+    page.wait_for_selector("#AlarmLineID")
+    assert page.locator("#AlarmLineID").input_value() == str(NEW_LINE)
+    page.locator(DIALOG).get_by_role("button", name="Cancel").click()
+    page.wait_for_timeout(600)
+    page.locator(DETAILS).get_by_role("button", name="Add smoke detector").click()
+    page.wait_for_selector("#radioModuleSN")
+    assert page.locator("#radioModuleSN").input_value() == str(FOUND)
+    page.locator(DIALOG).get_by_role("button", name="Cancel").click()
+    page.wait_for_timeout(600)
+    assert not any(line["id"] == NEW_LINE for line in dev_gg.lines())
+    assert not any((d.get("radioModule") or {}).get("sn") == FOUND for d in dev_gg.devices())
+    assert select(page, HALL).count("Add smoke detector") == 0, "a registered one has nothing to add"
+
+
+# -- the discovery (its state and the answers to its requests come from the test: nothing is sent) ---
+
+FIND = "button[aria-label='Find smoke detectors']"
+BAR, BAR_TEXT = "[data-testid=discovery-bar]", "[data-testid=discovery-bar-text]"
+START, CHOICE, RESULT = ("[data-testid=discovery-start]", "[data-testid=discovery-choice]",
+                         "[data-testid=discovery-result]")
+FOREIGN = module_of(900267)  # one of another installation
+NEIGHBOURS = [module_of(900265), module_of(900266)]  # two of an alarm line Dev-GG does not have
+DISCOVERY_ROUTE = "**/rest/radio-survey/discovery**"
+
+
+def discovery(step, **more):
+    return dict({"id": 41, "step": step, "withProbe": True, "startedAt": int(time.time()) - 120, "current": -1,
+                 "responders": [], "lines": []}, **more)
+
+
+def line_state(line, step, **more):
+    return dict({"line": line, "code": 3, "registered": True, "step": step, "started": step != "waiting",
+                 "endSent": step not in ("waiting", "running"), "modules": 0, "others": 0, "links": 0}, **more)
+
+
+def with_discovery(webui, page, dev_gg, state, modules=None, reply=None):
+    """Open the map with this state of the discovery. Its requests are recorded and answered by the test."""
+    answer = dev_gg.get(SURVEY)
+    answer["discovery"] = state
+    if modules is not None:
+        answer["modules"] = modules
+    sent = []
+
+    def requested(route):
+        sent.append((route.request.url.split("/rest/radio-survey/discovery", 1)[1], route.request.post_data_json))
+        if reply:
+            reply(route)
+        else:
+            route.fulfill(json={"success": True, "id": state["id"] + 1})
+
+    page.unroute("**/rest/radio-survey")
+    page.unroute(DISCOVERY_ROUTE)
+    page.route("**/rest/radio-survey", lambda route: route.fulfill(json=answer)
+               if route.request.method == "GET" else route.continue_())
+    page.route(DISCOVERY_ROUTE, requested)
+    open_map(webui, page, settings=False)
+    page.wait_for_timeout(500)
+    return answer, sent
+
+
+@pytest.fixture
+def own_discovery(page):
+    yield
+    page.unroute(DISCOVERY_ROUTE)
+    page.unroute("**/rest/radio-survey")
+    page.unroute("**/rest/alarm-lines")
+
+
+def test_find_smoke_detectors_starts_nothing_before_it_is_confirmed(webui, page, dev_gg, own_discovery):
+    _, sent = with_discovery(webui, page, dev_gg, {"id": 41, "step": "idle"})
+    assert page.locator(BAR).count() == 0, "no discovery: no bar"
+    page.locator(FIND).click()
+    page.wait_for_selector(START)
+    text = page.locator(START).inner_text()
+    assert "Signal Probe" in text and "You choose" in text and "line test" in text
+    assert page.locator("[data-testid=discovery-start-no-lines]").count() == 0, "Dev-GG has alarm lines"
+    page.locator(START).get_by_role("button", name="Cancel").click()
+    page.wait_for_timeout(500)
+    assert sent == []
+
+
+def test_start_without_alarm_lines_recommends_a_readout_first(webui, page, dev_gg, own_discovery):
+    lines = dev_gg.get("/rest/alarm-lines")
+    lines["lines"] = []
+    page.route("**/rest/alarm-lines", lambda route: route.fulfill(json=lines)
+               if route.request.method == "GET" else route.continue_())
+    with_discovery(webui, page, dev_gg, {"id": 41, "step": "idle"})
+    page.locator(FIND).click()
+    page.wait_for_selector(START)
+    hint = page.locator("[data-testid=discovery-start-no-lines]")
+    assert "neighbours" in hint.inner_text() and "Read out one of your smoke detectors" in hint.inner_text()
+    assert hint.get_by_role("button", name="Smoke Detectors").is_visible()
+    assert page.locator(START).get_by_role("button", name="Start").is_enabled(), "a hint, no bar"
+    page.locator(START).get_by_role("button", name="Cancel").click()
+
+
+def test_start_sends_an_empty_request_and_shows_a_refusal(webui, page, dev_gg, own_discovery):
+    _, sent = with_discovery(webui, page, dev_gg, {"id": 41, "step": "idle"},
+                             reply=lambda route: route.fulfill(status=409, json={
+                                 "success": False, "reason": "A Signal Probe is running."}))
+    page.locator(FIND).click()
+    page.locator(START).get_by_role("button", name="Start").click()
+    page.wait_for_selector("[data-testid=discovery-start-refused]")
+    assert sent == [("", {})]
+    assert "A Signal Probe is running." in page.locator("[data-testid=discovery-start-refused]").inner_text()
+    assert page.locator(START).is_visible(), "the dialog stays open"
+    page.locator(START).get_by_role("button", name="Cancel").click()
+
+
+def test_progress_bar_follows_the_steps(webui, page, dev_gg, own_discovery):
+    responders = [{"sn": int(HALL), "line": LINE_A, "code": 3, "rssi": -61, "known": True},
+                  {"sn": FOUND, "line": LINE_A, "code": 3, "rssi": -70, "known": False},
+                  {"sn": FOREIGN, "line": NEW_LINE, "code": 0x24, "rssi": -80, "known": False}]
+    _, sent = with_discovery(webui, page, dev_gg, discovery("probe", elapsedMs=20000, stepMs=60000,
+                                                            responders=responders))
+    text = page.locator(BAR_TEXT).inner_text()
+    assert "Signal Probe" in text and "3 radio modules answered" in text
+    assert page.locator(BAR + " progress").count() == 1
+    assert page.locator(FIND).is_disabled(), "one discovery at a time"
+    page.locator("[data-testid=discovery-cancel]").click()
+    page.wait_for_timeout(500)
+    assert sent == [("/cancel", None)]
+
+    with_discovery(webui, page, dev_gg, discovery(
+        "lines", elapsedMs=30000, stepMs=90000, current=0, responders=responders,
+        lines=[line_state(LINE_A, "running", modules=2, others=1, links=2, testLeftMs=860000),
+               line_state(LINE_B, "waiting")]))
+    text = page.locator(BAR_TEXT).inner_text()
+    assert 'Line test 1 of 2: "Regression Survey House"' in text
+    assert "2 smoke detectors of the line" in text and "1 of other installations" in text
+
+    with_discovery(webui, page, dev_gg, discovery(
+        "alarm-wait", elapsedMs=1000, stepMs=800000, current=1, responders=responders,
+        lines=[line_state(LINE_A, "done"), line_state(LINE_B, "alarm", started=True, endSent=False)]))
+    assert "A smoke detector is alarming" in page.locator(BAR_TEXT).inner_text()
+    assert page.locator("[data-testid=discovery-cancel]").count() == 0, "the end follows the alarm by itself"
+
+
+def test_choice_takes_the_alarm_lines_of_the_gateway_and_leaves_new_ones_out(webui, page, dev_gg, own_discovery):
+    responders = [{"sn": int(HALL), "line": LINE_A, "code": 3, "rssi": -61, "known": True},
+                  {"sn": FOUND, "line": LINE_A, "code": 3, "rssi": -70, "known": False},
+                  {"sn": NEIGHBOURS[0], "line": NEW_LINE, "code": 0x24, "rssi": -58, "known": False},
+                  {"sn": NEIGHBOURS[1], "line": NEW_LINE, "code": 0x24, "rssi": -80, "known": False}]
+    _, sent = with_discovery(webui, page, dev_gg, discovery("choose", elapsedMs=15000, stepMs=600000,
+                                                            responders=responders))
+    page.wait_for_selector(CHOICE, timeout=5000)  # it opens by itself
+    row = lambda line: page.locator("%s li[data-line='%d']" % (CHOICE, line))  # noqa: E731
+    assert row(LINE_A).locator("input").is_checked() and row(LINE_B).locator("input").is_checked()
+    assert not row(NEW_LINE).locator("input").is_checked(), "it may be a neighbour's"
+    assert "1 of 2 smoke detectors answered" in row(LINE_A).inner_text()
+    assert "1 not registered" in row(LINE_A).inner_text() and "-61 dBm" in row(LINE_A).inner_text()
+    new = row(NEW_LINE).inner_text()
+    assert "2 radio modules answered" in new and "C.4" in new and "-58 dBm" in new and "not registered" in new
+    assert page.locator("[data-testid=discovery-choice-neighbour]").count() == 0
+    row(NEW_LINE).locator("input").check()
+    assert "neighbour" in page.locator("[data-testid=discovery-choice-neighbour]").inner_text()
+    row(NEW_LINE).locator("input").uncheck()
+    summary = page.locator("[data-testid=discovery-choice-summary]").inner_text()
+    assert "line tests" in summary and "Choose within 9:" in summary
+    page.locator(CHOICE).get_by_role("button", name="Start line tests").click()
+    page.wait_for_timeout(600)
+    assert len(sent) == 1 and sent[0][0] == "/lines"
+    chosen = sent[0][1]["lines"]
+    assert {LINE_A, LINE_B} <= set(chosen) and NEW_LINE not in chosen
+    assert page.locator(CHOICE).count() == 0
+
+
+def test_result_names_what_each_line_test_found(webui, page, dev_gg, own_discovery):
+    modules = [module(HALL, rssi=-60, rssiTime=SEEN), module(ATTIC),
+               module(FOUND, rssi=-70, rssiTime=SEEN), module(FOREIGN, line=NEW_LINE)]
+    state = discovery("done", responders=[], lines=[line_state(LINE_A, "done", modules=2, others=1, links=2,
+                                                               heard=[int(HALL), FOUND, FOREIGN])])
+    with_discovery(webui, page, dev_gg, state, modules=modules)
+    assert "The discovery is done." in page.locator(BAR_TEXT).inner_text()
+    assert page.locator(RESULT).count() == 0, "it was not seen running here: it does not open by itself"
+    page.locator(BAR).get_by_role("button", name="Show result").click()
+    page.wait_for_selector(RESULT)
+    text = page.locator("[data-testid=discovery-result-line]").inner_text()
+    assert "Regression Survey House" in text and "Done" in text
+    assert "2 smoke detectors of the line answered" in text and "1 radio module of other installations" in text
+    assert "Not heard: Regression Survey Attic" in text
+    found = page.locator("[data-testid=discovery-result-found]")
+    assert str(FOUND) in found.inner_text() and "-70 dBm" in found.inner_text()
+    assert str(FOREIGN) not in found.inner_text(), "another installation's module is not offered"
+    found.get_by_role("button", name="Add").click()
+    page.wait_for_selector("#radioModuleSN")
+    assert page.locator("#radioModuleSN").input_value() == str(FOUND)
+    page.locator(DIALOG).get_by_role("button", name="Cancel").click()
+    page.wait_for_selector(RESULT)  # back to the result
+    assert not any((d.get("radioModule") or {}).get("sn") == FOUND for d in dev_gg.devices())
+    page.locator(RESULT).get_by_role("button", name="Close").click()
+
+
+def test_result_opens_by_itself_when_the_discovery_ends_here(webui, page, dev_gg, own_discovery):
+    answer, _ = with_discovery(webui, page, dev_gg, discovery(
+        "lines", elapsedMs=85000, stepMs=90000, current=0,
+        lines=[line_state(LINE_A, "running", modules=2, testLeftMs=800000)]))
+    answer["discovery"] = discovery("done", lines=[line_state(LINE_A, "done", modules=2, heard=[int(HALL)])])
+    page.wait_for_selector(RESULT, timeout=12000)  # the page reads the survey every 5 s while it runs
+    page.locator(RESULT).get_by_role("button", name="Close").click()
+    page.wait_for_timeout(400)
+    assert page.locator(BAR).get_by_role("button", name="Show result").is_visible(), "the result stays"
+
+
+def test_line_test_that_was_not_ended_can_be_ended(webui, page, dev_gg, own_discovery):
+    """The gateway restarted during a line test: the bar says so and offers to end it."""
+    _, sent = with_discovery(webui, page, dev_gg, discovery(
+        "interrupted", current=0, lines=[line_state(LINE_B, "running", endSent=False, testLeftMs=600000)]))
+    text = page.locator(BAR_TEXT).inner_text()
+    assert "restarted during a line test" in text and '"Regression Survey Annex" was not ended' in text
+    page.locator(BAR).get_by_role("button", name="End the test now").click()
+    page.wait_for_timeout(500)
+    assert sent == [("/end-test", {"lineId": LINE_B})]
+    page.locator(BAR).get_by_role("button", name="Show result").click()
+    page.wait_for_selector("[data-testid=discovery-result-open]")
+    assert page.locator(RESULT).get_by_role("button", name="End the test now").is_visible()
+    page.locator(RESULT).get_by_role("button", name="Close").click()
 
 
 def test_explanation_is_behind_the_info_icon(webui, page):

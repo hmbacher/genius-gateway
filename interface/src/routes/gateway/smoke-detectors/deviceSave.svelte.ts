@@ -158,11 +158,15 @@ export interface DeviceEditorOptions {
  * Open the smoke detector editor and run the full save pipeline when the user saves.
  *
  * @param device Detector to edit, or the pre-filled data of a new one. Omit it for an empty editor.
+ * @returns Once the editor is closed: whether the smoke detector was saved.
  *
  * A failed save closes the editor and stops there - no follow-up dialogs for a device the
  * gateway did not store.
  */
-export async function openDeviceEditor(device?: GeniusDevice, options: DeviceEditorOptions = {}) {
+export async function openDeviceEditor(
+	device?: GeniusDevice,
+	options: DeviceEditorOptions = {}
+): Promise<boolean> {
 	// Copy first: the device list may change while the HA option is being fetched.
 	const copy = device ? $state.snapshot(device) : undefined;
 
@@ -170,7 +174,8 @@ export async function openDeviceEditor(device?: GeniusDevice, options: DeviceEdi
 	const exists = copy !== undefined && geniusDevices.devices.some((d) => d.id === copy.id);
 	const warnOnRename = exists ? await loadHaRenameOption() : false;
 
-	modals.open(EditSmokeDetector, {
+	let saved = false;
+	await modals.open(EditSmokeDetector, {
 		title: options.title ?? 'Edit smoke detector',
 		titleIcon: options.titleIcon ?? Edit,
 		haRenamesEntityIds: warnOnRename,
@@ -178,11 +183,12 @@ export async function openDeviceEditor(device?: GeniusDevice, options: DeviceEdi
 		...(options.saveButtonLabel ? { saveButtonLabel: options.saveButtonLabel } : {}),
 		onSaveGeniusDevice: async (edited: GeniusDevice) => {
 			await options.beforeSave?.();
-			const saved = await apiPutDevice(edited);
+			saved = await apiPutDevice(edited);
 			modals.close();
 			if (!saved) return;
 			options.onSaved?.(edited);
 			afterDeviceSaved(edited);
 		}
 	});
+	return saved;
 }

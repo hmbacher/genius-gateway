@@ -10,6 +10,7 @@ import type { StylesheetJson } from 'cytoscape';
 import logo from '$lib/assets/logo.png';
 import {
 	GATEWAY_NODE,
+	gatewayLink,
 	linkTip,
 	rssiClass,
 	type SurveyView
@@ -342,8 +343,10 @@ export function mapElements(
 		});
 	}
 	for (const m of view.modules) {
-		if (m.rssi === null) continue;
-		const signal = rssiClass(m.rssi);
+		// The weaker of the two directions; the tooltip names both
+		const value = gatewayLink(m);
+		if (value === null || m.rssi === null) continue;
+		const signal = rssiClass(value);
 		elements.push({
 			group: 'edges',
 			data: {
@@ -353,8 +356,11 @@ export function mapElements(
 				kind: 'gw',
 				color: signal.color,
 				width: signal.width,
-				label: String(m.rssi),
-				tip: `Gateway hears ${m.name} at ${m.rssi} dBm (${signal.name})`
+				label: String(value),
+				tip:
+					`Gateway hears ${m.name} at ${m.rssi} dBm` +
+					(m.gwRssi !== null ? `, ${m.name} hears the gateway at ${m.gwRssi} dBm` : '') +
+					` (${signal.name})`
 			}
 		});
 	}

@@ -60,7 +60,7 @@ export async function postAlarmLines(alarmLines: AlarmLines): Promise<boolean> {
 
 /** Register an alarm line by ID with a default name (no editor). Refetches first so a concurrent
  *  edit isn't clobbered and an already-present line is treated as success. Used by the device-add
- *  confirm flow; the probe dialog uses openAddAlarmLine (list page) to let the user name the line. */
+ *  confirm flow; the Radio Survey page uses openAddAlarmLine (addFound.ts) to let the user name the line. */
 export async function registerAlarmLine(lineId: number): Promise<boolean> {
 	// 0x00000000 = unassigned (ALARMLINES_ID_NONE), 0xFFFFFFFF = broadcast - neither is a user line
 	if (!lineId || lineId === 0xffffffff) return false;

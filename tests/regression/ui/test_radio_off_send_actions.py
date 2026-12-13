@@ -1,5 +1,5 @@
 """While the radio is switched off the web interface does not offer what would be sent over it: line test,
-fire alarm and commissioning of an alarm line, and the Signal Probe. The buttons are there, but disabled -
+fire alarm and commissioning of an alarm line, and finding smoke detectors over the radio. The buttons are there, but disabled -
 the banner below the top bar says why. Nothing is transmitted.
 """
 import pytest
@@ -14,7 +14,7 @@ LINE = testdata.TEST_LINE + 0x0D
 NAME = "Regression radio off"
 SENT = ["Start commissioning", "Start line test", "Trigger fire alarm", "Stop fire alarm"]
 NOT_SENT = ["Edit alarm line", "Delete alarm line"]
-PROBE = "button[aria-label='Probe signal strength of reachable modules']"
+FIND = "button[aria-label='Find smoke detectors']"
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -83,17 +83,18 @@ def test_send_actions_are_disabled_on_a_phone_too(webui, admin_credentials, dev_
     assert not any(any(enabled) for enabled in found.values()), found
 
 
-def test_signal_probe_is_disabled_while_the_radio_is_off(webui, admin, dev_gg):
-    webui.goto(admin, "/gateway/smoke-detectors", PROBE, settle=1500)
-    admin.wait_for_selector(PROBE + ":enabled", timeout=10000)  # disabled until the device list is loaded
+@pytest.mark.parametrize("path", ["/gateway/smoke-detectors", "/gateway/radio-survey"])
+def test_finding_smoke_detectors_is_disabled_while_the_radio_is_off(webui, admin, dev_gg, path):
+    webui.goto(admin, path, FIND, settle=1500)
+    admin.wait_for_selector(FIND + ":enabled", timeout=10000)  # disabled until the page has its data
     dev_gg.post(RADIO, {"on": False, "seconds": 600})
     admin.locator(BANNER).wait_for(state="visible", timeout=5000)
     admin.wait_for_timeout(500)
-    assert not admin.locator(PROBE).is_enabled()
+    assert not admin.locator(FIND).is_enabled()
     dev_gg.post(RADIO, {"on": True})
     admin.locator(BANNER).wait_for(state="detached", timeout=5000)
     admin.wait_for_timeout(500)
-    assert admin.locator(PROBE).is_enabled()
+    assert admin.locator(FIND).is_enabled()
 
 
 def test_no_page_errors(webui):

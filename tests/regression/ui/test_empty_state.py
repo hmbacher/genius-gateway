@@ -34,7 +34,7 @@ def test_list_says_there_are_none(webui, admin):
 
 @pytest.mark.parametrize("action, enabled", [
     ("Add smoke detector", True),
-    ("Probe signal strength of reachable modules", True),
+    ("Find smoke detectors", True),
     ("Save smoke detector configuration to file", True),
     ("Generate PDF report", False),
     ("Delete all smoke detectors", False),

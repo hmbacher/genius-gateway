@@ -31,6 +31,9 @@ export type RadioSurveyData = {
 		code?: number;
 		rssi?: number;
 		rssiTime?: number;
+		/** The other direction: how well it heard a Signal Probe of the gateway, as its answer told */
+		gwRssi?: number;
+		gwRssiTime?: number;
 		seen: number;
 		/** How often it asked who hears it in the last guided line test of its alarm line */
 		asked?: number;
@@ -43,29 +46,108 @@ export type RadioSurveyData = {
 	runs: { line: number; time: number; modules: number; links: number }[];
 	full: boolean;
 	limits: { modules: number; links: number };
-	run: RadioSurveyRunState;
+	discovery: Discovery;
+	/** A line test the gateway started and could not end (it restarted during the test) */
+	openTest?: { line: number; code: number; time: number };
 };
 
-export type RadioSurveyRunState = {
-	active: boolean;
-	lineId?: number;
+export type DiscoveryStep =
+	| 'idle'
+	| 'probe'
+	| 'choose'
+	| 'lines'
+	| 'alarm-wait'
+	| 'done'
+	| 'cancelled'
+	| 'failed'
+	| 'alarm'
+	| 'interrupted';
+
+export type DiscoveryLineStep =
+	| 'waiting'
+	| 'running'
+	| 'done'
+	| 'stopped'
+	| 'failed'
+	| 'alarm'
+	| 'skipped';
+
+/** A radio module that answered the Signal Probe of a discovery. */
+export type DiscoveryResponder = {
+	sn: number;
+	line: number;
+	code: number;
+	rssi: number;
+	/** How well it heard the probe, as its answer told; missing if it did not tell */
+	gwRssi?: number;
+	/** It belongs to a registered smoke detector */
+	known: boolean;
+};
+
+export type DiscoveryLine = {
+	line: number;
+	/** The line setting the test is sent with */
+	code: number;
+	/** An alarm line of the gateway */
+	registered: boolean;
+	step: DiscoveryLineStep;
+	reason?: string;
+	started: boolean;
+	endSent: boolean;
+	/** A test that was sent and not ended: how long the smoke detectors may still be in it; -1: not known */
+	testLeftMs?: number;
+	startedAt?: number;
+	/** Radio modules of the line heard during the test */
+	modules: number;
+	/** Radio modules of other installations that answered the line's modules */
+	others: number;
+	links: number;
+	/** The radio modules heard during the test, the others included, once it is over */
+	heard?: number[];
+};
+
+/** The guided discovery: Signal Probe, choice of the alarm lines, their line tests. */
+export type Discovery = {
+	id: number;
+	step: DiscoveryStep;
+	reason?: string;
+	withProbe?: boolean;
+	startedAt?: number;
+	/** Only while it runs: time in the current step and how long the step takes */
 	elapsedMs?: number;
-	durationMs?: number;
-	modules?: number;
-	links?: number;
+	stepMs?: number;
+	/** Index in `lines` of the line under test, -1 before the first */
+	current?: number;
+	responders?: DiscoveryResponder[];
+	lines?: DiscoveryLine[];
 };
 
 /** Event `radio-survey`. */
 export type RadioSurveyEvent = {
-	phase: 'running' | 'done' | 'changed';
-	lineId?: number;
-	elapsedMs?: number;
-	durationMs?: number;
-	modules?: number;
-	links?: number;
-	/** `done` only - false: the gateway could not end the line test. */
-	stopSent?: boolean;
+	phase: 'discovery' | 'changed';
+	discovery?: Discovery;
 };
+
+/** The discovery runs: nothing else is sent, and the survey is not cleared. */
+export function discoveryRunning(d: Discovery | null | undefined): boolean {
+	return !!d && ['probe', 'choose', 'lines', 'alarm-wait'].includes(d.step);
+}
+
+/** The discovery is over and its result was not put away yet. */
+export function discoveryOver(d: Discovery | null | undefined): boolean {
+	return !!d && ['done', 'cancelled', 'failed', 'alarm', 'interrupted'].includes(d.step);
+}
+
+/** A line test that was sent and not ended, while the smoke detectors may still be in it. */
+export function openLineTest(d: Discovery | null | undefined): DiscoveryLine | undefined {
+	if (!d || discoveryRunning(d)) return undefined;
+	return d.lines?.find((l) => l.started && !l.endSent && l.testLeftMs !== 0);
+}
+
+/** Time a line test of a discovery listens; the end on air and a pause follow. */
+export const LINE_TEST_MS = 90000;
+/** Time of one line test in a discovery, from its start to the start of the next one. */
+export const LINE_TEST_STEP_MS = 100000;
 
 export type SurveyModule = {
 	/** Serial of the radio module as text - the id of its node. */
@@ -79,6 +161,9 @@ export type SurveyModule = {
 	/** How well the gateway hears it, in dBm; null: not at all. */
 	rssi: number | null;
 	rssiTime: number;
+	/** How well it heard a Signal Probe of the gateway, in dBm, as it told; null: not known. */
+	gwRssi: number | null;
+	gwRssiTime: number;
 	/** How often it asked who hears it in the last guided line test of its alarm line (0: not heard asking) */
 	asked: number;
 	alarm: boolean;
@@ -160,6 +245,25 @@ export function rssiClass(rssi: number): { name: string; color: string; width: n
 	return { name: 'weak', color: '#dc3c3d', width: 2 };
 }
 
+/**
+ * The link between the gateway and a smoke detector goes both ways: the gateway has to hear its
+ * alarm, the smoke detector what the gateway sends. The weaker direction counts.
+ * @returns dBm; null if the gateway does not hear the smoke detector
+ */
+export function gatewayLink(m: SurveyModule): number | null {
+	if (m.rssi === null) return null;
+	return m.gwRssi !== null ? Math.min(m.rssi, m.gwRssi) : m.rssi;
+}
+
+/** Both directions of the link to the gateway, for a tooltip or the details. */
+export function gatewayLinkText(m: SurveyModule): string {
+	if (m.rssi === null) return 'not heard by the gateway';
+	return (
+		`gateway hears it at ${m.rssi} dBm` +
+		(m.gwRssi !== null ? `, it hears the gateway at ${m.gwRssi} dBm` : '')
+	);
+}
+
 /** "3 min ago" for a time of the survey; the gateway had no clock for a time of 0. */
 export function seenText(time: number, nowMs: number = Date.now()): string {
 	return time > 0 ? formatAgo(new Date(time * 1000), nowMs) : 'time not known';
@@ -182,6 +286,15 @@ export function lineText(model: SurveyModel, m: SurveyModule): string {
 
 export function stateText(m: SurveyModule): string {
 	return m.alarm ? 'Alarm' : m.faults.length ? 'Fault: ' + m.faults.join(', ') : '';
+}
+
+/** How well a module of the survey heard the gateway */
+function towardsGateway(heard: RadioSurveyData['modules'][number] | undefined): {
+	gwRssi: number | null;
+	gwRssiTime: number;
+} {
+	const gwRssi = heard?.gwRssi !== undefined && heard.gwRssi < 0 ? heard.gwRssi : null;
+	return { gwRssi, gwRssiTime: gwRssi !== null ? (heard?.gwRssiTime ?? 0) : 0 };
 }
 
 /**
@@ -228,6 +341,7 @@ export function buildModel(
 			known: true,
 			rssi,
 			rssiTime,
+			...towardsGateway(heard),
 			asked: heard?.asked ?? 0,
 			alarm: device.isAlarming,
 			faults: [...getCurrentSmokeDetectorFaults(device), ...getCurrentRadioModuleFaults(device)]
@@ -247,6 +361,7 @@ export function buildModel(
 			known: false,
 			rssi: heard.rssi !== undefined && heard.rssi < 0 ? heard.rssi : null,
 			rssiTime: heard.rssiTime ?? 0,
+			...towardsGateway(heard),
 			asked: heard.asked ?? 0,
 			alarm: false,
 			faults: []
@@ -568,8 +683,7 @@ export function nodeTip(view: SurveyView, id: string): string {
 	if (!m) return '';
 	const state = stateText(m);
 	return (
-		`${m.name} - radio module ${m.sn} - ${lineText(view.model, m)} - ` +
-		(m.rssi !== null ? `gateway hears it at ${m.rssi} dBm` : 'not heard by the gateway') +
+		`${m.name} - radio module ${m.sn} - ${lineText(view.model, m)} - ${gatewayLinkText(m)}` +
 		(state ? ' - ' + state : '')
 	);
 }

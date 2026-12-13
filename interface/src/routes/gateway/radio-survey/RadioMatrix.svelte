@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		gatewayLink,
 		ordered,
 		otherWayKnown,
 		rssiClass,
@@ -62,7 +63,8 @@
 			</thead>
 			<tbody>
 				{#each list as row (row.id)}
-					{@const signal = row.rssi !== null ? rssiClass(row.rssi) : null}
+					{@const value = gatewayLink(row)}
+					{@const signal = value !== null ? rssiClass(value) : null}
 					<tr class:sel={row.id === selected}>
 						<th class="name" class:unknown={!row.known}>
 							<button type="button" onclick={() => toggle(row.id)}>{row.name}</button>
@@ -78,11 +80,13 @@
 						<td
 							class="gw"
 							title={signal
-								? `Gateway hears ${row.name} at ${row.rssi} dBm (${signal.name})`
+								? `Gateway hears ${row.name} at ${row.rssi} dBm` +
+									(row.gwRssi !== null ? `, ${row.name} hears the gateway at ${row.gwRssi} dBm` : '') +
+									` (${signal.name})`
 								: 'Not heard by the gateway'}
 						>
 							{#if signal}
-								<span class="dot" style="background: {signal.color}"></span>{row.rssi}
+								<span class="dot" style="background: {signal.color}"></span>{value}
 							{:else}
 								-
 							{/if}
