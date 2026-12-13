@@ -743,6 +743,9 @@ def test_find_smoke_detectors_starts_nothing_before_it_is_confirmed(webui, page,
     page.wait_for_selector(START)
     text = page.locator(START).inner_text()
     assert "Signal Probe" in text and "You choose" in text and "line test" in text
+    stages = page.locator(START + " [data-stage]")
+    assert stages.evaluate_all("els => els.map(e => e.dataset.stage)") == ["silent", "choice", "audible"]
+    assert "Stage 1" in stages.nth(0).inner_text() and "Stage 2" in stages.nth(2).inner_text()
     assert page.locator("[data-testid=discovery-start-no-lines]").count() == 0, "Dev-GG has alarm lines"
     page.locator(START).get_by_role("button", name="Cancel").click()
     page.wait_for_timeout(500)
@@ -889,10 +892,12 @@ def test_line_test_that_was_not_ended_can_be_ended(webui, page, dev_gg, own_disc
 
 def test_explanation_is_behind_the_info_icon(webui, page):
     open_map(webui, page)
-    note = "Select a smoke detector to see what it hears."
+    note = "Select a smoke detector for details, drag it to move it."
     assert page.get_by_text(note).count() == 0
     page.locator("button[aria-label='About the radio survey']").click()
     assert page.get_by_text(note).is_visible()
+    popover = page.get_by_text(note).locator("xpath=..")
+    assert len(popover.inner_text()) < 160, "short: the explanation is in the docs"
     page.keyboard.press("Escape")
 
 
