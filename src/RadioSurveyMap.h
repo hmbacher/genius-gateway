@@ -16,6 +16,7 @@
  * and unit-tested on the host (tests/native/test_survey.cpp). */
 #include <stddef.h>
 #include <stdint.h>
+#include <string>
 #include <vector>
 #include "GeniusPacket.h"
 
@@ -116,6 +117,9 @@ public:
     std::vector<RadioSurveyPosition> positions;
     std::vector<RadioSurveyRun> runs;
     RadioSurveyOpenTest openTest; ///< A line test of a discovery that has not been ended
+    /// The result of the last discovery as JSON, kept on flash until it is put away (empty: none).
+    /// Not part of the survey: clearing the survey leaves it.
+    std::string result;
     bool locked = false;  ///< The arrangement of the map is locked against moving by hand
     bool leftOut = false; ///< Something was not kept because a list is full (not stored)
 

@@ -372,7 +372,20 @@ def test_line_test_open_at_a_restart_can_be_ended_afterwards(dev_gg, discovered)
     answer = dev_gg.get(SURVEY)
     assert "openTest" not in answer and answer["discovery"]["lines"][0]["endSent"] is True
     assert dev_gg.request("POST", END_TEST, json={"lineId": LINE}).status_code == 404, "nothing left to end"
+
+    # the result is shown after a restart as well, until it is put away
+    dev_gg.restart()
+    kept = dev_gg.get(SURVEY)
+    assert "result" not in kept, "the file keeps it, the answer has it as the discovery"
+    assert kept["discovery"]["id"] == d["id"] and kept["discovery"]["step"] == "interrupted"
+    assert kept["discovery"]["reason"] == d["reason"]
+    line = kept["discovery"]["lines"][0]
+    assert line["line"] == LINE and line["started"] is True and line["endSent"] is True
+    assert line["step"] == open_test["step"] and line["reason"] == open_test["reason"]
+    assert "testLeftMs" not in line and "openTest" not in kept
     assert dev_gg.post(DISMISS) == {"success": True}
+    dev_gg.restart()
+    assert dev_gg.get(SURVEY)["discovery"]["step"] == "idle", "put away for good"
     dev_gg.wait_settled()
 
 

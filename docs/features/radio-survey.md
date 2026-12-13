@@ -85,7 +85,7 @@ What is not registered can be added right away:
 - :tabler-circle-plus: **Add alarm line** registers an alarm line the gateway does not have yet
 - :tabler-circle-plus: **Add all** opens the editors one after the other, the alarm line first if it is new; closing an editor without saving stops there
 
-**Test again** repeats the line tests of the same alarm lines, without a Signal Probe. Until the result is put away with :tabler-x:, **Show result** in the bar opens it again.
+**Test again** repeats the line tests of the same alarm lines, without a Signal Probe. Until the result is put away with :tabler-x:, **Show result** in the bar opens it again - after a restart of the gateway as well.
 
 The details of a smoke detector on the map offer the same: **Add smoke detector** for an unknown one, **Add alarm line** when its alarm line is not registered.
 

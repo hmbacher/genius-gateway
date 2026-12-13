@@ -711,7 +711,7 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
 - `runs` - The last line test of each alarm line that a discovery ran to its end: `line`, `time` of its end, the radio modules of the line and the "hears" entries heard during it
 - `full` - Something was not kept since the start of the gateway because the survey holds its maximum, given in `limits`
 - `openTest` - A line test a discovery started and could not end: `line`, `code` (the line setting it was sent with) and `time` of its start. Left out if there is none; kept over a restart of the gateway
-- `discovery` - The discovery under way or the result of the last one, as in the [`radio-survey`](websocket-api.md#radio-survey) event
+- `discovery` - The discovery under way or the result of the last one, as in the [`radio-survey`](websocket-api.md#radio-survey) event. The result is kept over a restart of the gateway until it is put away
 
 ---
 

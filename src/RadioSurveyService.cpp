@@ -31,23 +31,44 @@ void RadioSurveyService::begin()
     // Its event is registered by the gateway, before the services that read large files
     _fsPersistence.readFromFS();
     RadioSurveyOpenTest open;
+    std::string kept;
     read([&](RadioSurveyMap &map)
          {
              _moduleCount = map.modules.size();
-             open = map.openTest; });
+             open = map.openTest;
+             kept = map.result; });
 
     /* Nobody waits for this file: what a radio packet adds must not hold up the packet handling,
      * and a module moved on the map is sent place by place. The writer task writes it. That a line
-     * test was started is written at once: a restart right after must not forget it. */
+     * test was started and the result of a discovery are written at once: a restart right after
+     * must not forget them. */
     _fsPersistence.setWriteModeResolver([](const String &originId)
-                                        { return originId == RADIO_SURVEY_ORIGIN_OPEN_TEST ? FSWriteMode::DEFERRED_AT_ONCE
-                                                                                           : FSWriteMode::DEFERRED; },
+                                        { return originId == RADIO_SURVEY_ORIGIN_OPEN_TEST || originId == RADIO_SURVEY_ORIGIN_RESULT
+                                                     ? FSWriteMode::DEFERRED_AT_ONCE
+                                                     : FSWriteMode::DEFERRED; },
                                         RADIO_SURVEY_PERSISTENCE_MAX_DELAY_MS);
 
-    // A line test the gateway started before its restart was not ended: the smoke detectors of the
-    // line may still be in the test. The page offers to end it.
-    if (open.lineId != 0)
+    // The result of the last discovery is shown until it is put away, after a restart as well
+    bool restored = false;
+    if (!kept.empty())
     {
+        JsonDocument doc;
+        restored = !deserializeJson(doc, kept) && _discoveryFromJson(doc.as<JsonObject>());
+        if (!restored)
+            ESP_LOGW(TAG, "The kept result of the last discovery could not be read.");
+    }
+
+    // A line test the gateway started before its restart was not ended: the smoke detectors of the
+    // line may still be in the test. The page offers to end it - in the kept result, if it is one
+    // of its lines.
+    bool inResult = false;
+    if (open.lineId != 0 && restored)
+        for (const DiscoveryLine &line : _discovery.lines)
+            inResult = inResult || (line.lineId == open.lineId && line.started && !line.endSent);
+    if (open.lineId != 0 && !inResult)
+    {
+        const uint16_t id = restored ? _discovery.id + 1 : 1;
+        _discovery = Discovery();
         DiscoveryLine line;
         line.lineId = open.lineId;
         line.lineCode = open.lineCode;
@@ -56,12 +77,13 @@ void RadioSurveyService::begin()
         line.reason = "The gateway restarted during the test.";
         line.started = true;
         line.startedAt = open.time;
-        _discovery.id = 1;
+        _discovery.id = id;
         _discovery.step = Step::Interrupted;
         _discovery.reason = "The gateway restarted during the discovery.";
         _discovery.lines.push_back(line);
         _discovery.current = 0;
         ESP_LOGW(TAG, "The line test of alarm line %lu was not ended before the restart.", (unsigned long)open.lineId);
+        _keepResult(); // shown after the next restart as well, until it is put away
     }
 
     xTaskCreatePinnedToCore(_taskImpl, "radio-survey", RADIO_SURVEY_TASK_STACK, this, 5, &_taskHandle, ESP32SVELTEKIT_RUNNING_CORE);
@@ -178,6 +200,8 @@ void RadioSurveyService::mapToJson(RadioSurveyMap &map, JsonObject &root)
         open["code"] = map.openTest.lineCode;
         open["time"] = map.openTest.time;
     }
+    if (!map.result.empty())
+        root["result"] = serialized(map.result);
 }
 
 StateUpdateResult RadioSurveyService::mapFromJson(JsonObject &root, RadioSurveyMap &map, const String &originId)
@@ -269,6 +293,8 @@ StateUpdateResult RadioSurveyService::mapFromJson(JsonObject &root, RadioSurveyM
             loaded.openTest.lineCode = open["code"] | 0;
             loaded.openTest.time = open["time"] | 0u;
         }
+        if (root["result"].is<JsonObject>())
+            serializeJson(root["result"], loaded.result);
         loaded.leftOut = false;
     }
 
@@ -423,11 +449,22 @@ static esp_err_t replyRefused(PsychicRequest *request, int code, const char *rea
     return request->reply(code, "application/json", body.c_str());
 }
 
-void RadioSurveyService::_discoveryToJson(JsonObject root)
+/* The names of the steps, in the order of the enums */
+static const char *const STEPS[] = {"idle", "probe", "choose", "lines", "alarm-wait", "done",
+                                    "cancelled", "failed", "alarm", "interrupted"};
+static const char *const LINE_STEPS[] = {"waiting", "running", "done", "stopped", "failed", "alarm", "skipped"};
+
+/// Index of `name` in `names`, -1 if it is none of them
+static int stepIndex(const char *const *names, size_t count, const char *name)
 {
-    static const char *const STEPS[] = {"idle", "probe", "choose", "lines", "alarm-wait", "done",
-                                        "cancelled", "failed", "alarm", "interrupted"};
-    static const char *const LINE_STEPS[] = {"waiting", "running", "done", "stopped", "failed", "alarm", "skipped"};
+    for (size_t i = 0; i < count; i++)
+        if (strcmp(names[i], name) == 0)
+            return (int)i;
+    return -1;
+}
+
+void RadioSurveyService::_discoveryToJson(JsonObject root, bool live)
+{
     const int64_t nowUs = esp_timer_get_time();
     const time_t now = time(nullptr);
     const bool clock = geniusTimeValid(now);
@@ -438,12 +475,12 @@ void RadioSurveyService::_discoveryToJson(JsonObject root)
     root["step"] = STEPS[(int)d.step];
     if (d.step != Step::Idle)
     {
-        if (d.reason != nullptr)
+        if (!d.reason.empty())
             root["reason"] = d.reason;
         root["withProbe"] = d.withProbe;
         if (d.startedAt != 0)
             root["startedAt"] = d.startedAt;
-        if (_discoveryActive.load())
+        if (live && _discoveryActive.load())
         {
             root["elapsedMs"] = (uint32_t)((nowUs - d.stepStartedUs) / 1000);
             root["stepMs"] = d.stepMs;
@@ -471,11 +508,11 @@ void RadioSurveyService::_discoveryToJson(JsonObject root)
             entry["code"] = line.lineCode;
             entry["registered"] = line.registered;
             entry["step"] = LINE_STEPS[(int)line.step];
-            if (line.reason != nullptr)
+            if (!line.reason.empty())
                 entry["reason"] = line.reason;
             entry["started"] = line.started;
             entry["endSent"] = line.endSent;
-            if (line.started && !line.endSent)
+            if (live && line.started && !line.endSent)
             {
                 // How long the smoke detectors may still be in the test; -1: not known
                 bool known = false;
@@ -508,6 +545,73 @@ void RadioSurveyService::_discoveryToJson(JsonObject root)
     xSemaphoreGive(_discoveryMutex);
 }
 
+bool RadioSurveyService::_discoveryFromJson(JsonObject root)
+{
+    const int step = stepIndex(STEPS, sizeof(STEPS) / sizeof(STEPS[0]), root["step"] | "");
+    if (step <= (int)Step::Idle)
+        return false;
+
+    Discovery d;
+    d.id = root["id"] | 1;
+    if (d.id == 0)
+        d.id = 1;
+    d.step = (Step)step;
+    if (d.step == Step::Probe || d.step == Step::Choose || d.step == Step::Lines || d.step == Step::AlarmWait)
+        d.step = Step::Interrupted; // only a result is kept, but a file may say otherwise
+    d.reason = root["reason"] | "";
+    d.withProbe = root["withProbe"] | false;
+    d.startedAt = root["startedAt"] | 0u;
+    d.current = root["current"] | -1;
+
+    for (JsonObject entry : root["responders"].as<JsonArray>())
+    {
+        if (d.responders.size() >= RADIO_SURVEY_MAX_MODULES)
+            break;
+        RadioSurveyResponder responder;
+        responder.sn = entry["sn"] | 0u;
+        responder.lineId = entry["line"] | 0u;
+        responder.lineCode = entry["code"] | 0;
+        responder.rssi = (int8_t)(entry["rssi"] | 0);
+        responder.gwRssi = (int8_t)(entry["gwRssi"] | 0);
+        responder.known = entry["known"] | false;
+        d.responders.push_back(responder);
+    }
+    for (JsonObject entry : root["lines"].as<JsonArray>())
+    {
+        if (d.lines.size() >= RADIO_SURVEY_MAX_DISCOVERY_LINES)
+            break;
+        DiscoveryLine line;
+        line.lineId = entry["line"] | 0u;
+        if (!RadioSurveyMap::isLine(line.lineId))
+            continue;
+        line.lineCode = entry["code"] | 0;
+        line.registered = entry["registered"] | false;
+        const int lineStep = stepIndex(LINE_STEPS, sizeof(LINE_STEPS) / sizeof(LINE_STEPS[0]), entry["step"] | "");
+        line.step = lineStep < 0 || lineStep == (int)LineStep::Running ? LineStep::Failed : (LineStep)lineStep;
+        line.reason = entry["reason"] | "";
+        line.started = entry["started"] | false;
+        line.endSent = entry["endSent"] | false;
+        line.startedAt = entry["startedAt"] | 0u; // the time it has left is counted from this one now
+        line.modules = entry["modules"] | 0;
+        line.others = entry["others"] | 0;
+        line.links = entry["links"] | 0;
+        for (JsonVariant sn : entry["heard"].as<JsonArray>())
+        {
+            if (line.heard.size() >= RADIO_SURVEY_MAX_MODULES)
+                break;
+            line.heard.push_back(sn.as<uint32_t>());
+        }
+        d.lines.push_back(line);
+    }
+    if (d.current >= (int)d.lines.size())
+        d.current = (int)d.lines.size() - 1;
+
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    _discovery = d;
+    xSemaphoreGive(_discoveryMutex);
+    return true;
+}
+
 esp_err_t RadioSurveyService::_handleGet(PsychicRequest *request)
 {
     PsychicJsonResponse response = PsychicJsonResponse(request, false);
@@ -517,6 +621,7 @@ esp_err_t RadioSurveyService::_handleGet(PsychicRequest *request)
     std::unique_ptr<RadioSurveyMap> copy;
     read([&](RadioSurveyMap &map)
          { copy.reset(new RadioSurveyMap(map)); });
+    copy->result.clear(); // the answer carries the discovery as it is now
     mapToJson(*copy, root);
 
     root["full"] = copy->leftOut; // something was not kept because a list is full
@@ -660,6 +765,7 @@ esp_err_t RadioSurveyService::_handleStartDiscovery(PsychicRequest *request, Jso
         return replyRefused(request, 409, "A discovery is already running.");
 
     _setOpenTest(0, 0, 0); // a test that was not ended before is not offered any more
+    _keepResult();         // ... nor the result of the discovery before
     xTaskNotify(_taskHandle, NOTIFY_DISCOVERY, eSetBits);
     ESP_LOGI(TAG, "Discovery %u started (%s).", (unsigned)id, withProbe ? "Signal Probe first" : "line tests only");
 
@@ -751,6 +857,7 @@ esp_err_t RadioSurveyService::_handleEndTest(PsychicRequest *request, JsonVarian
                return StateUpdateResult::CHANGED; },
            RADIO_SURVEY_ORIGIN_OPEN_TEST);
     ESP_LOGI(TAG, "The line test of alarm line %lu was ended by request.", (unsigned long)lineId);
+    _keepResult();
     _emitDiscovery();
     return request->reply(200, "application/json", "{\"success\":true}");
 }
@@ -766,6 +873,7 @@ esp_err_t RadioSurveyService::_handleDismiss(PsychicRequest *request)
     _discovery.id = id;
     xSemaphoreGive(_discoveryMutex);
     _setOpenTest(0, 0, 0); // the user was told about a test that was not ended
+    _keepResult();         // put away: it is not shown after a restart either
     _emitDiscovery();
     return request->reply(200, "application/json", "{\"success\":true}");
 }
@@ -888,7 +996,7 @@ void RadioSurveyService::_finish(Step step, const char *reason)
     xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
     id = _discovery.id;
     _discovery.step = step;
-    _discovery.reason = reason;
+    _discovery.reason = reason != nullptr ? reason : "";
     for (DiscoveryLine &line : _discovery.lines)
         if (line.step == LineStep::Waiting || line.step == LineStep::Running)
             line.step = LineStep::Skipped;
@@ -897,8 +1005,29 @@ void RadioSurveyService::_finish(Step step, const char *reason)
     xSemaphoreGive(_discoveryMutex);
 
     ESP_LOGI(TAG, "Discovery %u ended%s%s", (unsigned)id, reason != nullptr ? ": " : ".", reason != nullptr ? reason : "");
+    _keepResult();
     _emitDiscovery();
     _emit("changed"); // the web clients read the survey again
+}
+
+void RadioSurveyService::_keepResult()
+{
+    // Running: nothing to keep yet, and what was kept of the one before is out of date
+    std::string text;
+    if (!_discoveryActive.load())
+    {
+        JsonDocument doc;
+        _discoveryToJson(doc.to<JsonObject>(), false);
+        if (strcmp(doc["step"] | "idle", "idle") != 0)
+            serializeJson(doc, text);
+    }
+    update([&](RadioSurveyMap &map)
+           {
+               if (map.result == text)
+                   return StateUpdateResult::UNCHANGED;
+               map.result = text;
+               return StateUpdateResult::CHANGED; },
+           RADIO_SURVEY_ORIGIN_RESULT);
 }
 
 const char *RadioSurveyService::_stopReason()
@@ -1232,7 +1361,7 @@ RadioSurveyService::Step RadioSurveyService::_testLine(size_t index, const char 
     setLine([&](DiscoveryLine &line)
             {
                 line.step = step;
-                line.reason = (regular || why == WHY_CANCEL) ? nullptr : why;
+                line.reason = (regular || why == WHY_CANCEL || why == nullptr) ? "" : why;
                 line.endSent = endSent;
                 line.modules = modules;
                 line.others = others;

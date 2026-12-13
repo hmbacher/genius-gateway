@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <functional>
+#include <string>
 #include <ESP32SvelteKit.h>
 #include <EventSocket.h>
 #include <FSPersistence.h>
@@ -70,6 +71,7 @@
 #define RADIO_SURVEY_ORIGIN_REQUEST "radio-survey-request" ///< Change asked for over REST
 #define RADIO_SURVEY_ORIGIN_RUN "radio-survey-run"       ///< A guided line test ended
 #define RADIO_SURVEY_ORIGIN_OPEN_TEST "radio-survey-open" ///< A line test was started or ended: written at once
+#define RADIO_SURVEY_ORIGIN_RESULT "radio-survey-result"  ///< The result of a discovery changed: written at once
 
 /// A radio module that answered the Signal Probe of a discovery
 struct RadioSurveyResponder
@@ -184,7 +186,7 @@ private:
         uint8_t lineCode = 0;    ///< Line setting the test is sent with
         bool registered = false; ///< An alarm line of the gateway (else one the Signal Probe found)
         LineStep step = LineStep::Waiting;
-        const char *reason = nullptr; ///< Why it failed
+        std::string reason;      ///< Why it failed (empty: it did not)
         bool started = false;    ///< Its test was sent
         bool endSent = false;    ///< ... and its end as well
         uint32_t startedAt = 0;  ///< Epoch seconds of the start, 0: clock was not set
@@ -198,9 +200,9 @@ private:
 
     struct Discovery
     {
-        uint16_t id = 0;              ///< Counts the discoveries since the start of the gateway
+        uint16_t id = 0;              ///< Counts the discoveries (a kept result goes on with its number)
         Step step = Step::Idle;
-        const char *reason = nullptr; ///< Why it failed or was stopped
+        std::string reason;           ///< Why it failed or was stopped (empty: no reason)
         bool withProbe = false;       ///< It started with a Signal Probe
         uint32_t startedAt = 0;       ///< Epoch seconds, 0: clock was not set
         int64_t stepStartedUs = 0;    ///< esp_timer time the step began
@@ -256,7 +258,13 @@ private:
     bool _surveyLineCode(uint32_t lineId, uint8_t &lineCode);
     uint16_t _nextRun();
 
-    void _discoveryToJson(JsonObject root);
+    /// The discovery as JSON. `live`: with the times that run on (for the web clients); else as its
+    /// result is kept on flash.
+    void _discoveryToJson(JsonObject root, bool live = true);
+    /// A result kept on flash as the discovery; false if there is none or it is not one
+    bool _discoveryFromJson(JsonObject root);
+    /// Keep the result of the discovery that is over on flash, or forget it once it is put away
+    void _keepResult();
     void _emit(const char *phase);
     void _emitDiscovery();
     void _setStep(Step step, uint32_t stepMs = 0, const char *reason = nullptr);
