@@ -144,9 +144,9 @@
 	</div>
 	<div class="flex items-start gap-2">
 		<div class="text-base-content/60 flex min-w-0 grow flex-wrap items-center gap-x-1.5 gap-y-1 pt-0.5">
-			{#if module.known}<span>Radio module {module.sn}</span>{/if}
+			{#if module.known}<span class="basis-full">Radio module {module.sn}</span>{/if}
 			{#if line}
-				{#if module.known}<span>·</span>{/if}<span>{lineText(view.model, module)}</span>
+				<span>{lineText(view.model, module)}</span>
 			{:else}
 				<span class="badge badge-sm badge-soft">alarm line not known</span>
 			{/if}
