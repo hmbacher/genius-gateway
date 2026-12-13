@@ -130,7 +130,7 @@ def test_map_shows_the_gateway_and_every_registered_smoke_detector(webui, page, 
 def test_settings_are_folded_away_until_asked_for(webui, page):
     open_map(webui, page, settings=False)
     assert page.locator(VIEW).count() == 0 and page.locator(SETTINGS + " input").count() == 0
-    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map Â· All alarm lines"
+    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map · All alarm lines"
     open_settings(page)
     assert page.locator(SETTINGS + " select").count() == 2
     assert page.locator(SETTINGS + " input.toggle").count() == 4, "switches, as on the other pages"
@@ -139,7 +139,7 @@ def test_settings_are_folded_away_until_asked_for(webui, page):
     page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_B))
     page.locator(SETTINGS + " button.btn-circle").click()
     page.wait_for_timeout(600)
-    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map Â· Regression Survey Annex"
+    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map · Regression Survey Annex"
     assert page.evaluate(CY + ".nodes('[kind = \"own\"]').length") == 1, "the choice holds while they are folded away"
 
 

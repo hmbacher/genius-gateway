@@ -1,5 +1,6 @@
 """The web interface of a gateway in a headless browser (Playwright)."""
 import re
+import sys
 
 # The session token appears in WebSocket URLs and with them in browser errors - it must not reach a report.
 _TOKEN = re.compile(r"(access_token=)[^&\s'\"]+")
@@ -64,6 +65,8 @@ class WebUi:
         self._contexts.append(context)
         page = context.new_page()
         page.on("pageerror", lambda e: self.errors.append(redact(e.message)[:300]))
+        # A page whose browser process died leaves the next call waiting without an end: say so at once
+        page.on("crash", lambda *_: print("\nPAGE CRASHED at %s" % page.url, file=sys.stderr, flush=True))
         page.goto(self.base + "/", wait_until="domcontentloaded")
         page.wait_for_selector("input[type=password]", timeout=60000)
         page.locator("input#user").fill(username)
