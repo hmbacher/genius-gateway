@@ -130,8 +130,8 @@ Drag a smoke detector to where it belongs - by floor or by room, for example. Th
 
 ### What Is Shown
 
-- **Alarm line** - one alarm line or all of them
-- **Unknown smoke detectors** - also show the radio modules that are not registered. Select one and click **Remove from the survey** to forget it; it comes back when it is heard again
+- **Alarm line** - one alarm line or all of them. Each names its number of smoke detectors, unknown ones included
+- **Unknown smoke detectors** - also show the radio modules that are not registered. Select one and click **Remove from the survey** to forget it; it comes back when it is heard again. When the map is empty only because they are hidden, it says so and offers to show them
 - **Links between smoke detectors** - hide them to see the links of the gateway alone
 - **Weak spots** - mark them
 
