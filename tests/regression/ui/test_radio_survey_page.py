@@ -130,7 +130,7 @@ def test_map_shows_the_gateway_and_every_registered_smoke_detector(webui, page, 
 def test_settings_are_folded_away_until_asked_for(webui, page):
     open_map(webui, page, settings=False)
     assert page.locator(VIEW).count() == 0 and page.locator(SETTINGS + " input").count() == 0
-    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map · All alarm lines"
+    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map Â· All alarm lines"
     open_settings(page)
     assert page.locator(SETTINGS + " select").count() == 2
     assert page.locator(SETTINGS + " input.toggle").count() == 4, "switches, as on the other pages"
@@ -139,7 +139,7 @@ def test_settings_are_folded_away_until_asked_for(webui, page):
     page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_B))
     page.locator(SETTINGS + " button.btn-circle").click()
     page.wait_for_timeout(600)
-    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map · Regression Survey Annex"
+    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map Â· Regression Survey Annex"
     assert page.evaluate(CY + ".nodes('[kind = \"own\"]').length") == 1, "the choice holds while they are folded away"
 
 
@@ -185,7 +185,7 @@ def test_selecting_a_smoke_detector_shows_its_details(webui, page):
     assert page.locator(DETAILS).count() == 0
 
 
-def test_details_float_in_the_corner_of_the_map(webui, page):
+def test_details_float_on_the_map(webui, page):
     open_map(webui, page, settings=False)
     stage = page.locator(STAGE).bounding_box()
     assert stage["width"] > 950, "the map has the whole width"
@@ -193,8 +193,9 @@ def test_details_float_in_the_corner_of_the_map(webui, page):
     page.wait_for_timeout(500)
     box = page.locator(DETAILS).bounding_box()
     assert page.locator(STAGE).bounding_box() == stage, "the map keeps its size"
-    assert stage["y"] < box["y"] < stage["y"] + 40 and box["y"] + box["height"] < stage["y"] + stage["height"]
-    assert stage["x"] + stage["width"] - 30 < box["x"] + box["width"] <= stage["x"] + stage["width"]
+    assert stage["y"] <= box["y"] and box["y"] + box["height"] <= stage["y"] + stage["height"], "on the map"
+    assert stage["x"] <= box["x"] and box["x"] + box["width"] <= stage["x"] + stage["width"]
+    assert page.locator(DETAILS).get_attribute("data-place") is not None
     assert 250 < box["width"] < 350
     page.get_by_role("button", name="Close the details").click()
     page.wait_for_timeout(400)
@@ -256,6 +257,39 @@ def test_back_to_the_rings_asks_first(webui, page, dev_gg):
     assert dev_gg.get(SURVEY)["positions"] == []
     assert place_of(page, HALL) != moved
     assert page.get_by_role("button", name="Back to the rings").is_disabled(), "nothing left to discard"
+
+
+COVERED = """() => {
+    const map = document.querySelector("[aria-label='Radio map']");
+    const cy = map._cyreg.cy, origin = map.getBoundingClientRect();
+    const d = document.querySelector('[data-testid=survey-details]').getBoundingClientRect();
+    const r = { x1: d.left - origin.left, y1: d.top - origin.top, x2: d.right - origin.left, y2: d.bottom - origin.top };
+    return cy.nodes('.sel').closedNeighborhood().nodes().filter(n => {
+        const b = n.renderedBoundingBox({ includeLabels: true });
+        return Math.min(b.x2, r.x2) > Math.max(b.x1, r.x1) && Math.min(b.y2, r.y2) > Math.max(b.y1, r.y1);
+    }).map(n => n.data('label'));
+}"""
+
+
+def test_details_keep_clear_of_what_the_selection_highlights(webui, page, dev_gg):
+    """Hall sits in the upper right corner of the map, where the details would go: they go elsewhere."""
+    dev_gg.post(POSITIONS, {"positions": [{"sn": int(HALL), "x": 500, "y": -300},
+                                          {"sn": int(ATTIC), "x": -500, "y": 300}]})
+    try:
+        open_map(webui, page, settings=False)
+        page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
+        page.wait_for_timeout(800)
+        assert page.locator(DETAILS).get_attribute("data-place") not in (None, "top-right")
+        assert page.evaluate(COVERED) == []
+        stage, box = page.locator(STAGE).bounding_box(), page.locator(DETAILS).bounding_box()
+        assert stage["x"] <= box["x"] and box["x"] + box["width"] <= stage["x"] + stage["width"]
+        assert stage["y"] <= box["y"] and box["y"] + box["height"] <= stage["y"] + stage["height"], "inside the map"
+        page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, ATTIC)
+        page.wait_for_timeout(900)
+        assert page.evaluate(COVERED) == []
+    finally:
+        dev_gg.post(POSITIONS, {"reset": True, "locked": False})
+        time.sleep(1)
 
 
 def test_matrix_has_a_row_per_smoke_detector(webui, page):

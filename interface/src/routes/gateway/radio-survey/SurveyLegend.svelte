@@ -139,7 +139,7 @@
 			grid-template-columns: repeat(2, 44px 1fr);
 		}
 	}
-	@media (min-width: 1100px) {
+	@media (min-width: 1400px) {
 		.legend {
 			grid-template-columns: repeat(3, 44px 1fr);
 		}

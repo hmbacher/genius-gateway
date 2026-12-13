@@ -10,6 +10,7 @@
 		mapStyle,
 		type MapPalette
 	} from '$lib/genius/radioSurveyDrawing';
+	import type { MapHighlight } from '$lib/genius/radioSurveyPlacement';
 
 	interface Props {
 		view: SurveyView;
@@ -22,9 +23,11 @@
 		onSelect: (id: string | null) => void;
 		/** A node was moved by hand: the places of all nodes on screen */
 		onMoved: (places: Record<string, { x: number; y: number }>) => void;
+		/** Where the selection is on the map now (null: nothing selected), also after zooming or moving */
+		onHighlight?: (highlight: MapHighlight | null) => void;
 	}
 
-	let { view, selected, locked, fitRequest, onSelect, onMoved }: Props = $props();
+	let { view, selected, locked, fitRequest, onSelect, onMoved, onHighlight }: Props = $props();
 
 	let container = $state<HTMLDivElement>();
 	let library = $state<typeof cytoscape>();
@@ -76,6 +79,7 @@
 	});
 
 	onDestroy(() => {
+		clearTimeout(highlightTimer);
 		darkQuery?.removeEventListener('change', readPalette);
 		cy?.destroy();
 		cy = null;
@@ -94,11 +98,42 @@
 	function applySelection(id: string | null) {
 		if (!cy) return;
 		cy.elements().removeClass('dim sel');
-		if (!id) return;
-		const node = cy.getElementById(id);
-		if (node.empty()) return;
-		cy.elements().not(node.closedNeighborhood()).addClass('dim');
-		node.addClass('sel');
+		const node = id ? cy.getElementById(id) : null;
+		if (node && !node.empty()) {
+			cy.elements().not(node.closedNeighborhood()).addClass('dim');
+			node.addClass('sel');
+		}
+		reportHighlight();
+	}
+
+	let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** Tell the page where the selected smoke detector, its links and their other ends are */
+	function reportHighlight() {
+		clearTimeout(highlightTimer);
+		if (!onHighlight) return;
+		const node = cy?.nodes('.sel');
+		if (!cy || !container || !node || node.empty()) return onHighlight(null);
+		const part = node.closedNeighborhood();
+		onHighlight({
+			width: container.clientWidth,
+			height: container.clientHeight,
+			boxes: part.nodes().map((n) => {
+				const box = n.renderedBoundingBox({ includeLabels: true, includeOverlays: false });
+				return { x1: box.x1, y1: box.y1, x2: box.x2, y2: box.y2, main: n.hasClass('sel') };
+			}),
+			lines: part.edges().map((edge) => {
+				const from = edge.source().renderedPosition();
+				const to = edge.target().renderedPosition();
+				return { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
+			})
+		});
+	}
+
+	/** While the map is zoomed, moved or a smoke detector is dragged: once it rests */
+	function highlightChanged() {
+		clearTimeout(highlightTimer);
+		highlightTimer = setTimeout(reportHighlight, 200);
 	}
 
 	// The map is drawn anew whenever what it shows or the design changes
@@ -152,6 +187,8 @@
 			}
 		});
 		instance.on('pan zoom drag', () => (tip.show = false));
+		instance.on('pan zoom resize', highlightChanged);
+		instance.on('position', 'node', highlightChanged);
 
 		cy = instance;
 		untrack(() => applySelection(selected));

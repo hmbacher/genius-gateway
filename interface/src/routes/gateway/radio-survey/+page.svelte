@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { modals } from 'svelte-modals';
 	import { user } from '$lib/stores/user';
@@ -29,6 +29,7 @@
 		type RadioSurveyRunState,
 		type SurveyFilter
 	} from '$lib/genius/radioSurvey';
+	import { placeDetails, type MapHighlight, type Placement } from '$lib/genius/radioSurveyPlacement';
 	import { authHeaders, fetchAlarmLines } from '../smoke-detectors/restApi';
 	import RadioMap from './RadioMap.svelte';
 	import RadioMatrix from './RadioMatrix.svelte';
@@ -59,6 +60,30 @@
 	let selected = $state<string | null>(null);
 	let fitRequest = $state(0);
 	let settingsOpen = $state(false);
+
+	// The details of the selected smoke detector float on the map, where they cover least of it
+	let highlight = $state<MapHighlight | null>(null);
+	let detailsElement = $state<HTMLElement>();
+	let place = $state<Placement | null>(null);
+	let placeMoves = $state(false);
+
+	$effect(() => {
+		const shapes = highlight;
+		const element = detailsElement;
+		// Below the map (narrow screen) and below a matrix they are not placed
+		if (!element || !shapes || !selected || mode !== 'map' || getComputedStyle(element).position !== 'absolute') {
+			place = null;
+			placeMoves = false;
+			return;
+		}
+		const size = { width: element.offsetWidth, height: element.offsetHeight };
+		untrack(() => {
+			const next = placeDetails(shapes, size, place?.key);
+			if (!place || place.x !== next.x || place.y !== next.y) place = next;
+			// The first place is taken at once; from then on the details glide to a better one
+			if (!placeMoves) requestAnimationFrame(() => (placeMoves = !!place));
+		});
+	});
 
 	let run = $state<RadioSurveyRunState>({ active: false });
 	let stopping = $state(false);
@@ -582,6 +607,7 @@
 										{fitRequest}
 										onSelect={(id) => (selected = id)}
 										{onMoved}
+										onHighlight={(shapes) => (highlight = shapes)}
 									/>
 								{:else}
 									<RadioMatrix {view} {selected} onSelect={(id) => (selected = id)} />
@@ -597,8 +623,12 @@
 						{#if selected && view.byId[selected]}
 							<!-- On the map the details float in its corner; below a matrix or on a narrow screen they follow it -->
 							<aside
+								bind:this={detailsElement}
 								class="details border-base-content/15 relative border-t p-3 {mode === 'map' ? 'floating' : ''}"
+								class:moves={placeMoves}
+								style={place ? `left: ${place.x}px; top: ${place.y}px; right: auto` : undefined}
 								data-testid="survey-details"
+								data-place={place?.key}
 							>
 								<button
 									class="btn btn-ghost btn-xs btn-circle absolute top-2 right-2"
@@ -646,6 +676,11 @@
 			border-radius: var(--radius-box);
 			background: var(--color-base-100);
 			box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+		}
+		.details.floating.moves {
+			transition:
+				left 0.25s ease,
+				top 0.25s ease;
 		}
 	}
 </style>
