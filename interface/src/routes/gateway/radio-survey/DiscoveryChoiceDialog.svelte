@@ -13,7 +13,7 @@
 	import ListCheck from '~icons/tabler/list-check';
 	import Cancel from '~icons/tabler/x';
 	import Start from '~icons/tabler/player-play';
-	import Stop from '~icons/tabler/hand-stop';
+	import Skip from '~icons/tabler/player-skip-forward';
 	import Warning from '~icons/tabler/alert-triangle';
 
 	interface Props extends ModalProps {
@@ -149,7 +149,7 @@
 			</div>
 			<div class="flex flex-wrap justify-end gap-2">
 				<button class="btn btn-ghost inline-flex items-center" disabled={sending} onclick={() => choose([])}>
-					<Stop class="h-5 w-5" /><span>End without line tests</span>
+					<Skip class="h-5 w-5" /><span>Skip line tests</span>
 				</button>
 				<button
 					class="btn btn-primary inline-flex items-center"

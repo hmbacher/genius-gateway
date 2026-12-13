@@ -61,7 +61,7 @@ The dialog lists the alarm lines of the gateway and those that only the Signal P
 
 ![Choosing the Alarm Lines](../assets/images/software/gg-radio-survey-discovery-choice.png)
 
-**Start line tests** goes on, **End without line tests** keeps the Signal Probe alone. Without a choice within ten minutes the discovery ends after the Signal Probe.
+**Start line tests** goes on, **Skip line tests** keeps the Signal Probe alone. Without a choice within ten minutes the discovery ends after the Signal Probe.
 
 !!! tip "A new installation"
     When no alarm line is registered yet, every alarm line the Signal Probe finds is a new one - yours and your neighbours' look the same. Read out one of your smoke detectors [acoustically](device-management.md#adding-via-acoustic-readout) first: it brings your alarm line along, and the start dialog recommends it.
