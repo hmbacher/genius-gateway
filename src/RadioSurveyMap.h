@@ -55,6 +55,9 @@ struct RadioSurveyModule
     bool hasLineCode = false; ///< The module told its line setting
     int8_t rssi = 0;          ///< How well the gateway heard it directly, in dBm (0: never)
     uint32_t rssiTime = 0;    ///< When that was measured (epoch seconds, 0: clock was not set)
+    int8_t gwRssi = 0;        ///< How well it heard the Signal Probe of this gateway, in dBm, as its answer told (0: never)
+    uint32_t gwRssiTime = 0;  ///< When it told that (epoch seconds, 0: clock was not set)
+    uint32_t gwRssiUp = 0;    ///< Uptime of that answer (not stored)
     uint32_t seen = 0;        ///< The last frame that told about it (epoch seconds, 0: clock was not set, or no such frame)
     uint8_t asked = 0;        ///< Probe requests it sent in the last guided run of its line (0: not heard asking)
     uint16_t run = 0;         ///< Guided run it was last heard in (not stored)
@@ -172,6 +175,39 @@ public:
                     module->rssiTime = when.now;
                     module->rssiUp = when.uptime;
                 }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * @brief A module told in its answer to the Signal Probe of this gateway how well it heard the probe
+     *
+     * The other direction of gatewayHeard(). A measurement round keeps its best value.
+     *
+     * @param sn    The module; nothing happens for one the survey does not hold
+     * @param level Signal of the probe at the module in dBm; anything but a negative value is none
+     * @param when  Time of the answer
+     * @return RADIO_SURVEY_* bits
+     */
+    uint8_t heardGateway(uint32_t sn, int8_t level, RadioSurveyTime when)
+    {
+        RadioSurveyModule *module = find(sn);
+        if (module == nullptr || level >= 0 || level == INT8_MIN)
+            return 0;
+        uint8_t result = 0;
+        const bool sameRound = module->gwRssi != 0 && _recent(module->gwRssiUp, when.uptime);
+        if (!sameRound || level > module->gwRssi)
+        {
+            if (module->gwRssi != level)
+                result |= RADIO_SURVEY_CHANGED;
+            module->gwRssi = level;
+            if (!sameRound)
+            {
+                if (module->gwRssiTime != when.now)
+                    result |= RADIO_SURVEY_CHANGED;
+                module->gwRssiTime = when.now;
+                module->gwRssiUp = when.uptime;
             }
         }
         return result;
@@ -366,6 +402,16 @@ public:
         return count;
     }
 
+    /// Modules of the alarm line seen in the guided run. The others only answered the modules of the
+    /// line: they belong to another installation.
+    uint16_t lineModulesInRun(uint16_t run, uint32_t lineId) const
+    {
+        uint16_t count = 0;
+        for (const RadioSurveyModule &module : modules)
+            count += (module.run == run && module.lineId == lineId);
+        return count;
+    }
+
     /// Remember the guided line test of an alarm line that just ended (the oldest goes when full).
     /// `now`: epoch seconds, 0 without a valid clock.
     void noteRun(uint32_t lineId, uint32_t now, uint16_t run)
@@ -379,7 +425,7 @@ public:
         RadioSurveyRun entry;
         entry.lineId = lineId;
         entry.time = now;
-        entry.modules = modulesInRun(run);
+        entry.modules = lineModulesInRun(run, lineId);
         entry.links = linksInRun(run);
         for (size_t i = 0; i < runs.size(); i++)
         {
@@ -404,7 +450,8 @@ public:
      * - A module of the line that belongs to no smoke detector of the gateway, was heard neither in
      *   this test nor in the Signal Probe before it, and is part of no link any more, goes.
      * - How well the gateway hears a module of the line is forgotten if it did not hear the module
-     *   itself, neither in this test nor in the Signal Probe before it.
+     *   itself, neither in this test nor in the Signal Probe before it - and with it how well the
+     *   module heard the gateway.
      *
      * @param lineId     The alarm line
      * @param run        The guided run of its test
@@ -444,11 +491,14 @@ public:
             RadioSurveyModule &module = modules[i];
             if (module.lineId != lineId)
                 continue;
-            if (module.rssi != 0 && !inThisDiscovery(module.rssiRun))
+            if ((module.rssi != 0 || module.gwRssi != 0) && !inThisDiscovery(module.rssiRun))
             {
                 module.rssi = 0;
                 module.rssiTime = 0;
                 module.rssiUp = 0;
+                module.gwRssi = 0;
+                module.gwRssiTime = 0;
+                module.gwRssiUp = 0;
                 changed = true;
             }
             if (inThisDiscovery(module.run) || registered(module.sn))

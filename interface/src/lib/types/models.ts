@@ -211,6 +211,8 @@ export type ConfigCheckResponder = {
 	status: number;
 	/** A byte of the answer (offset 30), as received. Not the line code: FM Basis X modules (A.0) send 0x28 or 0x29. */
 	groupLine: number;
+	/** Best signal at which the module heard the probe, in dBm, as its answers tell; missing if they do not. */
+	gwRssi?: number;
 };
 
 /** Payload of the `config-check-probe` WebSocket event. */

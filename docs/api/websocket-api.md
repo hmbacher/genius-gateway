@@ -470,7 +470,7 @@ Progress of a discovery of the [Radio Survey](http-api.md#radio-survey), and cha
       "elapsedMs": 41200,
       "stepMs": 90000,
       "current": 0,
-      "responders": [{ "sn": 87654321, "line": 123456789, "code": 3, "rssi": -62, "known": true }],
+      "responders": [{ "sn": 87654321, "line": 123456789, "code": 3, "rssi": -62, "gwRssi": -57, "known": true }],
       "lines": [
         {
           "line": 123456789,
@@ -482,6 +482,7 @@ Progress of a discovery of the [Radio Survey](http-api.md#radio-survey), and cha
           "testLeftMs": 858800,
           "startedAt": 1765540870,
           "modules": 5,
+          "others": 2,
           "links": 12
         }
       ]
@@ -498,14 +499,16 @@ Progress of a discovery of the [Radio Survey](http-api.md#radio-survey), and cha
 - `withProbe` - It started with a Signal Probe; `startedAt` - its start (Unix time, missing without a valid time)
 - `elapsedMs`, `stepMs` - Time in the current step and how long the step takes, in milliseconds; only while it runs
 - `current` - Index in `lines` of the line under test, -1 before the first
-- `responders` - The radio modules that answered its Signal Probe: `sn`, alarm line `line`, line setting `code`, signal `rssi` in dBm, and whether it belongs to a smoke detector of the gateway (`known`)
+- `responders` - The radio modules that answered its Signal Probe: `sn`, alarm line `line`, line setting `code`, signal `rssi` in dBm, the signal `gwRssi` in dBm at which the module heard the probe (missing if its answer did not tell), and whether it belongs to a smoke detector of the gateway (`known`)
 - `lines` - The alarm lines to test, in this order:
     - `line`, `code` - Alarm line and the line setting the test is sent with; `registered` - an alarm line of the gateway
     - `step` - `waiting`, `running`, `done` (ran its full time; it replaced what earlier tests said), `stopped` (ended by the user), `failed` (see `reason`), `alarm` (stopped by an alarm), `skipped` (the discovery ended before)
     - `started`, `endSent` - The test was sent, and its end as well
     - `testLeftMs` - Only for a test that was sent and not ended: how long the smoke detectors may still be in it (they end it by themselves after about 15 minutes); -1 if not known
-    - `modules`, `links` - Radio modules and "one module hears another" entries heard during the test
-    - `heard` - The radio modules heard during the test; once it is over
+    - `modules` - Radio modules of the line heard during the test: the ones that asked who hears them, or whose question was answered, and those known to be of the line
+    - `others` - Radio modules that only answered the questions of the line's modules: they belong to other installations
+    - `links` - "One module hears another" entries heard during the test
+    - `heard` - The radio modules heard during the test, the others included; once it is over
 
 ---
 ### `cc1101_status`

@@ -86,6 +86,28 @@ static void test_signal_of_the_gateway()
     CHECK(map.find(A)->lineCode == 0x21);
 }
 
+static void test_signal_at_the_module()
+{
+    RadioSurveyMap map;
+    CHECK(map.heardGateway(A, -60, at(0)) == 0); // not part of the survey: not added
+    CHECK(map.modules.empty());
+    map.gatewayHeard(A, -66, at(0));
+    CHECK(map.heardGateway(A, 0, at(0)) == 0);        // not told
+    CHECK(map.heardGateway(A, 12, at(0)) == 0);       // no level
+    CHECK(map.heardGateway(A, INT8_MIN, at(0)) == 0); // no level either
+    CHECK(map.find(A)->gwRssi == 0);
+
+    CHECK(map.heardGateway(A, -61, at(1)) == RADIO_SURVEY_CHANGED);
+    CHECK(map.find(A)->gwRssi == -61 && map.find(A)->gwRssiTime == T0 + 1);
+    CHECK(map.heardGateway(A, -70, at(3)) == 0); // the same round keeps its best value
+    CHECK(map.heardGateway(A, -58, at(5)) == RADIO_SURVEY_CHANGED);
+    CHECK(map.find(A)->gwRssi == -58 && map.find(A)->gwRssiTime == T0 + 1);
+    // A later round replaces the value, also by a worse one
+    CHECK(map.heardGateway(A, -77, at(RADIO_SURVEY_REFRESH_S + 10)) == RADIO_SURVEY_CHANGED);
+    CHECK(map.find(A)->gwRssi == -77 && map.find(A)->gwRssiTime == T0 + RADIO_SURVEY_REFRESH_S + 10);
+    CHECK(map.find(A)->rssi == -66); // the other direction stays
+}
+
 static void test_without_a_clock()
 {
     RadioSurveyMap map;
@@ -113,8 +135,16 @@ static void test_guided_run()
     CHECK(map.linksInRun(run) == 2);
     CHECK(map.modulesInRun(run) == 3);
 
+    // Of the line are only the modules known to be: B answered, but belongs to another installation
+    map.learnLine(A, LINE);
+    map.learnLine(C, LINE);
+    map.learnLine(B, LINE + 1);
+    CHECK(map.lineModulesInRun(run, LINE) == 2);
+    CHECK(map.lineModulesInRun(run, LINE + 1) == 1);
+    CHECK(map.lineModulesInRun(run + 1, LINE) == 0);
+
     map.noteRun(LINE, T0 + 100, run);
-    CHECK(map.runs.size() == 1 && map.runs[0].lineId == LINE && map.runs[0].links == 2 && map.runs[0].modules == 3);
+    CHECK(map.runs.size() == 1 && map.runs[0].lineId == LINE && map.runs[0].links == 2 && map.runs[0].modules == 2);
     map.noteRun(LINE, T0 + 900, run); // a second run of the line replaces the first
     CHECK(map.runs.size() == 1 && map.runs[0].time == T0 + 900);
     for (uint32_t i = 1; i <= RADIO_SURVEY_MAX_RUNS; i++)
@@ -299,6 +329,7 @@ static void test_a_line_test_replaces_the_earlier_one()
     map.gatewayHeard(A, -70, at(6), -1, 1);
     map.gatewayHeard(B, -75, at(6), -1, 1);
     map.gatewayHeard(C, -85, at(6), -1, 1);
+    map.heardGateway(C, -80, at(6));
     map.reportedMissing(G, A, at(7)); // supervision
     map.heard(D, 70900399u, at(8), 1); // a module of another line
     for (uint32_t sn : {A, B, C, F, G})
@@ -313,6 +344,7 @@ static void test_a_line_test_replaces_the_earlier_one()
 
     // The discovery: A answers its Signal Probe (run 5), the line test (run 6) hears B hear A
     map.gatewayHeard(A, -68, at(1000), -1, 5);
+    map.heardGateway(A, -62, at(1000));
     map.heard(B, A, at(1100), 6);
     map.gatewayHeard(B, -74, at(1100), -1, 6);
 
@@ -334,6 +366,8 @@ static void test_a_line_test_replaces_the_earlier_one()
     for (const RadioSurveyPosition &position : map.positions)
         CHECK(position.sn != F);
     CHECK(map.find(C) != nullptr && map.find(C)->rssi == 0);      // still linked, but not heard by the gateway now
+    CHECK(map.find(C)->gwRssi == 0 && map.find(C)->gwRssiTime == 0); // and what it said about the gateway goes with it
+    CHECK(map.find(A)->gwRssi == -62);                            // told in this discovery
     CHECK(map.find(G) != nullptr);                                // reported missing: part of a link
     CHECK(map.find(A)->rssi == -68 && map.find(B)->rssi == -74);  // heard in this discovery
     CHECK(!map.replaceLine(LINE, 6, 5, registered));              // nothing left to replace
@@ -363,6 +397,7 @@ int main()
     test_repeats_are_one_observation();
     test_what_is_no_module();
     test_signal_of_the_gateway();
+    test_signal_at_the_module();
     test_without_a_clock();
     test_guided_run();
     test_line_of_a_module();

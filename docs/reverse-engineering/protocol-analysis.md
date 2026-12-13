@@ -590,7 +590,7 @@ Field            | Rem-TX |                             |   Org-SN    |    |   F
 ```
 Byte offset |  0 |  1-2  |  3 |  4 |  5 |  6 |  7 |  8 |    9-12     | 13 |    14-17    |    18-21    |  22  | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 |
 Value (hex) | 02 | XX XX | 00 | FF | FF | FF | FF | 00 | XX XX XX XX | 00 | XX XX XX XX | XX XX XX XX |  0F  | XX | XX | 00 | 55 | 08 | 00 | XX | XX | 00 | 60 | 00 | 00 | XX |
-Field            | Rem-TX |                             |   Org-SN    |    |   Fwd-SN    |   Line-ID   | Hops |                   | Ty |    | St |    |    |    |    |    | Ck |
+Field            | Rem-TX |                             |   Org-SN    |    |   Fwd-SN    |   Line-ID   | Hops |                   | Ty |    | St |    |    |    |    |    | Lv |
 ```
 
 <div class="pckt-table" markdown>
@@ -605,7 +605,7 @@ Field            | Rem-TX |                             |   Org-SN    |    |   F
 | 31 | 1 | `0x00` | | Constant |
 | 32 | 1 | `0x60` | | Constant |
 | 33-34 | 2 | `00 00` | | Constant |
-| 35 | 1 | `XX` | | Trailing byte, varies per frame (checksum or metric - not confirmed) |
+| 35 | 1 | `XX` | Level | Signal strength at which the responder heard the probe, in dBm as a signed byte (e.g. `0xCC` = -52). Observed on air: a few dB above the signal at which the gateway hears the answer, and following it from module to module |
 
 </div>
 

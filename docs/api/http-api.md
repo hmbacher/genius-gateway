@@ -640,7 +640,8 @@ The [Signal Probe](../features/device-management.md#signal-probe-discovery) surv
       "rssi": -71,
       "lineId": 123456789,
       "status": 0,
-      "groupLine": 3
+      "groupLine": 3,
+      "gwRssi": -66
     }
   ]
 }
@@ -652,6 +653,7 @@ The [Signal Probe](../features/device-management.md#signal-probe-discovery) surv
 - `lineId` - Alarm line the module belongs to
 - `status` - Status byte of its answer, as received
 - `groupLine` - A byte of its answer, as received. Not the line setting of the module: FM Basis X modules, all set to A.0, send 40 or 41
+- `gwRssi` - Best signal strength in dBm at which the module heard the Signal Probe, as its answers tell; missing if they do not tell
 
 Registered modules are not listed here: their signal strength is stored in the device list (`radioModule.rssi`, `radioModule.lastRangeTest`; `rssi` 0 = included in a survey but did not answer).
 
@@ -678,6 +680,8 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
       "code": 3,
       "rssi": -62,
       "rssiTime": 1765540800,
+      "gwRssi": -57,
+      "gwRssiTime": 1765540740,
       "seen": 1765540800,
       "asked": 1,
       "hears": [[87654322, 1765540795, 1], [87654323, 1765540797, 3]],
@@ -695,15 +699,16 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
 - `locked` - The arrangement of the map is locked against dragging
 - `modules` - Every radio module the survey holds, registered or not
     - `sn` - Serial number of the radio module
-    - `line` - Alarm line ID of the module; missing if not known
+    - `line` - Alarm line ID of the module; missing if not known. Taken from the packets of the module, and from a line test of a discovery: a module that asks who hears it during the test, or whose question is answered, belongs to the alarm line under test. A module that only answers may belong to another installation
     - `code` - Line setting of the module as line code, `letter << 4 | number`; missing if not known
     - `rssi`, `rssiTime` - Signal strength in dBm at which the gateway heard the module, and when (Unix time); missing if the gateway never heard it directly
+    - `gwRssi`, `gwRssiTime` - The other direction: signal strength in dBm at which the module heard a [Signal Probe](#signal-probe) of the gateway, as its answer told, and when (Unix time); missing if it never answered one of this gateway. Forgotten together with `rssi`
     - `seen` - When the module was last heard or reported by another one (Unix time; 0 if the gateway had no time then, or if the module is only known from a report that it is missing)
     - `asked` - How often the module asked who hears it in the last line test of its alarm line; missing if it was not heard asking
     - `hears` - The modules this module hears, as `[serial number, Unix time, source]`. The source tells what the link is known from, as a sum of `1` - the module answered the other one's question after the start of a test, `2` - it passed a packet on that it received from the other one itself, `4` - it confirmed in the radio link supervision that it hears the other one
     - `misses` - The modules this module reported as missing in the radio link supervision, as `[serial number, Unix time]`; left out if there are none. A module is listed in `hears` or in `misses`, never in both: the report ends the link, and a later packet that tells the module is heard again ends the report
 - `positions` - Places on the map set by hand, in map units; the gateway itself has the serial number 4294967294
-- `runs` - The last line test of each alarm line that a discovery ran to its end: `line`, `time` of its end, and the radio modules and "hears" entries heard during it
+- `runs` - The last line test of each alarm line that a discovery ran to its end: `line`, `time` of its end, the radio modules of the line and the "hears" entries heard during it
 - `full` - Something was not kept since the start of the gateway because the survey holds its maximum, given in `limits`
 - `openTest` - A line test a discovery started and could not end: `line`, `code` (the line setting it was sent with) and `time` of its start. Left out if there is none; kept over a restart of the gateway
 - `discovery` - The discovery under way or the result of the last one, as in the [`radio-survey`](websocket-api.md#radio-survey) event

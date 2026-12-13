@@ -230,6 +230,7 @@ void GeniusGateway::begin()
             answer.lineId = r.lineId;
             answer.lineCode = r.lineCode; // what a line test of its line has to be sent with
             answer.rssi = r.rssi;
+            answer.gwRssi = r.gwRssi;
             answer.known = _geniusDevices.isRadioModuleKnown(r.radioModuleSN);
             answers.push_back(answer);
         }
@@ -483,6 +484,17 @@ void GeniusGateway::_responderToJson(const config_check_responder_t &r, JsonObje
     o["lineId"] = r.lineId;
     o["status"] = r.status;
     o["groupLine"] = r.groupLine;
+    if (r.gwRssi != 0)
+        o["gwRssi"] = r.gwRssi;
+}
+
+/// How well the module that sent a ConfigCheckProbe answer heard the probe, in dBm; 0: not told
+static int8_t probeAnswerLevel(const cc1101_packet_t *packet)
+{
+    if (packet->length <= DATAPOS_CONFIG_CHECK_PROBE_LEVEL)
+        return 0;
+    const int8_t level = (int8_t)packet->data[DATAPOS_CONFIG_CHECK_PROBE_LEVEL];
+    return (level < 0 && level != INT8_MIN) ? level : 0;
 }
 
 void GeniusGateway::_respondersToJson(const std::vector<config_check_responder_t> &list, JsonArray arr)
@@ -633,6 +645,7 @@ void GeniusGateway::_recordProbeResponse(const genius_packet_t *details, const c
                          ? packet->data[DATAPOS_CONFIG_CHECK_PROBE_STATUS] : 0;
     uint8_t groupLine = (packet->length > DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE)
                             ? packet->data[DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE] : 0;
+    const int8_t level = probeAnswerLevel(packet);
 
     bool isNew = false;
     config_check_responder_t snapshot = {};
@@ -651,6 +664,8 @@ void GeniusGateway::_recordProbeResponse(const genius_packet_t *details, const c
                 r.groupLine = groupLine;
                 r.lineCode = details->origin_line_code;
                 r.lineId = details->line_id;
+                if (level != 0 && (r.gwRssi == 0 || level > r.gwRssi))
+                    r.gwRssi = level;
                 found = true;
                 break;
             }
@@ -664,6 +679,7 @@ void GeniusGateway::_recordProbeResponse(const genius_packet_t *details, const c
             r.status = status;
             r.groupLine = groupLine;
             r.lineCode = details->origin_line_code;
+            r.gwRssi = level;
             _probeResponders.push_back(r);
             isNew = true;
             snapshot = r;
@@ -1088,9 +1104,10 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
             _recordProbeResponse(&packet_details, &packet);
             // The radio survey keeps how well the gateway hears the module, whoever asked
             // The line code from the header: the byte at offset 30 of the answer is not one (FM Basis X)
+            // How well the module heard the probe counts only for a probe of this gateway
             _radioSurvey.signalProbeResponse(packet_details.origin_id, packet_details.sender_id == packet_details.origin_id,
                                              cc1101_packet_rssi_dbm(&packet), packet_details.line_id,
-                                             packet_details.origin_line_code);
+                                             packet_details.origin_line_code, _probeActive ? probeAnswerLevel(&packet) : 0);
         }
         else if (packet_details.type == HPT_COMMISSIONING_PROBE_REQUEST)
         {

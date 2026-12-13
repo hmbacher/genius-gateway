@@ -31,7 +31,7 @@ LINES, CANCEL, END_TEST, DISMISS = (DISCOVERY + "/lines", DISCOVERY + "/cancel",
                                     DISCOVERY + "/dismiss")
 CLEAR, FORGET = SURVEY + "/clear", SURVEY + "/forget"
 PROBE = "/rest/config-check-probe"
-ONE, TWO, UNKNOWN, LATER, STRANGER = 900271, 900272, 900273, 900274, 900275
+ONE, TWO, UNKNOWN, LATER, STRANGER, QUIET = 900271, 900272, 900273, 900274, 900275, 900276
 LINE = testdata.TEST_LINE + 0x1B
 CODE = testdata.line_code("B", 2)
 NEW_LINE = testdata.TEST_LINE + 0x17  # not registered: only the Signal Probe finds it
@@ -39,6 +39,7 @@ NEW_CODE = testdata.line_code("C", 4)
 SENDING_S = 3.1  # the transmission window of a line test action
 PROBE_S = 2 * 30  # two listening windows; the sweeps of the gateway are on air while it listens
 LISTEN_S = 90  # a line test of a discovery
+ONE_LEVEL, STRANGER_LEVEL, OTHER_LEVEL = -57, -63, -50  # how well a module heard the Signal Probe, as it tells
 
 
 def survey_of(dev_gg):
@@ -76,9 +77,12 @@ def step(events, condition, since=0.0, timeout=15):
 
 
 def answers_during_a_test(simulator):
-    """ONE and TWO hear each other; UNKNOWN hears ONE, its answer reaching the gateway by way of TWO."""
+    """ONE and TWO hear each other; TWO hears QUIET, which the gateway does not hear itself; UNKNOWN hears ONE,
+    its answer reaching the gateway by way of TWO. ONE, TWO and QUIET asked: they are of the line under test.
+    UNKNOWN only answered: a module of another installation."""
     simulator.send(sim.who_hears_me_response(ONE, TWO, CODE), "Survey: ONE hears TWO", settle=1)
     simulator.send(sim.who_hears_me_response(TWO, ONE, CODE), "Survey: TWO hears ONE", settle=1)
+    simulator.send(sim.who_hears_me_response(TWO, QUIET, CODE), "Survey: TWO hears QUIET", settle=1)
     simulator.send(sim.who_hears_me_response(UNKNOWN, ONE, CODE, sender=sim.module_of(TWO)),
                    "Survey: UNKNOWN hears ONE (passed on)", settle=1)
 
@@ -107,8 +111,10 @@ def discovered(dev_gg, simulator, line):
     first test runs its full time; an alarm stops the second."""
     # Known before: LATER, a module of the line, from an earlier answer only. A frame can be lost on air
     # (seen 2026-12-13 with the first frame of a run): sent again if the line did not arrive.
+    # Its answer tells a level, but the Signal Probe was not Dev-GG's: the level is not taken.
     for attempt in range(2):
-        simulator.send(sim.probe_response(LATER, line=LINE, code=CODE), "Survey: LATER names its line", settle=1)
+        simulator.send(sim.probe_response(LATER, line=LINE, code=CODE, level=OTHER_LEVEL),
+                       "Survey: LATER names its line", settle=1)
         if wait_for(lambda: survey_of(dev_gg)[0].get(sim.module_of(LATER), {}).get("line") == LINE, timeout=8):
             break
     assert survey_of(dev_gg)[0][sim.module_of(LATER)]["line"] == LINE, "LATER's answer names its alarm line"
@@ -130,9 +136,9 @@ def discovered(dev_gg, simulator, line):
         clear = dev_gg.request("POST", CLEAR).status_code
         too_early = dev_gg.request("POST", LINES, json={"lines": [LINE]})
         time.sleep(4)  # the gateway's own sweep is over
-        simulator.send(sim.probe_response(ONE, line=LINE, code=CODE), "Discovery: ONE answers the Signal Probe",
-                       settle=1)
-        simulator.send(sim.probe_response(STRANGER, line=NEW_LINE, code=NEW_CODE),
+        simulator.send(sim.probe_response(ONE, line=LINE, code=CODE, level=ONE_LEVEL),
+                       "Discovery: ONE answers the Signal Probe", settle=1)
+        simulator.send(sim.probe_response(STRANGER, line=NEW_LINE, code=NEW_CODE, level=STRANGER_LEVEL),
                        "Discovery: a module of a line Dev-GG does not have answers", settle=1)
         listed = step(events, lambda d: d["step"] == "probe" and len(made_up_only(d["responders"])) == 2, since=t)
         choosing = step(events, lambda d: d["step"] == "choose", since=t, timeout=PROBE_S + 15)
@@ -193,6 +199,17 @@ def test_answers_to_the_signal_probe_are_listed_as_they_come(discovered):
     assert (stranger["line"], stranger["code"], stranger["known"]) == (NEW_LINE, NEW_CODE, False)
     for answer in (one, stranger):
         assert -110 < answer["rssi"] < -10
+    assert (one["gwRssi"], stranger["gwRssi"]) == (ONE_LEVEL, STRANGER_LEVEL), "how well they heard the probe"
+
+
+def test_survey_keeps_how_well_a_module_heard_the_probe_of_the_gateway(discovered):
+    """Only from an answer to Dev-GG's own Signal Probe: LATER answered another one before the discovery."""
+    assert "gwRssi" not in discovered["before"][sim.module_of(LATER)]
+    for device, level in ((ONE, ONE_LEVEL), (STRANGER, STRANGER_LEVEL)):
+        module = discovered["after_first"][sim.module_of(device)]
+        assert module["gwRssi"] == level, device
+        assert abs(module["gwRssiTime"] - time.time()) < 900, device
+    assert "gwRssi" not in discovered["after_first"][sim.module_of(TWO)], "it did not answer the probe"
 
 
 def test_choice_of_the_lines_comes_after_the_signal_probe(discovered):
@@ -224,14 +241,25 @@ def test_progress_comes_every_second_and_counts_up(discovered):
     assert all(600 < s < 2500 for s in steps), steps
     counts = [p["lines"][0]["modules"] for p in progress]
     assert counts == sorted(counts) and counts[-1] >= 3
-    assert progress[-1]["lines"][0]["links"] >= 3
+    assert progress[-1]["lines"][0]["others"] >= 1
+    assert progress[-1]["lines"][0]["links"] >= 4
 
 
 def test_answers_tell_who_hears_whom(discovered):
-    one, two, unknown = (discovered["during"][sim.module_of(d)] for d in (ONE, TWO, UNKNOWN))
+    one, two, unknown, quiet = (discovered["during"][sim.module_of(d)] for d in (ONE, TWO, UNKNOWN, QUIET))
     assert hears(one) == [sim.module_of(TWO)]
-    assert sim.module_of(ONE) in hears(two)
+    assert {sim.module_of(ONE), sim.module_of(QUIET)} <= set(hears(two))
     assert hears(unknown) == [sim.module_of(ONE)]
+    assert hears(quiet) == []
+
+
+def test_modules_that_asked_in_the_line_test_are_of_the_line(discovered):
+    """A module asks only in a test of its own line. One that only answered belongs to another installation."""
+    during = discovered["during"]
+    for device in (ONE, TWO, QUIET):
+        assert during[sim.module_of(device)].get("line") == LINE, device
+    assert "line" not in during[sim.module_of(UNKNOWN)], "it only answered"
+    assert "rssi" not in during[sim.module_of(QUIET)], "known from the answer of another module only"
 
 
 def test_gateway_keeps_how_well_it_heard_the_modules_it_heard_itself(discovered):
@@ -247,8 +275,8 @@ def test_gateway_keeps_how_well_it_heard_the_modules_it_heard_itself(discovered)
 def test_line_test_that_ran_its_full_time_is_done(discovered):
     first = discovered["second"].data["discovery"]["lines"][0]
     assert first["step"] == "done" and first["started"] is True and first["endSent"] is True
-    assert first["modules"] >= 3 and first["links"] >= 3
-    assert {sim.module_of(d) for d in (ONE, TWO, UNKNOWN)} <= set(first["heard"])
+    assert first["modules"] >= 3 and first["others"] >= 1 and first["links"] >= 4
+    assert {sim.module_of(d) for d in (ONE, TWO, QUIET, UNKNOWN)} <= set(first["heard"]), "the others included"
     took = discovered["second"].time - discovered["running"].time
     assert LISTEN_S < took < LISTEN_S + 25, "full time, the end on air, a pause, the next start"
     runs = [run for run in discovered["answer_after_first"]["runs"] if run["line"] == LINE]
@@ -261,7 +289,7 @@ def test_it_replaces_what_earlier_tests_said_about_the_line(discovered):
     assert hears(discovered["before"][sim.module_of(LATER)]) == [sim.module_of(TWO)]
     after = discovered["after_first"]
     assert sim.module_of(LATER) not in after
-    assert set(after) >= {sim.module_of(d) for d in (ONE, TWO, UNKNOWN, STRANGER)}
+    assert set(after) >= {sim.module_of(d) for d in (ONE, TWO, QUIET, UNKNOWN, STRANGER)}
     assert hears(after[sim.module_of(ONE)]) == [sim.module_of(TWO)], "what it heard now stays"
 
 
@@ -373,19 +401,22 @@ def test_answer_outside_a_discovery_is_kept_and_announced(dev_gg, simulator, dis
 
 def test_module_names_its_alarm_line_in_another_frame(dev_gg, simulator, discovered):
     """The answers to a question name no alarm line. The survey takes it from any other frame of a module it holds."""
-    assert "line" not in module_now(dev_gg, TWO)
-    simulator.send(sim.status_change(TWO, cleared_mask=sim.BATTERY_LOW, line=LINE, code=CODE),
-                   "Survey: TWO names its line", settle=1)
-    assert wait_for(lambda: module_now(dev_gg, TWO).get("line") == LINE, timeout=15)
+    assert "line" not in module_now(dev_gg, UNKNOWN)
+    simulator.send(sim.status_change(UNKNOWN, cleared_mask=sim.BATTERY_LOW, line=LINE, code=CODE),
+                   "Survey: UNKNOWN names its line", settle=1)
+    assert wait_for(lambda: module_now(dev_gg, UNKNOWN).get("line") == LINE, timeout=15)
 
 
 def test_answer_to_a_signal_probe_gives_signal_and_alarm_line(dev_gg, simulator, discovered):
-    """UNKNOWN was only reported so far. Its answer to a Signal Probe - whoever asked - is heard directly."""
+    """UNKNOWN was only reported so far. Its answer to a Signal Probe - whoever asked - is heard directly. What it
+    tells about the probe is not taken: the probe was not Dev-GG's."""
     assert "rssi" not in module_now(dev_gg, UNKNOWN)
-    simulator.send(sim.probe_response(UNKNOWN, line=LINE, code=CODE), "Survey: UNKNOWN answers a Signal Probe", settle=1)
+    simulator.send(sim.probe_response(UNKNOWN, line=LINE, code=CODE, level=OTHER_LEVEL),
+                   "Survey: UNKNOWN answers a Signal Probe", settle=1)
     module = wait_for(lambda: (lambda m: m if "rssi" in m else None)(module_now(dev_gg, UNKNOWN)), timeout=15)
     assert module is not None
     assert -110 < module["rssi"] < -10 and module["line"] == LINE and module["code"] == CODE
+    assert "gwRssi" not in module
     assert hears(module) == [sim.module_of(ONE)], "what it hears is kept"
 
 
@@ -443,7 +474,8 @@ def test_module_that_still_hears_the_missing_one_says_so(dev_gg, simulator, disc
 
 def test_survey_survives_a_restart(dev_gg, discovered):
     before, _ = survey_of(dev_gg)
-    assert len(before) == 5
+    assert len(before) == 6
+    assert "gwRssi" in before[sim.module_of(ONE)]
     dev_gg.restart()
     after, answer = survey_of(dev_gg)
     assert set(after) == set(before)
@@ -451,7 +483,7 @@ def test_survey_survives_a_restart(dev_gg, discovered):
         assert hears(after[serial]) == hears(module), serial
         assert misses(after[serial]) == misses(module), serial
         assert [link[2] for link in after[serial]["hears"]] == [link[2] for link in module["hears"]], serial
-        for key in ("rssi", "rssiTime", "line", "code"):
+        for key in ("rssi", "rssiTime", "gwRssi", "gwRssiTime", "line", "code"):
             assert after[serial].get(key) == module.get(key), (serial, key)
     assert [run for run in answer["runs"] if run["line"] == LINE], "the last test of the line is kept"
     assert answer["discovery"]["step"] == "idle" and "openTest" not in answer, "no test left open"
@@ -466,7 +498,7 @@ def test_forgotten_module_is_gone_with_its_links(dev_gg, discovered):
         changed = events.wait("radio-survey", lambda d: d.get("phase") == "changed", since=t, timeout=10)
     modules, _ = survey_of(dev_gg)
     assert sim.module_of(ONE) not in modules
-    assert hears(modules[sim.module_of(TWO)]) == []
+    assert hears(modules[sim.module_of(TWO)]) == [sim.module_of(QUIET)]
     assert hears(modules[sim.module_of(UNKNOWN)]) == [sim.module_of(LATER)], "the links of the others stay"
     assert hears(modules[sim.module_of(LATER)]) == [sim.module_of(TWO)]
     assert misses(modules[sim.module_of(LATER)]) == [sim.module_of(UNKNOWN)]

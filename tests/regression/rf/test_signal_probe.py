@@ -19,6 +19,7 @@ PROBE = "/rest/config-check-probe"
 KNOWN, UNKNOWN, SILENT = 900295, 900294, 900297
 LINE = 0x7E57A1A3
 CODE = testdata.line_code("A", 3)
+LEVEL = -57  # how well KNOWN heard the probe, as its answer tells
 MADE_UP = {sim.module_of(KNOWN), sim.module_of(UNKNOWN), sim.module_of(SILENT)}
 
 
@@ -49,7 +50,8 @@ def stopped_survey(dev_gg, simulator, detectors):
         started = phase(events, "started", since=t)
         again = dev_gg.request("POST", PROBE).status_code
         time.sleep(4)  # the gateway's own sweep (about 3 s) is over
-        simulator.send(sim.probe_response(KNOWN, line=LINE, code=CODE), "Probe answer (registered made-up)", settle=1)
+        simulator.send(sim.probe_response(KNOWN, line=LINE, code=CODE, level=LEVEL), "Probe answer (registered made-up)",
+                       settle=1)
         simulator.send(sim.probe_response(UNKNOWN, line=LINE, code=CODE), "Probe answer (unregistered made-up)",
                        settle=1)
         live = wait_for(lambda: made_up_only([e.data["responder"] for e in events.since(t, "config-check-probe")
@@ -85,6 +87,8 @@ def test_answers_are_reported_as_they_come(stopped_survey):
         r = event["responder"]
         assert (r["lineId"], r["groupLine"], r["status"]) == (LINE, sim.PROBE_BYTE_30, 0)
         assert -120 <= r["rssi"] < 0
+    assert events[sim.module_of(KNOWN)]["responder"]["gwRssi"] == LEVEL, "how well it heard the probe"
+    assert "gwRssi" not in events[sim.module_of(UNKNOWN)]["responder"], "an answer that does not tell"
 
 
 def test_stop_ends_the_survey_with_its_answers(stopped_survey):

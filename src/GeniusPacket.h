@@ -79,7 +79,8 @@
 #define DATAPOS_MSG_FAMILY 26                     ///< Message-family byte: first byte of the message body, groups the message types
 #define DATAPOS_MSG_TYPE 27                       ///< Message-type byte within the family (constant per packet type - how the radio module routes a received frame)
 #define DATAPOS_CONFIG_CHECK_PROBE_STATUS 29      ///< ConfigCheckProbe response: per-device status/capability flag
-#define DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE 30   ///< ConfigCheckProbe response: line code of the responder (hi nibble = letter A-H, lo nibble = number 0-9)
+#define DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE 30   ///< ConfigCheckProbe response: a byte of unknown meaning; not the line code (FM Basis X, line code 0x00, send 0x28 or 0x29)
+#define DATAPOS_CONFIG_CHECK_PROBE_LEVEL 35       ///< ConfigCheckProbe response: how well the responder heard the probe, in dBm (int8)
 
 /* Message-family byte values (data[DATAPOS_MSG_FAMILY]). A message is identified by family
  * AND type: the type values repeat across the families (type 0x00 exists in five of them),

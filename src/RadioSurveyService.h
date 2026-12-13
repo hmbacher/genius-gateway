@@ -78,6 +78,7 @@ struct RadioSurveyResponder
     uint32_t lineId = 0;   ///< Its alarm line
     uint8_t lineCode = 0;  ///< Its line setting
     int8_t rssi = 0;       ///< How well the gateway heard it, in dBm
+    int8_t gwRssi = 0;     ///< How well it heard the Signal Probe, in dBm, as it told (0: not told)
     bool known = false;    ///< It belongs to a smoke detector of the gateway
 };
 
@@ -109,11 +110,14 @@ public:
     /* ---- For the task that handles the radio packets. None of these waits for the flash or for
      *      a web client: a change is marked for the writer task and announced by the survey task. ---- */
 
-    /// A CommissioningProbe request was received: its sender takes part in a test. A module asks
-    /// again until it got an answer; `sequence` tells a new request from the repetitions of one.
+    /// A CommissioningProbe request was received: its sender takes part in a test - during a line
+    /// test of a discovery, in that of the line under test. `sequence` tells a new request from the
+    /// repetitions of one.
     void probeRequest(uint32_t requesterSn, bool direct, int8_t rssi, uint8_t lineCode, uint8_t sequence);
 
-    /// A CommissioningProbe response was received: `hearerSn` heard the request of `requesterSn`
+    /// A CommissioningProbe response was received: `hearerSn` heard the request of `requesterSn`.
+    /// The requester takes part in the test. The hearer need not: every module that hears a request
+    /// answers it, a neighbour's as well.
     void probeResponse(uint32_t hearerSn, uint32_t requesterSn, bool direct, int8_t rssi, uint8_t lineCode);
 
     /// A frame of `originSn` was received as `forwarderSn` passed it on, and that module had it
@@ -129,8 +133,9 @@ public:
     /// Radio link supervision: `confirmingSn` hears `presentSn`, which another module misses
     void modulePresent(uint32_t confirmingSn, uint32_t presentSn);
 
-    /// A module answered a Signal Probe of a gateway: how well this gateway hears it
-    void signalProbeResponse(uint32_t sn, bool direct, int8_t rssi, uint32_t lineId, uint8_t lineCode);
+    /// A module answered a Signal Probe of a gateway: how well this gateway hears it. `level`: how
+    /// well the module heard the probe, as its answer tells - 0 unless the probe was this gateway's.
+    void signalProbeResponse(uint32_t sn, bool direct, int8_t rssi, uint32_t lineId, uint8_t lineCode, int8_t level);
 
     /// A module named its alarm line in a frame of its own (kept for modules of the survey only)
     void learnLine(uint32_t sn, uint32_t lineId);
@@ -185,9 +190,10 @@ private:
         uint32_t startedAt = 0;  ///< Epoch seconds of the start, 0: clock was not set
         int64_t startedUs = 0;   ///< esp_timer time of the start, 0: before the restart of the gateway
         uint16_t run = 0;        ///< Its guided run
-        uint16_t modules = 0;    ///< Modules heard in it
+        uint16_t modules = 0;    ///< Modules of the line heard in it
+        uint16_t others = 0;     ///< Modules of other installations that answered them
         uint16_t links = 0;      ///< "A hears B" seen in it
-        std::vector<uint32_t> heard; ///< The modules heard in it, once it ended
+        std::vector<uint32_t> heard; ///< The modules heard in it, the others included, once it ended
     };
 
     struct Discovery
@@ -216,6 +222,7 @@ private:
     TaskHandle_t _taskHandle = nullptr;
     std::atomic<size_t> _moduleCount{0};      ///< Modules in the survey - lets learnLine() leave without the lock
     std::atomic<uint16_t> _runId{0};          ///< Run the frames received now are counted in, 0: none
+    std::atomic<uint32_t> _runLine{0};        ///< Alarm line of the line test under way, 0: none
     uint16_t _runCounter = 0;                 ///< The last run number given out since the start
 
     SemaphoreHandle_t _discoveryMutex = nullptr; ///< Guards _discovery

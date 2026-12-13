@@ -118,6 +118,11 @@ void RadioSurveyService::mapToJson(RadioSurveyMap &map, JsonObject &root)
             entry["rssi"] = module.rssi;
             entry["rssiTime"] = module.rssiTime;
         }
+        if (module.gwRssi != 0)
+        {
+            entry["gwRssi"] = module.gwRssi;
+            entry["gwRssiTime"] = module.gwRssiTime;
+        }
         entry["seen"] = module.seen;
         if (module.asked != 0)
             entry["asked"] = module.asked;
@@ -195,6 +200,12 @@ StateUpdateResult RadioSurveyService::mapFromJson(JsonObject &root, RadioSurveyM
             module.lineCode = entry["code"] | 0;
             module.rssi = entry["rssi"] | 0;
             module.rssiTime = entry["rssiTime"] | 0u;
+            const int gwRssi = entry["gwRssi"] | 0;
+            if (gwRssi < 0 && gwRssi > INT8_MIN)
+            {
+                module.gwRssi = (int8_t)gwRssi;
+                module.gwRssiTime = entry["gwRssiTime"] | 0u;
+            }
             module.seen = entry["seen"] | 0u;
             module.asked = entry["asked"] | 0;
             loaded.modules.push_back(module);
@@ -301,10 +312,14 @@ void RadioSurveyService::probeRequest(uint32_t requesterSn, bool direct, int8_t 
         return; // a probe is not passed on; a frame that was says nothing about a direct link
     const RadioSurveyTime when = _now();
     const uint16_t run = _runId;
+    const uint32_t runLine = _runLine;
     _record([&](RadioSurveyMap &map)
             {
                 uint8_t result = map.gatewayHeard(requesterSn, rssi, when, lineCode, run);
                 result |= map.asked(requesterSn, sequence, run);
+                // Only the modules of the line under test take part in its test
+                if (run != 0 && runLine != 0 && map.learnLine(requesterSn, runLine))
+                    result |= RADIO_SURVEY_CHANGED;
                 return result; });
 }
 
@@ -349,15 +364,21 @@ void RadioSurveyService::probeResponse(uint32_t hearerSn, uint32_t requesterSn, 
 {
     const RadioSurveyTime when = _now();
     const uint16_t run = _runId;
+    const uint32_t runLine = _runLine;
     _record([&](RadioSurveyMap &map)
             {
                 uint8_t result = map.heard(hearerSn, requesterSn, when, run);
                 if (direct)
                     result |= map.gatewayHeard(hearerSn, rssi, when, lineCode, run);
+                // The requester takes part in the test of the line under test. The hearer may be a
+                // neighbour's module: its line stays what its own frames say.
+                if (run != 0 && runLine != 0 && map.learnLine(requesterSn, runLine))
+                    result |= RADIO_SURVEY_CHANGED;
                 return result; });
 }
 
-void RadioSurveyService::signalProbeResponse(uint32_t sn, bool direct, int8_t rssi, uint32_t lineId, uint8_t lineCode)
+void RadioSurveyService::signalProbeResponse(uint32_t sn, bool direct, int8_t rssi, uint32_t lineId, uint8_t lineCode,
+                                             int8_t level)
 {
     if (!direct)
         return;
@@ -368,6 +389,7 @@ void RadioSurveyService::signalProbeResponse(uint32_t sn, bool direct, int8_t rs
                 uint8_t result = map.gatewayHeard(sn, rssi, when, lineCode, run);
                 if (map.learnLine(sn, lineId))
                     result |= RADIO_SURVEY_CHANGED;
+                result |= map.heardGateway(sn, level, when);
                 return result; });
 }
 
@@ -436,6 +458,8 @@ void RadioSurveyService::_discoveryToJson(JsonObject root)
             entry["line"] = responder.lineId;
             entry["code"] = responder.lineCode;
             entry["rssi"] = responder.rssi;
+            if (responder.gwRssi != 0)
+                entry["gwRssi"] = responder.gwRssi;
             entry["known"] = responder.known;
         }
 
@@ -471,6 +495,7 @@ void RadioSurveyService::_discoveryToJson(JsonObject root)
             if (line.startedAt != 0)
                 entry["startedAt"] = line.startedAt;
             entry["modules"] = line.modules;
+            entry["others"] = line.others;
             entry["links"] = line.links;
             if (!line.heard.empty())
             {
@@ -858,6 +883,7 @@ void RadioSurveyService::_setStep(Step step, uint32_t stepMs, const char *reason
 void RadioSurveyService::_finish(Step step, const char *reason)
 {
     _runId = 0;
+    _runLine = 0;
     uint16_t id = 0;
     xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
     id = _discovery.id;
@@ -1097,6 +1123,7 @@ RadioSurveyService::Step RadioSurveyService::_testLine(size_t index, const char 
                 line.startedAt = begun.now;
                 line.startedUs = startedUs;
                 line.run = run; });
+    _runLine = lineId;
     _runId = run;
     _setOpenTest(lineId, lineCode, begun.now);
     _setStep(Step::Lines, RADIO_SURVEY_RUN_MS);
@@ -1110,14 +1137,16 @@ RadioSurveyService::Step RadioSurveyService::_testLine(size_t index, const char 
         const int64_t left = until - esp_timer_get_time();
         if (!_wait(left > 1000000 ? 1000 : (uint32_t)(left / 1000) + 1, why))
             break;
-        uint16_t modules = 0, links = 0;
+        uint16_t modules = 0, others = 0, links = 0;
         read([&](RadioSurveyMap &map)
              {
-                 modules = map.modulesInRun(run);
+                 modules = map.lineModulesInRun(run, lineId);
+                 others = map.modulesInRun(run) - modules;
                  links = map.linksInRun(run); });
         setLine([&](DiscoveryLine &line)
                 {
                     line.modules = modules;
+                    line.others = others;
                     line.links = links; });
         _emitDiscovery();
     }
@@ -1147,6 +1176,7 @@ RadioSurveyService::Step RadioSurveyService::_testLine(size_t index, const char 
     else if (why != WHY_RADIO_OFF && why != WHY_RADIO)
         endSent = _sendEnd(lineId, lineCode, 30, true); // as planned, or ended by the user: at once
     _runId = 0;
+    _runLine = 0;
     if (endSent || over)
         _setOpenTest(0, 0, 0);
     else
@@ -1168,11 +1198,12 @@ RadioSurveyService::Step RadioSurveyService::_testLine(size_t index, const char 
                 registered.push_back(sn);
     }
 
-    uint16_t modules = 0, links = 0;
+    uint16_t modules = 0, others = 0, links = 0;
     std::vector<uint32_t> heard;
     auto collect = [&](RadioSurveyMap &map)
     {
-        modules = map.modulesInRun(run);
+        modules = map.lineModulesInRun(run, lineId);
+        others = map.modulesInRun(run) - modules;
         links = map.linksInRun(run);
         for (const RadioSurveyModule &module : map.modules)
             if (module.run == run)
@@ -1204,10 +1235,11 @@ RadioSurveyService::Step RadioSurveyService::_testLine(size_t index, const char 
                 line.reason = (regular || why == WHY_CANCEL) ? nullptr : why;
                 line.endSent = endSent;
                 line.modules = modules;
+                line.others = others;
                 line.links = links;
                 line.heard = heard; });
-    ESP_LOGI(TAG, "Line test of alarm line %lu %s: %u radio modules, %u links.", (unsigned long)lineId,
-             regular ? "done" : "ended early", (unsigned)modules, (unsigned)links);
+    ESP_LOGI(TAG, "Line test of alarm line %lu %s: %u radio modules of the line, %u of other installations, %u links.",
+             (unsigned long)lineId, regular ? "done" : "ended early", (unsigned)modules, (unsigned)others, (unsigned)links);
     _emitDiscovery();
     _emit("changed"); // the web clients read the survey again
 

@@ -74,13 +74,15 @@ def test_modules_are_well_formed(found):
     assert len(serials) == len(set(serials)) <= found["limits"]["modules"]
     links = 0
     for module in found["modules"]:
-        assert set(module) <= {"sn", "line", "code", "rssi", "rssiTime", "seen", "asked", "hears", "misses"}, \
-            module["sn"]
+        assert set(module) <= {"sn", "line", "code", "rssi", "rssiTime", "gwRssi", "gwRssiTime", "seen", "asked",
+                               "hears", "misses"}, module["sn"]
         assert 0 < module["sn"] < 0xFFFFFFFE
         assert isinstance(module["seen"], int) and isinstance(module["hears"], list)
         assert ("rssi" in module) == ("rssiTime" in module)
-        if "rssi" in module:
-            assert -130 < module["rssi"] < 0
+        assert ("gwRssi" in module) == ("gwRssiTime" in module)
+        for key in ("rssi", "gwRssi"):
+            if key in module:
+                assert -130 < module[key] < 0, key
         assert 0 < module.get("asked", 1) <= 255, "left out while the module was not heard asking"
         for heard, when, how in module["hears"]:
             assert heard in serials and heard != module["sn"], "a link is kept between modules of the survey"

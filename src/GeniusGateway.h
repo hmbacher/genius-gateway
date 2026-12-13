@@ -102,6 +102,7 @@ typedef struct config_check_responder_t
   uint8_t status;         ///< Response status/capability byte (offset 29)
   uint8_t groupLine;      ///< Byte at offset 30. Not the line code: FM Basis X modules (line code 0x00) send 0x28 or 0x29 there
   uint8_t lineCode;       ///< Line code the responder names in the frame header (offset 8), letter << 4 | number
+  int8_t gwRssi;          ///< Best level at which it heard the probe this sweep, in dBm, as its answer tells (offset 35); 0: not told
 } config_check_responder_t;
 
 /// Main gateway service for managing genius protocol communication
