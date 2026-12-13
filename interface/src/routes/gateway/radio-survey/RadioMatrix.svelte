@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		ordered,
+		otherWayKnown,
 		rssiClass,
 		seenText,
 		type SurveyLink,
@@ -25,6 +26,17 @@
 		for (const link of view.links) {
 			if (link.ab) table[link.a][link.b] = link;
 			if (link.ba) table[link.b][link.a] = link;
+		}
+		return table;
+	});
+
+	/** misses[row][column]: when the module of the row reported the module of the column as missing */
+	const misses = $derived.by(() => {
+		const table: Record<string, Record<string, number>> = {};
+		list.forEach((m) => (table[m.id] = {}));
+		for (const link of view.links) {
+			if (link.abMissing !== null) table[link.a][link.b] = link.abMissing;
+			if (link.baMissing !== null) table[link.b][link.a] = link.baMissing;
 		}
 		return table;
 	});
@@ -80,16 +92,30 @@
 								<td class="self"></td>
 							{:else}
 								{@const link = hears[row.id][column.id]}
-								<td
-									class:yes={!!link}
-									class:one={link && !link.both}
-									class:old={link?.old}
-									title={link
-										? `${row.name} hears ${column.name}` +
-											(link.both ? ' and is heard by it' : ', but is not heard by it') +
-											` - seen ${seenText(link.seen)}`
-										: `${row.name} does not hear ${column.name}`}
-								></td>
+								{@const missed = misses[row.id][column.id]}
+								{#if missed !== undefined}
+									<td
+										class="missing"
+										title={`${row.name} reported ${column.name} as missing (${seenText(missed)})`}
+										>&#10005;</td
+									>
+								{:else}
+									<td
+										class:yes={!!link}
+										class:one={link && !link.both}
+										title={link
+											? `${row.name} hears ${column.name}` +
+												(link.both
+													? ' and is heard by it'
+													: link.missing
+														? ''
+														: otherWayKnown(link)
+															? ', but is not heard by it'
+															: '; the other direction is not known') +
+												` - seen ${seenText(link.seen)}`
+											: `${row.name} is not known to hear ${column.name}`}
+									></td>
+								{/if}
 							{/if}
 						{/each}
 					</tr>
@@ -98,7 +124,7 @@
 		</table>
 		<p class="text-base-content/60 mt-3 text-xs">
 			A row reads: this smoke detector hears the smoke detectors of the filled columns. Framed light
-			field: heard in this direction only. Pale field: old.
+			field: heard in this direction only. Red cross: it reported that smoke detector as missing.
 		</p>
 	{/if}
 </div>
@@ -159,8 +185,13 @@
 		background: color-mix(in oklab, var(--cell) 35%, transparent);
 		box-shadow: inset 0 0 0 2px var(--cell);
 	}
-	table.matrix td.old {
-		opacity: 0.4;
+	table.matrix td.missing {
+		background: color-mix(in oklab, var(--color-error) 18%, transparent);
+		box-shadow: inset 0 0 0 2px var(--color-error);
+		color: var(--color-error);
+		font-weight: 700;
+		line-height: 22px;
+		text-align: center;
 	}
 	table.matrix td.gw {
 		width: auto;

@@ -74,11 +74,25 @@ public:
     /* ---- For the task that handles the radio packets. None of these waits for the flash or for
      *      a web client: a change is marked for the writer task and announced by the survey task. ---- */
 
-    /// A CommissioningProbe request was received: its sender takes part in a test
-    void probeRequest(uint32_t requesterSn, bool direct, int8_t rssi, uint8_t lineCode);
+    /// A CommissioningProbe request was received: its sender takes part in a test. A module asks
+    /// again until it got an answer; `sequence` tells a new request from the repetitions of one.
+    void probeRequest(uint32_t requesterSn, bool direct, int8_t rssi, uint8_t lineCode, uint8_t sequence);
 
     /// A CommissioningProbe response was received: `hearerSn` heard the request of `requesterSn`
     void probeResponse(uint32_t hearerSn, uint32_t requesterSn, bool direct, int8_t rssi, uint8_t lineCode);
+
+    /// A frame of `originSn` was received as `forwarderSn` passed it on, and that module had it
+    /// from the originator itself (first hop): it hears the originator. Any frame will do.
+    void passedOn(uint32_t forwarderSn, uint32_t originSn, int8_t rssi, uint8_t lineCode);
+
+    /// Radio link supervision: the daily series of a module - how well this gateway hears it
+    void supervisionSeries(uint32_t sn, bool direct, int8_t rssi, uint8_t lineCode);
+
+    /// Radio link supervision: `reporterSn` does not hear `missingSn` any more
+    void moduleMissing(uint32_t reporterSn, uint32_t missingSn);
+
+    /// Radio link supervision: `confirmingSn` hears `presentSn`, which another module misses
+    void modulePresent(uint32_t confirmingSn, uint32_t presentSn);
 
     /// A module answered a Signal Probe of a gateway: how well this gateway hears it
     void signalProbeResponse(uint32_t sn, bool direct, int8_t rssi, uint32_t lineId, uint8_t lineCode);

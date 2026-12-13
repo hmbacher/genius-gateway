@@ -25,7 +25,8 @@
 #define RADIO_SURVEY_MAX_RUNS 32       ///< Alarm lines whose last guided line test is remembered
 
 /// What is heard again within this time is the same observation: its time is not moved and
-/// nothing is written to flash for it. The modules repeat their probes for a minute or so.
+/// nothing is written to flash for it. The modules repeat their probes for a minute or so, and
+/// a frame is passed on by several modules within seconds.
 #define RADIO_SURVEY_REFRESH_S 120
 
 /// The time of an observation: the clock for the user, the uptime to tell observations apart
@@ -38,6 +39,13 @@ struct RadioSurveyTime
 #define RADIO_SURVEY_CHANGED 0x01    ///< Result bit: something worth writing to flash changed
 #define RADIO_SURVEY_NEW_IN_RUN 0x02 ///< Result bit: first time in the guided run that is under way
 
+/* What a link is known from. A probe round asks every module of a line; the other two sources say
+ * something about one pair only, whenever such a frame happens to be on the air. */
+#define RADIO_SURVEY_BY_PROBE 0x01   ///< The hearer answered a probe request of the other module
+#define RADIO_SURVEY_BY_FORWARD 0x02 ///< The hearer passed a frame on that it received from the other module itself
+#define RADIO_SURVEY_BY_PRESENT 0x04 ///< The hearer answered a "module missing" report: it hears the named module
+#define RADIO_SURVEY_BY_ANY (RADIO_SURVEY_BY_PROBE | RADIO_SURVEY_BY_FORWARD | RADIO_SURVEY_BY_PRESENT)
+
 /// A radio module that took part in a probe - registered in the gateway or not
 struct RadioSurveyModule
 {
@@ -47,20 +55,27 @@ struct RadioSurveyModule
     bool hasLineCode = false; ///< The module told its line setting
     int8_t rssi = 0;          ///< How well the gateway heard it directly, in dBm (0: never)
     uint32_t rssiTime = 0;    ///< When that was measured (epoch seconds, 0: clock was not set)
-    uint32_t seen = 0;        ///< Its last probe frame (epoch seconds, 0: clock was not set)
+    uint32_t seen = 0;        ///< The last frame that told about it (epoch seconds, 0: clock was not set, or no such frame)
+    uint8_t asked = 0;        ///< Probe requests it sent in the last guided run of its line (0: not heard asking)
     uint16_t run = 0;         ///< Guided run it was last heard in (not stored)
     uint32_t seenUp = 0;      ///< Uptime of its last probe frame (not stored)
     uint32_t rssiUp = 0;      ///< Uptime of the signal measurement (not stored)
+    uint16_t askedRun = 0;    ///< Guided run `asked` counts (not stored)
+    uint8_t askedSeq = 0;     ///< Sequence number of the request counted last (not stored)
 };
 
-/// "hearer hears heard": the hearer answered a probe request of the other module
+/// "hearer hears heard" - or, with `missing`, "hearer reported heard as missing"
 struct RadioSurveyLink
 {
-    uint32_t hearer = 0; ///< Serial of the module that answered
-    uint32_t heard = 0;  ///< Serial of the module whose request it answered
-    uint32_t seen = 0;   ///< When (epoch seconds, 0: clock was not set)
-    uint16_t run = 0;    ///< Guided run it was last seen in (not stored)
-    uint32_t seenUp = 0; ///< Uptime it was last seen at (not stored)
+    uint32_t hearer = 0;      ///< Serial of the module that hears
+    uint32_t heard = 0;       ///< Serial of the module it hears
+    uint32_t seen = 0;        ///< When it was last confirmed (epoch seconds, 0: clock was not set)
+    uint8_t how = 0;          ///< RADIO_SURVEY_BY_* bits: what it is known from (0: only from a "module missing" report)
+    bool missing = false;     ///< The hearer reported the other module as missing, and nothing said otherwise since
+    uint32_t missingTime = 0; ///< When it reported that (epoch seconds, 0: clock was not set)
+    uint16_t run = 0;         ///< Guided run it was last seen in (not stored)
+    uint32_t seenUp = 0;      ///< Uptime it was last seen at (not stored)
+    uint32_t missingUp = 0;   ///< Uptime of the report (not stored)
 };
 
 /// A place on the map set by hand. The gateway itself is GATEWAY_ID.
@@ -150,21 +165,26 @@ public:
     }
 
     /**
-     * @brief A module answered the probe request of another one: it hears it
+     * @brief A module hears another one
      *
-     * @param hearer The module that answered
-     * @param heard  The module whose request it answered
-     * @param when   Time of the answer
+     * It answered the probe request of the other module, passed a frame on that it received from
+     * it, or confirmed in the radio link supervision that it hears it.
+     *
+     * @param hearer The module that hears
+     * @param heard  The module it hears
+     * @param when   Time of the frame that says so
      * @param run    Guided run under way, 0: none
+     * @param how    RADIO_SURVEY_BY_*: what the frame was
      * @return RADIO_SURVEY_* bits
      */
-    uint8_t heard(uint32_t hearer, uint32_t heard, RadioSurveyTime when, uint16_t run = 0)
+    uint8_t heard(uint32_t hearer, uint32_t heard, RadioSurveyTime when, uint16_t run = 0,
+                  uint8_t how = RADIO_SURVEY_BY_PROBE)
     {
         uint8_t result = 0;
         if (!isModule(hearer) || !isModule(heard) || hearer == heard)
             return result;
 
-        // The module that asked took part as well, even if the gateway never hears it itself
+        // The module that was heard took part as well, even if the gateway never hears it itself
         if (_touch(hearer, when, run, result) == nullptr || _touch(heard, when, run, result) == nullptr)
             return result;
 
@@ -172,6 +192,19 @@ public:
         {
             if (link.hearer != hearer || link.heard != heard)
                 continue;
+            if (link.missing)
+            {
+                // Reported missing, and now heard again: what the link was known from before is history
+                link.missing = false;
+                link.how = 0;
+                link.seenUp = 0;
+                result |= RADIO_SURVEY_CHANGED;
+            }
+            if ((link.how & how) != how)
+            {
+                link.how |= how;
+                result |= RADIO_SURVEY_CHANGED;
+            }
             if (!_recent(link.seenUp, when.uptime))
             {
                 if (link.seen != when.now)
@@ -197,12 +230,97 @@ public:
         link.heard = heard;
         link.seen = when.now;
         link.seenUp = when.uptime;
+        link.how = how;
         link.run = run;
         links.push_back(link);
         result |= RADIO_SURVEY_CHANGED;
         if (run != 0)
             result |= RADIO_SURVEY_NEW_IN_RUN;
         return result;
+    }
+
+    /**
+     * @brief A module reported another one as missing (radio link supervision)
+     *
+     * The reporter does not hear the other module any more. The link stays in the survey, marked
+     * as missing, until a frame says that the reporter hears the module again (heard()).
+     * Both modules become part of the survey - the missing one even if nothing was ever heard of it.
+     *
+     * @param reporter The module that sent the report
+     * @param missing  The module it misses
+     * @param when     Time of the report
+     * @return RADIO_SURVEY_* bits
+     */
+    uint8_t reportedMissing(uint32_t reporter, uint32_t missing, RadioSurveyTime when)
+    {
+        uint8_t result = 0;
+        if (!isModule(reporter) || !isModule(missing) || reporter == missing)
+            return result;
+        // The report is a frame of the reporter; of the missing module there is no frame
+        if (_touch(reporter, when, 0, result) == nullptr || _add(missing, result) == nullptr)
+            return result;
+
+        for (RadioSurveyLink &link : links)
+        {
+            if (link.hearer != reporter || link.heard != missing)
+                continue;
+            // The copies of one report, and the reports of one supervision round, are one observation
+            if (link.missing && _recent(link.missingUp, when.uptime))
+                return result;
+            if (!link.missing || link.missingTime != when.now)
+                result |= RADIO_SURVEY_CHANGED;
+            link.missing = true;
+            link.missingTime = when.now;
+            link.missingUp = when.uptime;
+            link.run = 0;
+            return result;
+        }
+
+        if (links.size() >= RADIO_SURVEY_MAX_LINKS)
+        {
+            leftOut = true;
+            return result;
+        }
+        RadioSurveyLink link;
+        link.hearer = reporter;
+        link.heard = missing;
+        link.missing = true;
+        link.missingTime = when.now;
+        link.missingUp = when.uptime;
+        links.push_back(link);
+        result |= RADIO_SURVEY_CHANGED;
+        return result;
+    }
+
+    /**
+     * @brief A module of the survey sent a probe request during a guided run
+     *
+     * A module asks again until it got an answer, so the number of its requests tells how long
+     * it went without one. The repetitions of one request share its sequence number and count once.
+     *
+     * @param sn       The module that asked
+     * @param sequence Sequence number of the request
+     * @param run      Guided run under way, 0: none (nothing is counted then)
+     * @return RADIO_SURVEY_* bits
+     */
+    uint8_t asked(uint32_t sn, uint8_t sequence, uint16_t run)
+    {
+        RadioSurveyModule *module = run != 0 ? find(sn) : nullptr;
+        if (module == nullptr)
+            return 0;
+        if (module->askedRun != run)
+        {
+            module->askedRun = run;
+            module->askedSeq = sequence;
+            module->asked = 1;
+            return RADIO_SURVEY_CHANGED;
+        }
+        if (module->askedSeq == sequence)
+            return 0;
+        module->askedSeq = sequence;
+        if (module->asked < UINT8_MAX)
+            module->asked++;
+        return RADIO_SURVEY_CHANGED;
     }
 
     /// A module of the survey named its alarm line in a frame of its own. Modules the survey
@@ -239,6 +357,12 @@ public:
     /// `now`: epoch seconds, 0 without a valid clock.
     void noteRun(uint32_t lineId, uint32_t now, uint16_t run)
     {
+        // The count of requests is the one of the last run of the line: a module of the line
+        // that was not heard asking in this run has none
+        for (RadioSurveyModule &module : modules)
+            if (module.lineId == lineId && module.askedRun != run)
+                module.asked = 0;
+
         RadioSurveyRun entry;
         entry.lineId = lineId;
         entry.time = now;
@@ -347,7 +471,27 @@ private:
         return beforeUp != 0 && nowUp >= beforeUp && (nowUp - beforeUp) < RADIO_SURVEY_REFRESH_S;
     }
 
-    /// The module of a probe frame: found or added, its time and its run brought up to date
+    /// A module the survey has to hold although no frame of it was received: found or added
+    RadioSurveyModule *_add(uint32_t sn, uint8_t &result)
+    {
+        if (!isModule(sn))
+            return nullptr;
+        RadioSurveyModule *module = find(sn);
+        if (module != nullptr)
+            return module;
+        if (modules.size() >= RADIO_SURVEY_MAX_MODULES)
+        {
+            leftOut = true;
+            return nullptr;
+        }
+        RadioSurveyModule added;
+        added.sn = sn;
+        modules.push_back(added);
+        result |= RADIO_SURVEY_CHANGED;
+        return &modules.back();
+    }
+
+    /// The module a frame tells about: found or added, its time and its run brought up to date
     RadioSurveyModule *_touch(uint32_t sn, RadioSurveyTime when, uint16_t run, uint8_t &result)
     {
         if (!isModule(sn))

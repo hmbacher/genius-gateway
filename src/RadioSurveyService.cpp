@@ -83,16 +83,31 @@ void RadioSurveyService::mapToJson(RadioSurveyMap &map, JsonObject &root)
             entry["rssiTime"] = module.rssiTime;
         }
         entry["seen"] = module.seen;
+        if (module.asked != 0)
+            entry["asked"] = module.asked;
 
-        // Whom this module hears: [serial, when]
+        // Whom this module hears: [serial, when, what it is known from]
         JsonArray hears = entry["hears"].to<JsonArray>();
         for (const RadioSurveyLink &link : map.links)
         {
-            if (link.hearer != module.sn)
+            if (link.hearer != module.sn || link.missing)
                 continue;
             JsonArray pair = hears.add<JsonArray>();
             pair.add(link.heard);
             pair.add(link.seen);
+            pair.add(link.how);
+        }
+        // Whom it reported as missing: [serial, when]. Left out while it misses nobody.
+        JsonArray misses;
+        for (const RadioSurveyLink &link : map.links)
+        {
+            if (link.hearer != module.sn || !link.missing)
+                continue;
+            if (misses.isNull())
+                misses = entry["misses"].to<JsonArray>();
+            JsonArray pair = misses.add<JsonArray>();
+            pair.add(link.heard);
+            pair.add(link.missingTime);
         }
     }
 
@@ -137,6 +152,7 @@ StateUpdateResult RadioSurveyService::mapFromJson(JsonObject &root, RadioSurveyM
             module.rssi = entry["rssi"] | 0;
             module.rssiTime = entry["rssiTime"] | 0u;
             module.seen = entry["seen"] | 0u;
+            module.asked = entry["asked"] | 0;
             loaded.modules.push_back(module);
         }
         // The links after all modules: a link is kept only between modules of the survey
@@ -154,6 +170,26 @@ StateUpdateResult RadioSurveyService::mapFromJson(JsonObject &root, RadioSurveyM
                 link.hearer = sn;
                 link.heard = heard;
                 link.seen = pair[1] | 0u;
+                link.how = (pair[2] | RADIO_SURVEY_BY_PROBE) & RADIO_SURVEY_BY_ANY;
+                if (link.how == 0)
+                    link.how = RADIO_SURVEY_BY_PROBE;
+                loaded.links.push_back(link);
+            }
+            for (JsonArray pair : entry["misses"].as<JsonArray>())
+            {
+                const uint32_t missing = pair[0] | 0u;
+                if (missing == sn || loaded.find(missing) == nullptr || loaded.links.size() >= RADIO_SURVEY_MAX_LINKS)
+                    continue;
+                bool known = false;
+                for (const RadioSurveyLink &other : loaded.links)
+                    known = known || (other.hearer == sn && other.heard == missing);
+                if (known)
+                    continue; // a module is heard or missed, not both
+                RadioSurveyLink link;
+                link.hearer = sn;
+                link.heard = missing;
+                link.missing = true;
+                link.missingTime = pair[1] | 0u;
                 loaded.links.push_back(link);
             }
         }
@@ -207,14 +243,54 @@ void RadioSurveyService::_record(const std::function<uint8_t(RadioSurveyMap &)> 
         xTaskNotify(_taskHandle, NOTIFY_CHANGED, eSetBits);
 }
 
-void RadioSurveyService::probeRequest(uint32_t requesterSn, bool direct, int8_t rssi, uint8_t lineCode)
+void RadioSurveyService::probeRequest(uint32_t requesterSn, bool direct, int8_t rssi, uint8_t lineCode, uint8_t sequence)
 {
     if (!direct)
         return; // a probe is not passed on; a frame that was says nothing about a direct link
     const RadioSurveyTime when = _now();
     const uint16_t run = _runId;
     _record([&](RadioSurveyMap &map)
-            { return map.gatewayHeard(requesterSn, rssi, when, lineCode, run); });
+            {
+                uint8_t result = map.gatewayHeard(requesterSn, rssi, when, lineCode, run);
+                result |= map.asked(requesterSn, sequence, run);
+                return result; });
+}
+
+void RadioSurveyService::passedOn(uint32_t forwarderSn, uint32_t originSn, int8_t rssi, uint8_t lineCode)
+{
+    // A gateway is no radio module of a line, and every gateway uses the same serial
+    if (!RadioSurveyMap::isModule(forwarderSn) || !RadioSurveyMap::isModule(originSn) || forwarderSn == originSn)
+        return;
+    const RadioSurveyTime when = _now();
+    const uint16_t run = _runId;
+    _record([&](RadioSurveyMap &map)
+            {
+                uint8_t result = map.heard(forwarderSn, originSn, when, run, RADIO_SURVEY_BY_FORWARD);
+                result |= map.gatewayHeard(forwarderSn, rssi, when, lineCode, run);
+                return result; });
+}
+
+void RadioSurveyService::supervisionSeries(uint32_t sn, bool direct, int8_t rssi, uint8_t lineCode)
+{
+    if (!direct)
+        return; // the series is not passed on
+    const RadioSurveyTime when = _now();
+    _record([&](RadioSurveyMap &map)
+            { return map.gatewayHeard(sn, rssi, when, lineCode, 0); });
+}
+
+void RadioSurveyService::moduleMissing(uint32_t reporterSn, uint32_t missingSn)
+{
+    const RadioSurveyTime when = _now();
+    _record([&](RadioSurveyMap &map)
+            { return map.reportedMissing(reporterSn, missingSn, when); });
+}
+
+void RadioSurveyService::modulePresent(uint32_t confirmingSn, uint32_t presentSn)
+{
+    const RadioSurveyTime when = _now();
+    _record([&](RadioSurveyMap &map)
+            { return map.heard(confirmingSn, presentSn, when, 0, RADIO_SURVEY_BY_PRESENT); });
 }
 
 void RadioSurveyService::probeResponse(uint32_t hearerSn, uint32_t requesterSn, bool direct, int8_t rssi, uint8_t lineCode)

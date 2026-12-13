@@ -168,6 +168,105 @@ static void test_forget()
     CHECK(!map.forget(A));
 }
 
+static void test_what_a_link_is_known_from()
+{
+    RadioSurveyMap map;
+    // B passed a frame of A on that it had from A itself: B hears A
+    CHECK(map.heard(B, A, at(0), 0, RADIO_SURVEY_BY_FORWARD) == RADIO_SURVEY_CHANGED);
+    CHECK(map.links.size() == 1 && map.links[0].how == RADIO_SURVEY_BY_FORWARD);
+    CHECK(map.heard(B, A, at(5), 0, RADIO_SURVEY_BY_FORWARD) == 0); // the copies of other frames in the same minutes
+    // A probe round confirms it: both sources are kept
+    CHECK(map.heard(B, A, at(10)) == RADIO_SURVEY_CHANGED);
+    CHECK(map.links[0].how == (RADIO_SURVEY_BY_PROBE | RADIO_SURVEY_BY_FORWARD));
+    CHECK(map.heard(B, A, at(11)) == 0);
+    // A "present" answer of the radio link supervision
+    CHECK(map.heard(C, A, at(12), 0, RADIO_SURVEY_BY_PRESENT) == RADIO_SURVEY_CHANGED);
+    CHECK(map.links.size() == 2 && map.links[1].how == RADIO_SURVEY_BY_PRESENT);
+    // A link known already is kept fresh by any source
+    CHECK(map.heard(B, A, at(RADIO_SURVEY_REFRESH_S + 20), 0, RADIO_SURVEY_BY_FORWARD) == RADIO_SURVEY_CHANGED);
+    CHECK(map.links[0].seen == T0 + RADIO_SURVEY_REFRESH_S + 20);
+}
+
+static void test_reported_missing()
+{
+    RadioSurveyMap map;
+    map.heard(A, B, at(0));
+    map.heard(B, A, at(0));
+
+    // A reports B as missing: that direction is marked, the other one is left alone
+    CHECK(map.reportedMissing(A, B, at(100)) == RADIO_SURVEY_CHANGED);
+    CHECK(map.links.size() == 2);
+    CHECK(map.links[0].missing && map.links[0].missingTime == T0 + 100);
+    CHECK(!map.links[1].missing);
+    CHECK(map.reportedMissing(A, B, at(101)) == 0); // the copies of the report
+    // The report of a later supervision round moves the time
+    CHECK(map.reportedMissing(A, B, at(100 + 4 * 3600)) == RADIO_SURVEY_CHANGED);
+    CHECK(map.links[0].missingTime == T0 + 100 + 4 * 3600);
+
+    // A module nothing was ever heard of becomes part of the survey with the report
+    CHECK(map.reportedMissing(A, C, at(200)) == RADIO_SURVEY_CHANGED);
+    CHECK(map.find(C) != nullptr && map.find(C)->seen == 0);
+    CHECK(map.links.size() == 3 && map.links[2].missing && map.links[2].how == 0);
+
+    // Heard again: the mark goes, and the link is known from what said so
+    CHECK(map.heard(A, B, at(100 + 5 * 3600), 0, RADIO_SURVEY_BY_FORWARD) == RADIO_SURVEY_CHANGED);
+    CHECK(!map.links[0].missing && map.links[0].how == RADIO_SURVEY_BY_FORWARD);
+    CHECK(map.links[0].seen == T0 + 100 + 5 * 3600);
+    CHECK(map.heard(A, C, at(100 + 5 * 3600)) == RADIO_SURVEY_CHANGED);
+    CHECK(!map.links[2].missing && map.links[2].how == RADIO_SURVEY_BY_PROBE);
+
+    // No report about itself, a gateway or "all modules"
+    CHECK(map.reportedMissing(A, A, at(300)) == 0);
+    CHECK(map.reportedMissing(A, GATEWAY_ID, at(300)) == 0);
+    CHECK(map.reportedMissing(0xFFFFFFFFu, A, at(300)) == 0);
+    CHECK(map.links.size() == 3);
+
+    // A missing link is no link of a guided run
+    const uint16_t run = 3;
+    map.heard(B, A, at(6 * 3600), run);
+    map.reportedMissing(B, A, at(6 * 3600 + 5));
+    CHECK(map.linksInRun(run) == 0);
+}
+
+static void test_requests_are_counted()
+{
+    RadioSurveyMap map;
+    const uint16_t run = 4;
+    CHECK(map.asked(A, 0x10, run) == 0); // not part of the survey: its frame was not heard directly
+    map.gatewayHeard(A, -70, at(0), -1, run);
+    CHECK(map.asked(A, 0x10, 0) == 0); // outside a guided run nothing is counted
+    CHECK(map.find(A)->asked == 0);
+
+    CHECK(map.asked(A, 0x10, run) == RADIO_SURVEY_CHANGED);
+    CHECK(map.asked(A, 0x10, run) == 0); // the repetitions of the request
+    CHECK(map.asked(A, 0x10, run) == 0);
+    CHECK(map.find(A)->asked == 1);
+    CHECK(map.asked(A, 0x13, run) == RADIO_SURVEY_CHANGED); // it asked again: no answer so far
+    CHECK(map.asked(A, 0x13, run) == 0);
+    CHECK(map.asked(A, 0x14, run) == RADIO_SURVEY_CHANGED);
+    CHECK(map.find(A)->asked == 3);
+
+    // The next run starts at one, even with the same sequence number
+    CHECK(map.asked(A, 0x14, run + 1) == RADIO_SURVEY_CHANGED);
+    CHECK(map.find(A)->asked == 1);
+
+    // The count is the one of the last run of the line: not heard asking in it means none
+    map.gatewayHeard(B, -70, at(0), -1, run);
+    map.asked(B, 0x01, run);
+    map.find(A)->lineId = LINE;
+    map.find(B)->lineId = LINE;
+    map.gatewayHeard(C, -70, at(0), -1, run);
+    map.asked(C, 0x01, run);
+    map.find(C)->lineId = LINE + 1; // a module of another line keeps its count
+    map.noteRun(LINE, T0 + 100, run + 1);
+    CHECK(map.find(A)->asked == 1 && map.find(B)->asked == 0 && map.find(C)->asked == 1);
+
+    // It does not run over
+    for (int i = 0; i < 300; i++)
+        map.asked(A, (uint8_t)i, run + 2);
+    CHECK(map.find(A)->asked == 255);
+}
+
 static void test_limits()
 {
     RadioSurveyMap map;
@@ -197,6 +296,9 @@ int main()
     test_line_of_a_module();
     test_positions();
     test_forget();
+    test_what_a_link_is_known_from();
+    test_reported_missing();
+    test_requests_are_counted();
     test_limits();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

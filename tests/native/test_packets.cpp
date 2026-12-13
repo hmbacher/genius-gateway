@@ -72,6 +72,7 @@ static void test_network_test_of_an_old_fm_pro()
     CHECK(p.line_id == LINE);
     CHECK(p.origin_line_code == A1);
     CHECK(p.hops == 0); // hops travelled: the original
+    CHECK(p.sequence == 0x15 && p.sender_line_code == A1);
 
     // The copy an old FM Basis forwarded: its own serial as sender, the originator's line code stays
     auto copy = frame(0xCC18, A1, OLD_PRO, OLD_BASIS, LINE, 0x0E, 0x15, 0x58, {0x66, 0x04, 0x06});
@@ -80,6 +81,7 @@ static void test_network_test_of_an_old_fm_pro()
     CHECK(p.origin_id == OLD_PRO && p.sender_id == OLD_BASIS);
     CHECK(p.origin_line_code == A1);
     CHECK(p.hops == 1); // forwarded once
+    CHECK(p.sequence == 0x15); // the copy keeps the sequence number of the original
 
     // Stop: test mode 0x00, also with the collective bit
     p = analyze(frame(0xCC18, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x20, 0x58, {0x66, 0x04, 0x00}));

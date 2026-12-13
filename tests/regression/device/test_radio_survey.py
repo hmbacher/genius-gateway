@@ -69,16 +69,24 @@ def test_modules_are_well_formed(found):
     assert len(serials) == len(set(serials)) <= found["limits"]["modules"]
     links = 0
     for module in found["modules"]:
-        assert set(module) <= {"sn", "line", "code", "rssi", "rssiTime", "seen", "hears"}, module["sn"]
+        assert set(module) <= {"sn", "line", "code", "rssi", "rssiTime", "seen", "asked", "hears", "misses"}, \
+            module["sn"]
         assert 0 < module["sn"] < 0xFFFFFFFE
         assert isinstance(module["seen"], int) and isinstance(module["hears"], list)
         assert ("rssi" in module) == ("rssiTime" in module)
         if "rssi" in module:
             assert -130 < module["rssi"] < 0
-        for heard, when in module["hears"]:
+        assert 0 < module.get("asked", 1) <= 255, "left out while the module was not heard asking"
+        for heard, when, how in module["hears"]:
             assert heard in serials and heard != module["sn"], "a link is kept between modules of the survey"
             assert isinstance(when, int)
-        links += len(module["hears"])
+            assert 1 <= how <= 7, "known from an answer (1), a passed-on packet (2), a present answer (4)"
+        missed = [entry[0] for entry in module.get("misses", [])]
+        for missing, when in module.get("misses", []):
+            assert missing in serials and missing != module["sn"]
+            assert isinstance(when, int)
+        assert not set(missed) & {heard for heard, _, _ in module["hears"]}, "a module is heard or missed, not both"
+        links += len(module["hears"]) + len(module.get("misses", []))
     assert links <= found["limits"]["links"]
 
 

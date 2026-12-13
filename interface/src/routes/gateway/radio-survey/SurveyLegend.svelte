@@ -82,8 +82,8 @@
 					style="border: {ICON_LINE}px solid {palette.node}; box-shadow: 0 0 0 3px {WEAK_RING}"
 				/><img class="sign left" src={icons.weak} alt="" /></span
 			><span
-				>Weak spot: without it the alarm line falls apart, or its alarm does not reach the line or the
-				gateway</span
+				>Weak spot: without it the alarm line falls apart, its alarm does not reach the line or the
+				gateway, or it got no answer in the last line test</span
 			>
 		{/if}
 
@@ -108,8 +108,21 @@
 			/><path d="M30 3 L38 7 L30 11 Z" fill={palette.link} /></svg
 		><span>Heard in this direction only</span>
 		<svg width="40" height="14"
-			><line x1="2" y1="7" x2="38" y2="7" stroke={palette.link} stroke-width="1.5" opacity=".35" /></svg
-		><span>Old: not seen for 30 days</span>
+			><line
+				x1="2"
+				y1="7"
+				x2="38"
+				y2="7"
+				stroke={palette.red}
+				stroke-width="2"
+				stroke-dasharray="5 4"
+			/><rect x="14" y="1" width="12" height="12" fill={palette.surface} /><path
+				d="M16.5 3.5 L23.5 10.5 M23.5 3.5 L16.5 10.5"
+				stroke={palette.red}
+				stroke-width="2"
+				stroke-linecap="round"
+			/></svg
+		><span>Reported missing: a smoke detector does not hear the other one any more</span>
 	{/if}
 </div>
 

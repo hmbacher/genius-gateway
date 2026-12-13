@@ -51,7 +51,7 @@
 	let alarmLines = $state<AlarmLine[]>([]);
 	let loadFailed = $state(false);
 
-	let filter = $state<SurveyFilter>({ line: 'all', unknown: false, links: true, old: true, mark: true });
+	let filter = $state<SurveyFilter>({ line: 'all', unknown: false, links: true, mark: true });
 	let mode = $state<'map' | 'matrix'>('map');
 	let selected = $state<string | null>(null);
 	let fitRequest = $state(0);
@@ -383,6 +383,10 @@
 							seconds. Its smoke detectors signal the test, audibly. It shows which smoke detectors of
 							the line hear each other.
 						</p>
+						<p class="mt-2">
+							The map also grows by itself: a smoke detector that passes a packet on hears its sender,
+							and smoke detectors with radio link supervision report the ones they miss.
+						</p>
 						<p class="mt-2">Drag a smoke detector to place it. The arrangement is stored in the gateway.</p>
 					</InfoPopover>
 				</span>
@@ -478,10 +482,6 @@
 						<label class="flex cursor-pointer items-center gap-2 pb-1">
 							<input type="checkbox" class="checkbox checkbox-sm" bind:checked={filter.links} />
 							Links between smoke detectors
-						</label>
-						<label class="flex cursor-pointer items-center gap-2 pb-1">
-							<input type="checkbox" class="checkbox checkbox-sm" bind:checked={filter.old} />
-							Old links
 						</label>
 						<label class="flex cursor-pointer items-center gap-2 pb-1">
 							<input type="checkbox" class="checkbox checkbox-sm" bind:checked={filter.mark} />

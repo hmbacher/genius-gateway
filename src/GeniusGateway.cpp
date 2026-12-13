@@ -949,6 +949,13 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
             xTaskNotify(_alarmEventTaskHandle, EVENT_TASK_DEVICE_RUNTIME, eSetBits);
         }
 
+        // A module that passes a frame on which it received from the originator itself hears
+        // that module - whatever the frame is, also one of a type not known yet. A copy that
+        // went through more hands says nothing about who heard whom.
+        if (packet_details.hops == 1)
+            _radioSurvey.passedOn(packet_details.sender_id, packet_details.origin_id,
+                                  cc1101_packet_rssi_dbm(&packet), packet_details.sender_line_code);
+
         // A packet names the alarm line of the module it comes from; a registered
         // detector takes it over. Left out: the frames whose line field is not the
         // originator's own line - commissioning (the line is being assigned) and
@@ -1010,11 +1017,19 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
         {
             // Radio link supervision: the originator misses another radio module
             _geniusDevices.applyModuleMissing(packet_details.origin_id, packet_details.missing_module_sn);
+            _radioSurvey.moduleMissing(packet_details.origin_id, packet_details.missing_module_sn);
         }
         else if (packet_details.type == HPT_MODULE_PRESENT)
         {
             // Radio link supervision: the originator hears a module that was reported missing
             _geniusDevices.applyModulePresent(packet_details.origin_id, packet_details.present_module_sn);
+            _radioSurvey.modulePresent(packet_details.origin_id, packet_details.present_module_sn);
+        }
+        else if (packet_details.type == HPT_SUPERVISION_SERIES)
+        {
+            // Radio link supervision: the daily sign of life of a module, never passed on
+            _radioSurvey.supervisionSeries(packet_details.origin_id, packet_details.sender_id == packet_details.origin_id,
+                                           cc1101_packet_rssi_dbm(&packet), packet_details.origin_line_code);
         }
         else if (packet_details.type == HPT_MOUNT_EVENT)
         {
@@ -1037,7 +1052,8 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
         {
             // After the start of a line or network test every module asks who hears it ...
             _radioSurvey.probeRequest(packet_details.origin_id, packet_details.sender_id == packet_details.origin_id,
-                                      cc1101_packet_rssi_dbm(&packet), packet_details.origin_line_code);
+                                      cc1101_packet_rssi_dbm(&packet), packet_details.origin_line_code,
+                                      packet_details.sequence);
         }
         else if (packet_details.type == HPT_COMMISSIONING_PROBE_RESPONSE)
         {

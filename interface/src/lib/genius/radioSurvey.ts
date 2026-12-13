@@ -1,8 +1,8 @@
 /**
  * Radio survey: which smoke detector (radio module) hears which, and how well the gateway hears
  * them. The gateway collects it from the probes the radio modules exchange after the start of a
- * line test, and from its own Signal Probe. This file turns that into what the map and the matrix
- * show; it draws nothing.
+ * line test, from the packets they pass on, from their radio link supervision and from its own
+ * Signal Probe. This file turns that into what the map and the matrix show; it draws nothing.
  */
 import type { AlarmLine, GeniusDevice } from '$lib/types/models';
 import { getCurrentRadioModuleFaults, getCurrentSmokeDetectorFaults } from '$lib/utils/deviceStatus';
@@ -13,8 +13,12 @@ import { formatAgo } from '$lib/utils/formatDate';
 export const GATEWAY_NODE = 'gw';
 /** Serial the gateway stores its own place under. */
 export const GATEWAY_SN = 0xfffffffe;
-/** A link or a signal value not confirmed for this long counts as old (seconds). */
-export const OLD_AFTER_S = 30 * 24 * 3600;
+/** What a link is known from (bits of the third value of a `hears` entry). */
+export const BY_PROBE = 1; // the hearer answered the other module's question after the start of a test
+export const BY_FORWARD = 2; // the hearer passed a packet on that it received from the other module itself
+export const BY_PRESENT = 4; // the hearer confirmed in the radio link supervision that it hears the module
+/** A smoke detector that asked this often in a line test went without an answer for too long. */
+export const ASKED_WEAK = 3;
 
 /** The survey as the gateway returns it (GET /rest/radio-survey). Times are epoch seconds, 0 = the
  *  gateway's clock was not set. */
@@ -28,8 +32,12 @@ export type RadioSurveyData = {
 		rssi?: number;
 		rssiTime?: number;
 		seen: number;
-		/** Whom this module hears: [serial, when] */
-		hears: [number, number][];
+		/** How often it asked who hears it in the last guided line test of its alarm line */
+		asked?: number;
+		/** Whom this module hears: [serial, when, what it is known from (BY_* bits)] */
+		hears: [number, number, number?][];
+		/** Whom it reported as missing (radio link supervision): [serial, when] */
+		misses?: [number, number][];
 	}[];
 	positions: { sn: number; x: number; y: number }[];
 	runs: { line: number; time: number; modules: number; links: number }[];
@@ -71,6 +79,8 @@ export type SurveyModule = {
 	/** How well the gateway hears it, in dBm; null: not at all. */
 	rssi: number | null;
 	rssiTime: number;
+	/** How often it asked who hears it in the last guided line test of its alarm line (0: not heard asking) */
+	asked: number;
 	alarm: boolean;
 	faults: string[];
 };
@@ -83,9 +93,16 @@ export type SurveyLink = {
 	/** b hears a */
 	ba: boolean;
 	both: boolean;
+	/** What "a hears b" / "b hears a" is known from (BY_* bits, 0: not known) */
+	abHow: number;
+	baHow: number;
+	/** When a reported b / b reported a as missing (0: time not known); null: no such report */
+	abMissing: number | null;
+	baMissing: number | null;
+	/** One of the two reported the other as missing */
+	missing: boolean;
 	/** When it was last confirmed (the older direction of a two-way link); 0: time not known. */
 	seen: number;
-	old: boolean;
 };
 
 export type SurveyLine = {
@@ -120,8 +137,6 @@ export type SurveyFilter = {
 	unknown: boolean;
 	/** Draw the links between smoke detectors */
 	links: boolean;
-	/** Draw old links */
-	old: boolean;
 	/** Mark the weak spots */
 	mark: boolean;
 };
@@ -148,10 +163,6 @@ export function rssiClass(rssi: number): { name: string; color: string; width: n
 /** "3 min ago" for a time of the survey; the gateway had no clock for a time of 0. */
 export function seenText(time: number, nowMs: number = Date.now()): string {
 	return time > 0 ? formatAgo(new Date(time * 1000), nowMs) : 'time not known';
-}
-
-function isOld(time: number, nowS: number): boolean {
-	return time > 0 && nowS - time > OLD_AFTER_S;
 }
 
 /** Radio modules pass a frame on for their own alarm line only. */
@@ -182,10 +193,8 @@ export function stateText(m: SurveyModule): string {
 export function buildModel(
 	data: RadioSurveyData,
 	devices: GeniusDevice[],
-	alarmLines: AlarmLine[],
-	nowMs: number = Date.now()
+	alarmLines: AlarmLine[]
 ): SurveyModel {
-	const nowS = Math.floor(nowMs / 1000);
 	const surveyed = new Map(data.modules.map((m) => [m.sn >>> 0, m]));
 	const modules: SurveyModule[] = [];
 	const byId: Record<string, SurveyModule> = {};
@@ -219,6 +228,7 @@ export function buildModel(
 			known: true,
 			rssi,
 			rssiTime,
+			asked: heard?.asked ?? 0,
 			alarm: device.isAlarming,
 			faults: [...getCurrentSmokeDetectorFaults(device), ...getCurrentRadioModuleFaults(device)]
 		};
@@ -237,6 +247,7 @@ export function buildModel(
 			known: false,
 			rssi: heard.rssi !== undefined && heard.rssi < 0 ? heard.rssi : null,
 			rssiTime: heard.rssiTime ?? 0,
+			asked: heard.asked ?? 0,
 			alarm: false,
 			faults: []
 		};
@@ -246,28 +257,68 @@ export function buildModel(
 
 	// One link per pair, with both directions
 	const pairs = new Map<string, SurveyLink & { times: number[] }>();
+	/** The pair of a module and another one, and whether the module is its `a` */
+	const pairOf = (sn: number, otherSn: number): [SurveyLink & { times: number[] }, boolean] | null => {
+		const mine = String(sn >>> 0);
+		const other = String(otherSn >>> 0);
+		if (!byId[mine] || !byId[other] || mine === other) return null;
+		const first = sn >>> 0 < otherSn >>> 0;
+		const a = first ? mine : other;
+		const b = first ? other : mine;
+		let link = pairs.get(a + '-' + b);
+		if (!link) {
+			link = {
+				a,
+				b,
+				ab: false,
+				ba: false,
+				both: false,
+				abHow: 0,
+				baHow: 0,
+				abMissing: null,
+				baMissing: null,
+				missing: false,
+				seen: 0,
+				times: []
+			};
+			pairs.set(a + '-' + b, link);
+		}
+		return [link, first];
+	};
 	for (const heard of data.modules) {
-		const hearer = String(heard.sn >>> 0);
-		for (const [otherSn, time] of heard.hears ?? []) {
-			const other = String(otherSn >>> 0);
-			if (!byId[hearer] || !byId[other] || hearer === other) continue;
-			const first = heard.sn >>> 0 < otherSn >>> 0;
-			const a = first ? hearer : other;
-			const b = first ? other : hearer;
-			let link = pairs.get(a + '-' + b);
-			if (!link) {
-				link = { a, b, ab: false, ba: false, both: false, seen: 0, old: false, times: [] };
-				pairs.set(a + '-' + b, link);
+		for (const [otherSn, time, how] of heard.hears ?? []) {
+			const found = pairOf(heard.sn, otherSn);
+			if (!found) continue;
+			const [link, first] = found;
+			if (first) {
+				link.ab = true;
+				link.abHow = how ?? BY_PROBE;
+			} else {
+				link.ba = true;
+				link.baHow = how ?? BY_PROBE;
 			}
-			if (first) link.ab = true;
-			else link.ba = true;
 			link.times.push(time);
+		}
+	}
+	// A module is heard or missed, not both: a report of the radio link supervision ends the link
+	for (const heard of data.modules) {
+		for (const [otherSn, time] of heard.misses ?? []) {
+			const found = pairOf(heard.sn, otherSn);
+			if (!found) continue;
+			const [link, first] = found;
+			if (first && !link.ab) link.abMissing = time;
+			else if (!first && !link.ba) link.baMissing = time;
 		}
 	}
 	const links: SurveyLink[] = [...pairs.values()].map(({ times, ...link }) => {
 		const known = times.filter((t) => t > 0);
 		const seen = known.length === times.length && known.length ? Math.min(...known) : 0;
-		return { ...link, both: link.ab && link.ba, seen, old: isOld(seen, nowS) };
+		return {
+			...link,
+			both: link.ab && link.ba,
+			missing: link.abMissing !== null || link.baMissing !== null,
+			seen
+		};
 	});
 
 	// Alarm lines: those of the gateway, and those only an unknown module names
@@ -292,8 +343,16 @@ export function buildModel(
 	for (const line of lines) {
 		const run = data.runs.find((r) => r.line >>> 0 === line.id);
 		if (run) line.lastRun = { time: run.time, modules: run.modules, links: run.links };
+		// A line counts as surveyed once its modules asked each other. A passed-on packet or a report
+		// of the supervision tells about one pair only - too little to judge a whole line by.
 		line.surveyed =
-			!!run || links.some((l) => byId[l.a].lineId === line.id && byId[l.b].lineId === line.id);
+			!!run ||
+			links.some(
+				(l) =>
+					((l.abHow | l.baHow) & BY_PROBE) !== 0 &&
+					byId[l.a].lineId === line.id &&
+					byId[l.b].lineId === line.id
+			);
 	}
 
 	const places: Record<string, { x: number; y: number }> = {};
@@ -310,11 +369,13 @@ export function buildModel(
 /**
  * Weak spots of the alarm lines.
  *
- * A line passes an alarm on from module to module, so only fresh links in both directions between
+ * A line passes an alarm on from module to module, so only links in both directions between
  * modules of the same line count. Marked is a smoke detector
  * - whose alarm reaches no module the gateway hears,
- * - that has no link to its line, or
- * - without which its line falls apart.
+ * - that has no link to its line,
+ * - without which its line falls apart, or
+ * - that asked again and again who hears it in the last line test: a module asks until it gets
+ *   an answer.
  * Lines that were never surveyed are left alone: without a line test nothing is known about them.
  */
 export function weakSpots(model: SurveyModel): Record<string, string> {
@@ -322,7 +383,7 @@ export function weakSpots(model: SurveyModel): Record<string, string> {
 	const near: Record<string, string[]> = {};
 	modules.forEach((m) => (near[m.id] = []));
 	for (const link of links) {
-		if (link.both && !link.old && sameLine(byId[link.a], byId[link.b])) {
+		if (link.both && sameLine(byId[link.a], byId[link.b])) {
 			near[link.a].push(link.b);
 			near[link.b].push(link.a);
 		}
@@ -342,10 +403,15 @@ export function weakSpots(model: SurveyModel): Record<string, string> {
 		return seen;
 	};
 
+	const askedOften = (m: SurveyModule) =>
+		`Asked ${m.asked} times who hears it in the last line test: the other smoke detectors did not ` +
+		'answer it, or only after several tries.';
+
 	const weak: Record<string, string> = {};
 	for (const m of modules) {
 		const line = lineOf(model, m);
 		if (!line || !line.surveyed) continue;
+		if (m.asked >= ASKED_WEAK) weak[m.id] = askedOften(m); // unless a rule below says more
 
 		// its alarm has to reach a module the gateway hears, itself included
 		if (![...group(m.id, null)].some((id) => byId[id].rssi !== null)) {
@@ -384,7 +450,7 @@ export function buildView(model: SurveyModel, filter: SurveyFilter): SurveyView 
 	const byId: Record<string, SurveyModule> = {};
 	modules.forEach((m) => (byId[m.id] = m));
 	const all = model.links.filter((l) => byId[l.a] && byId[l.b]);
-	const links = filter.links ? all.filter((l) => filter.old || !l.old) : [];
+	const links = filter.links ? all : [];
 	const flagged: Record<string, string> = {};
 	if (filter.mark) {
 		for (const m of modules) if (model.weak[m.id]) flagged[m.id] = model.weak[m.id];
@@ -413,7 +479,7 @@ export function ringPositions(view: SurveyView): Record<string, { x: number; y: 
 	const near: Record<string, string[]> = {};
 	view.modules.forEach((m) => (near[m.id] = []));
 	for (const link of view.all) {
-		if (link.both && !link.old && sameLine(view.byId[link.a], view.byId[link.b])) {
+		if (link.both && sameLine(view.byId[link.a], view.byId[link.b])) {
 			near[link.a].push(link.b);
 			near[link.b].push(link.a);
 		}
@@ -508,13 +574,36 @@ export function nodeTip(view: SurveyView, id: string): string {
 	);
 }
 
+/**
+ * What is known about the direction nobody reported for a link heard one way only.
+ *
+ * After the modules asked each other, a missing direction means "does not hear". A packet passed
+ * on or a confirmation of the radio link supervision tells about its own direction only.
+ */
+export function otherWayKnown(link: SurveyLink): boolean {
+	return ((link.ab ? link.abHow : link.baHow) & BY_PROBE) !== 0;
+}
+
 export function linkTip(view: SurveyView, link: SurveyLink, nowMs: number = Date.now()): string {
 	const a = view.byId[link.a].name;
 	const b = view.byId[link.b].name;
-	const what = link.both
-		? `${a} and ${b} hear each other`
-		: (link.ab ? `${a} hears ${b}` : `${b} hears ${a}`) + ', not the other way round';
-	return `${what} - seen ${seenText(link.seen, nowMs)}`;
+	if (link.both) return `${a} and ${b} hear each other - seen ${seenText(link.seen, nowMs)}`;
+
+	const parts: string[] = [];
+	if (link.abMissing !== null)
+		parts.push(`${a} reported ${b} as missing (${seenText(link.abMissing, nowMs)})`);
+	if (link.baMissing !== null)
+		parts.push(`${b} reported ${a} as missing (${seenText(link.baMissing, nowMs)})`);
+	if (link.ab || link.ba) {
+		const hears = link.ab ? `${a} hears ${b}` : `${b} hears ${a}`;
+		const other = link.missing
+			? ''
+			: otherWayKnown(link)
+				? ', not the other way round'
+				: '; the other direction is not known';
+		parts.push(`${hears}${other} - seen ${seenText(link.seen, nowMs)}`);
+	}
+	return parts.join(' - ');
 }
 
 /** One line of numbers under the map. */
@@ -522,14 +611,16 @@ export function statsText(view: SurveyView): string {
 	const own = view.modules.filter((m) => m.known).length;
 	const unknown = view.modules.length - own;
 	const heard = view.modules.filter((m) => m.rssi !== null).length;
-	const oneWay = view.all.filter((l) => !l.both).length;
-	const old = view.all.filter((l) => l.old).length;
+	const linked = view.all.filter((l) => l.ab || l.ba);
+	const oneWay = linked.filter((l) => !l.both).length;
+	const missing = view.all.filter((l) => l.missing).length;
 	const marked = Object.keys(view.flagged).length;
 	return (
 		`${own} smoke detector${own === 1 ? '' : 's'}` +
 		(unknown ? ` + ${unknown} unknown` : '') +
-		` · the gateway hears ${heard} · ${view.all.length} link${view.all.length === 1 ? '' : 's'} between them` +
-		(view.all.length ? ` (${oneWay} in one direction only, ${old} old)` : '') +
+		` · the gateway hears ${heard} · ${linked.length} link${linked.length === 1 ? '' : 's'} between them` +
+		(linked.length ? ` (${oneWay} in one direction only)` : '') +
+		(missing ? ` · ${missing} reported missing` : '') +
 		(marked ? ` · ${marked} weak spot${marked === 1 ? '' : 's'}` : '')
 	);
 }

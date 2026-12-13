@@ -4,8 +4,10 @@ for administrators.
 
 Three made-up smoke detectors on two made-up alarm lines. Nothing is transmitted: the confirmation of the
 line test is aborted and the Signal Probe is never started. The arrangement of the map and the lock of
-Dev-GG are put back as they were found; its survey is not cleared. What the page shows of a survey - links,
-signal, weak spots - is tested with frames over the air (rf/test_radio_survey_radio.py covers the gateway).
+Dev-GG are put back as they were found; its survey is not cleared. What the page makes of a survey - links
+and what they are known from, reports of the radio link supervision, the count of questions, weak spots -
+is tested with an answer of the gateway that the test writes itself (`with_survey`); that the gateway
+collects it from frames over the air is the part of rf/test_radio_survey_radio.py.
 """
 import time
 
@@ -211,6 +213,146 @@ def test_matrix_has_a_row_per_smoke_detector(webui, page):
     page.wait_for_timeout(400)
     assert "Regression Survey Annex" in page.locator(DETAILS + " h3").inner_text()
     assert page.locator("label", has_text="Lock the arrangement").count() == 0, "the map controls go with the map"
+
+
+# -- what the page makes of a survey (the answer of the gateway is written by the test) --------------
+
+BY_PROBE, BY_FORWARD, BY_PRESENT = 1, 2, 4
+SEEN = int(time.time()) - 600
+
+
+def module(sn, hears=(), **more):
+    return dict({"sn": int(sn), "line": LINE_A, "seen": SEEN, "hears": [list(h) for h in hears]}, **more)
+
+
+def with_survey(webui, page, dev_gg, modules, line_test=False):
+    """Open the map with these modules as the survey of the gateway. The rest of the answer is Dev-GG's own."""
+    answer = dev_gg.get(SURVEY)
+    answer["modules"] = modules
+    answer["runs"] = [{"line": LINE_A, "time": SEEN, "modules": 2, "links": 2}] if line_test else []
+    page.unroute("**/rest/radio-survey")
+    page.route("**/rest/radio-survey", lambda route: route.fulfill(json=answer)
+               if route.request.method == "GET" else route.continue_())
+    open_map(webui, page)
+    page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_A))
+    page.wait_for_timeout(1200)
+
+
+@pytest.fixture
+def own_survey(page):
+    yield
+    page.unroute("**/rest/radio-survey")
+
+
+def edge(page):
+    """The link between Hall and Attic on the map, None if there is none."""
+    return page.evaluate("() => { const e = %s.edges('[kind = \"mm\"]'); return e.length ? e[0].data() : null; }" % CY)
+
+
+def flagged(page):
+    return page.evaluate(CY + ".nodes('[?flag]').map(n => n.data('label'))")
+
+
+def select(page, node):
+    page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, node)
+    page.wait_for_timeout(500)
+    return page.locator(DETAILS).inner_text()
+
+
+def test_two_smoke_detectors_that_hear_each_other(webui, page, dev_gg, own_survey):
+    with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_PROBE)], rssi=-60, rssiTime=SEEN, asked=1),
+                                      module(ATTIC, [(HALL, SEEN, BY_PROBE)], asked=1)], line_test=True)
+    link = edge(page)
+    assert link and not link["oneWay"] and not link["missing"]
+    assert "hear each other" in link["tip"]
+    assert flagged(page) == []
+    assert "Asked once" in select(page, HALL)
+    assert page.locator("[data-testid=survey-not-surveyed]").count() == 0
+    assert webui.errors == []
+
+
+def test_passed_on_packet_tells_one_direction_only(webui, page, dev_gg, own_survey):
+    """Hall passed a packet of Attic on: it hears Attic. Nobody asked the other way, and the line was not surveyed."""
+    with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_FORWARD)], rssi=-60, rssiTime=SEEN),
+                                      module(ATTIC)])
+    link = edge(page)
+    assert link and link["oneWay"] and not link["missing"]
+    assert "Regression Survey Hall hears Regression Survey Attic" in link["tip"]
+    assert "the other direction is not known" in link["tip"] and "not the other way round" not in link["tip"]
+    assert "other direction not known" in select(page, HALL)
+    assert flagged(page) == [], "one packet says too little to judge a line by"
+    assert "Regression Survey House" in page.locator("[data-testid=survey-not-surveyed]").inner_text()
+
+
+def test_question_without_an_answer_is_one_direction_for_sure(webui, page, dev_gg, own_survey):
+    with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_PROBE)], rssi=-60, rssiTime=SEEN),
+                                      module(ATTIC)], line_test=True)
+    assert "not the other way round" in edge(page)["tip"]
+    assert sorted(flagged(page)) == ["Regression Survey Attic", "Regression Survey Hall"], \
+        "an alarm is passed on over links in both directions only"
+
+
+def test_reported_missing_link_is_drawn_and_named(webui, page, dev_gg, own_survey):
+    """Radio link supervision: Hall reported Attic as missing, Attic still hears Hall."""
+    with_survey(webui, page, dev_gg, [module(HALL, misses=[[int(ATTIC), SEEN]], rssi=-60, rssiTime=SEEN),
+                                      module(ATTIC, [(HALL, SEEN, BY_PROBE)])], line_test=True)
+    link = edge(page)
+    assert link and link["missing"]
+    assert "Regression Survey Hall reported Regression Survey Attic as missing" in link["tip"]
+    assert "Regression Survey Attic hears Regression Survey Hall" in link["tip"]
+    assert page.evaluate(CY + ".edges('[?missing]')[0].style('line-style')") == "dashed"
+    assert "1 reported missing" in page.locator(STATS).inner_text()
+    hall = select(page, HALL)
+    assert "REPORTED AS MISSING (1)" in hall.upper() and "IS HEARD ONLY BY (1)" in hall.upper()
+    assert "REPORTED MISSING BY (1)" in select(page, ATTIC).upper()
+    assert sorted(flagged(page)) == ["Regression Survey Attic", "Regression Survey Hall"]
+
+    page.locator("select[aria-label='View']").select_option("matrix")
+    page.wait_for_timeout(800)
+    cells = page.locator("table.matrix td.missing")
+    assert cells.count() == 1 and "reported Regression Survey Attic as missing" in cells.first.get_attribute("title")
+
+
+def test_link_that_was_only_ever_reported_missing(webui, page, dev_gg, own_survey):
+    """Nothing was heard of Attic but the report about it: it is on the map, with the broken link."""
+    with_survey(webui, page, dev_gg, [module(HALL, misses=[[int(ATTIC), 0]], rssi=-60, rssiTime=SEEN),
+                                      {"sn": int(ATTIC), "seen": 0, "hears": []}])
+    link = edge(page)
+    assert link and link["missing"] and "time not known" in link["tip"]
+    assert "0 links between them" in page.locator(STATS).inner_text()
+
+
+def test_present_answer_is_a_link(webui, page, dev_gg, own_survey):
+    with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_PRESENT)], rssi=-60, rssiTime=SEEN),
+                                      module(ATTIC, [(HALL, SEEN, BY_FORWARD | BY_PROBE)])])
+    link = edge(page)
+    assert link and not link["oneWay"] and "hear each other" in link["tip"]
+
+
+def test_smoke_detector_that_asked_again_and_again_is_a_weak_spot(webui, page, dev_gg, own_survey):
+    with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_PROBE)], rssi=-60, rssiTime=SEEN, asked=2),
+                                      module(ATTIC, [(HALL, SEEN, BY_PROBE)], asked=5)], line_test=True)
+    assert flagged(page) == ["Regression Survey Attic"], "asking twice can be a collision, five times is none"
+    attic = select(page, ATTIC)
+    assert "Weak spot: Asked 5 times who hears it in the last line test" in attic
+    assert "Asked 2 times" in select(page, HALL)
+
+
+def test_links_do_not_go_old(webui, page, dev_gg, own_survey):
+    """A link seen a year ago is a link: a survey does not have to be repeated every few weeks."""
+    long_ago = SEEN - 365 * 24 * 3600
+    with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, long_ago, BY_PROBE)], rssi=-60, rssiTime=long_ago),
+                                      module(ATTIC, [(HALL, long_ago, BY_PROBE)])], line_test=True)
+    link = edge(page)
+    assert link and not link["oneWay"] and "old" not in link
+    assert page.evaluate(CY + ".edges().filter(e => Number(e.style('opacity')) < 1).length") == 0
+    assert flagged(page) == []
+    assert page.locator("label", has_text="Old links").count() == 0
+    assert "old" not in page.locator(STATS).inner_text()
+    page.locator("button[aria-label='About the radio survey']").click()
+    page.wait_for_timeout(300)
+    assert page.get_by_text("30 days").count() == 0
+    page.keyboard.press("Escape")
 
 
 def test_line_test_needs_an_alarm_line_and_asks_first(webui, page, dev_gg):

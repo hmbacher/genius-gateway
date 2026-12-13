@@ -69,13 +69,15 @@ def _next_sequence():
     return next(_sequence) & 0xFF
 
 
-def status_change(device_id, set_mask=0, cleared_mask=0, line=testdata.TEST_LINE, code=0, sender=None):
+def status_change(device_id, set_mask=0, cleared_mask=0, line=testdata.TEST_LINE, code=0, sender=None, hops=0):
     """Status change of a made-up smoke detector, sent by its own radio module (36 bytes) - or forwarded
-    by the module `sender`. `code` is the line code (rotary position) of the modules."""
+    by the module `sender`. `code` is the line code (rotary position) of the modules. `hops` is how often
+    the copy was passed on: a real copy of `sender` has at least 1, and only one with exactly 1 tells that
+    `sender` received the frame from its originator."""
     module = module_of(device_id)
     frame = (bytes([0x02, 0xCC, 0x18, code]) + b"\xff\xff\xff\xff" + bytes([code]) + struct.pack(">I", module)
              + bytes([code]) + struct.pack(">I", sender or module) + struct.pack(">I", line)
-             + bytes([0x0F, _next_sequence(), 0x48, 0x00, FAMILY_STATUS, 0x00])
+             + bytes([0x0F - hops, _next_sequence(), 0x48, 0x00, FAMILY_STATUS, 0x00])
              + struct.pack("<HH", set_mask, cleared_mask) + struct.pack("<I", detector_of(device_id)))
     assert len(frame) == 36
     return frame

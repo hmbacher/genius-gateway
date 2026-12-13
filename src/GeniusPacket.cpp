@@ -190,7 +190,9 @@ bool genius_analyze_packet(const uint8_t *data, size_t length, genius_packet_t *
         out->sender_id = readU32BE(data, DATAPOS_GENERAL_SENDER_RADIO_MODULE_ID);
         out->line_id = readU32BE(data, DATAPOS_GENERAL_LINE_ID);
         out->origin_line_code = data[DATAPOS_GENERAL_ORIGIN_LINE_CODE]; // not changed by forwarding
+        out->sender_line_code = data[DATAPOS_GENERAL_SENDER_LINE_CODE];
         out->hops = HOPS_FIRST - data[DATAPOS_GENERAL_HOPS];
+        out->sequence = data[DATAPOS_GENERAL_SEQUENCE];
     }
 
     return true;

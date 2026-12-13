@@ -272,7 +272,23 @@ export function mapStyle(palette: MapPalette, icons: MapIcons): StylesheetJson {
 				'arrow-scale': 0.9
 			}
 		},
-		{ selector: 'edge[?old]', style: { opacity: 0.35 } },
+		// reported missing by the radio link supervision: the link is gone, a cross sits on it
+		{
+			selector: 'edge[?missing]',
+			style: {
+				'line-style': 'dashed',
+				'line-color': palette.red,
+				'target-arrow-shape': 'none',
+				width: 2,
+				label: '\u2715',
+				'font-size': 13,
+				'font-weight': 'bold',
+				color: palette.red,
+				'text-background-color': palette.surface,
+				'text-background-opacity': 1,
+				'text-background-padding': 1
+			}
+		},
 		{
 			selector: 'edge[kind = "gw"]',
 			style: {
@@ -304,7 +320,6 @@ export function mapElements(
 	places: Record<string, { x: number; y: number }>,
 	nowMs: number = Date.now()
 ): MapElement[] {
-	const nowS = nowMs / 1000;
 	const elements: MapElement[] = [
 		{
 			group: 'nodes',
@@ -339,7 +354,6 @@ export function mapElements(
 				color: signal.color,
 				width: signal.width,
 				label: String(m.rssi),
-				old: m.rssiTime > 0 && nowS - m.rssiTime > 30 * 24 * 3600,
 				tip: `Gateway hears ${m.name} at ${m.rssi} dBm (${signal.name})`
 			}
 		});
@@ -356,7 +370,7 @@ export function mapElements(
 				target,
 				kind: 'mm',
 				oneWay: !link.both,
-				old: link.old,
+				missing: link.missing,
 				tip: linkTip(view, link, nowMs)
 			}
 		});

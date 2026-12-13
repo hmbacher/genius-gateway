@@ -6,6 +6,9 @@ the simulator, each of a made-up radio module to another made-up one - never the
 modules in range would answer. Real modules that happen to talk during the test are counted by the gateway as
 well: counts are compared as "at least", and only the made-up modules are looked at.
 
+What the survey takes from other frames comes after the line test: a status change that a module passes on, and
+the reports of the radio link supervision - one module misses another, one still hears it.
+
 The made-up modules are taken out of the survey afterwards. The survey of Dev-GG is not cleared.
 """
 import time
@@ -34,7 +37,20 @@ def survey_of(dev_gg):
 
 
 def hears(module):
-    return sorted(sn for sn, _ in module["hears"] if sim.is_made_up_module(sn))
+    return sorted(link[0] for link in module["hears"] if sim.is_made_up_module(link[0]))
+
+
+def misses(module):
+    return sorted(link[0] for link in module.get("misses", []) if sim.is_made_up_module(link[0]))
+
+
+def known_from(module, serial):
+    """What the link to `serial` is known from (1 answer to a question, 2 passed-on packet, 4 supervision), 0: no link."""
+    return next((link[2] for link in module["hears"] if link[0] == serial), 0)
+
+
+def module_now(dev_gg, device_id):
+    return survey_of(dev_gg)[0][sim.module_of(device_id)]
 
 
 def phase(events, name, since=0.0, timeout=15):
@@ -145,8 +161,9 @@ def test_gateway_keeps_how_well_it_heard_the_modules_it_heard_itself(guided):
 def test_times_are_the_time_of_the_test(guided):
     for module in guided["during"].values():
         assert abs(module["seen"] - guided["started"]) < 120
-        for _, when in module["hears"]:
+        for _, when, source in module["hears"]:
             assert abs(when - guided["started"]) < 120
+            assert source == 1, "known from an answer to the question"
 
 
 def test_stop_ends_the_test_on_air_and_says_what_was_heard(guided):
@@ -209,6 +226,58 @@ def test_answer_to_a_signal_probe_gives_signal_and_alarm_line(dev_gg, simulator,
     assert hears(module) == [sim.module_of(ONE)], "what it hears is kept"
 
 
+def test_module_that_passes_a_packet_on_hears_its_sender(dev_gg, simulator, guided):
+    """A copy that went through one hand tells who received the original. One that went through two does not."""
+    one, later = sim.module_of(ONE), sim.module_of(LATER)
+    simulator.send(sim.status_change(ONE, cleared_mask=sim.BATTERY_LOW, line=LINE, code=CODE, sender=later, hops=1),
+                   "Survey: LATER passes a packet of ONE on", settle=1)
+    assert wait_for(lambda: known_from(module_now(dev_gg, LATER), one) == 2, timeout=15)
+    assert known_from(module_now(dev_gg, ONE), later) == 0, "nothing about the other direction"
+
+    simulator.send(sim.status_change(TWO, cleared_mask=sim.BATTERY_LOW, line=LINE, code=CODE, sender=later, hops=2),
+                   "Survey: LATER passes a copy of a packet of TWO on", settle=3)
+    assert known_from(module_now(dev_gg, LATER), sim.module_of(TWO)) == 1, "still known from its answer only"
+
+
+def test_reported_missing_ends_a_link_until_it_is_heard_again(dev_gg, simulator, guided):
+    unknown, later = sim.module_of(UNKNOWN), sim.module_of(LATER)
+    simulator.send(sim.who_hears_me_response(UNKNOWN, LATER, CODE), "Survey: UNKNOWN hears LATER", settle=1)
+    assert wait_for(lambda: known_from(module_now(dev_gg, UNKNOWN), later) == 1, timeout=15)
+
+    with EventStream(dev_gg, "radio-survey") as events:
+        time.sleep(1)
+        t = time.time()
+        simulator.send(sim.module_missing(unknown, later, line=LINE, code=CODE), "Survey: UNKNOWN misses LATER",
+                       settle=1)
+        assert wait_for(lambda: misses(module_now(dev_gg, UNKNOWN)) == [later], timeout=15)
+        changed = phase(events, "changed", since=t, timeout=10)
+    module = module_now(dev_gg, UNKNOWN)
+    assert later not in hears(module) and sim.module_of(ONE) in hears(module), "the other links stay"
+    assert abs(module["misses"][0][1] - time.time()) < 600
+    assert changed is not None
+
+    simulator.send(sim.who_hears_me_response(UNKNOWN, LATER, CODE), "Survey: UNKNOWN hears LATER again", settle=1)
+    assert wait_for(lambda: known_from(module_now(dev_gg, UNKNOWN), later) == 1, timeout=15)
+    assert misses(module_now(dev_gg, UNKNOWN)) == []
+
+
+def test_module_never_heard_can_be_reported_missing(dev_gg, simulator, guided):
+    unknown, later = sim.module_of(UNKNOWN), sim.module_of(LATER)
+    assert known_from(module_now(dev_gg, LATER), unknown) == 0
+    simulator.send(sim.module_missing(later, unknown, line=LINE, code=CODE), "Survey: LATER misses UNKNOWN", settle=1)
+    assert wait_for(lambda: misses(module_now(dev_gg, LATER)) == [unknown], timeout=15)
+    assert unknown not in hears(module_now(dev_gg, LATER))
+
+
+def test_module_that_still_hears_the_missing_one_says_so(dev_gg, simulator, guided):
+    """The answer to a report: a link known from the radio link supervision, added to what was known before."""
+    unknown, later = sim.module_of(UNKNOWN), sim.module_of(LATER)
+    simulator.send(sim.module_present(unknown, later, line=LINE, code=CODE), "Survey: UNKNOWN hears LATER (supervision)",
+                   settle=1)
+    assert wait_for(lambda: known_from(module_now(dev_gg, UNKNOWN), later) == 1 | 4, timeout=15)
+    assert misses(module_now(dev_gg, LATER)) == [unknown], "the report of the other one stays"
+
+
 def test_survey_survives_a_restart(dev_gg, guided):
     before, _ = survey_of(dev_gg)
     assert len(before) == 4
@@ -217,6 +286,8 @@ def test_survey_survives_a_restart(dev_gg, guided):
     assert set(after) == set(before)
     for serial, module in before.items():
         assert hears(after[serial]) == hears(module), serial
+        assert misses(after[serial]) == misses(module), serial
+        assert [link[2] for link in after[serial]["hears"]] == [link[2] for link in module["hears"]], serial
         for key in ("rssi", "rssiTime", "line", "code"):
             assert after[serial].get(key) == module.get(key), (serial, key)
     assert [run for run in answer["runs"] if run["line"] == LINE], "the last test of the line is kept"
@@ -231,6 +302,8 @@ def test_forgotten_module_is_gone_with_its_links(dev_gg, guided):
         changed = phase(events, "changed", since=t, timeout=10)
     modules, _ = survey_of(dev_gg)
     assert sim.module_of(ONE) not in modules
-    assert hears(modules[sim.module_of(TWO)]) == [] and hears(modules[sim.module_of(UNKNOWN)]) == []
-    assert hears(modules[sim.module_of(LATER)]) == [sim.module_of(TWO)], "the links of the others stay"
+    assert hears(modules[sim.module_of(TWO)]) == []
+    assert hears(modules[sim.module_of(UNKNOWN)]) == [sim.module_of(LATER)], "the links of the others stay"
+    assert hears(modules[sim.module_of(LATER)]) == [sim.module_of(TWO)]
+    assert misses(modules[sim.module_of(LATER)]) == [sim.module_of(UNKNOWN)]
     assert changed is not None
