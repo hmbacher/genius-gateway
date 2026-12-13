@@ -522,22 +522,8 @@
 				<span class="flex items-center gap-2">
 					Radio Survey
 					<InfoPopover label="About the radio survey">
-						<p>
-							The map shows how well the gateway and each smoke detector hear each other, and which
-							smoke detectors hear each other.
-						</p>
-						<p class="mt-2">
-							<strong>Find smoke detectors</strong> runs a silent Signal Probe, then a line test of each
-							alarm line you choose. The smoke detectors of a tested line signal the test audibly.
-						</p>
-						<p class="mt-2">
-							The map also grows by itself: a smoke detector that passes a packet on hears its sender,
-							and smoke detectors with radio link supervision report the ones they miss.
-						</p>
-						<p class="mt-2">
-							Select a smoke detector to see what it hears. Drag it to place it: the arrangement is stored
-							in the gateway.
-						</p>
+						<p>Which smoke detectors hear each other, and how well the gateway hears them.</p>
+						<p class="mt-2">Select a smoke detector for details, drag it to move it.</p>
 					</InfoPopover>
 				</span>
 			{/snippet}
