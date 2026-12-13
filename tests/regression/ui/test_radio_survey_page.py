@@ -335,6 +335,7 @@ def test_smoke_detector_that_asked_again_and_again_is_a_weak_spot(webui, page, d
     assert flagged(page) == ["Regression Survey Attic"], "asking twice can be a collision, five times is none"
     attic = select(page, ATTIC)
     assert "Weak spot: Asked 5 times who hears it in the last line test" in attic
+    assert attic.count("Asked 5 times") == 1, "said once"
     assert "Asked 2 times" in select(page, HALL)
 
 

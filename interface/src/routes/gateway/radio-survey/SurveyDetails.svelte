@@ -88,7 +88,7 @@
 			<span class="dot" style="background: {WEAK_RING}"></span>Weak spot: {view.flagged[module.id]}
 		</div>
 	{/if}
-	{#if module.asked > 0}
+	{#if module.asked > 0 && !view.flagged[module.id]?.startsWith('Asked ')}
 		<div class="text-base-content/60 mt-1">
 			Asked {module.asked === 1 ? 'once' : `${module.asked} times`} who hears it in the last line test
 		</div>
