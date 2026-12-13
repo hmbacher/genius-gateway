@@ -41,7 +41,7 @@
 
 		<span class="sym"
 			><img
-				class="ring"
+				class="disc"
 				src={icons.detector}
 				alt=""
 				style="border: {ICON_LINE}px solid {palette.node}"
@@ -50,7 +50,7 @@
 
 		<!-- The dashed ring is drawn: as a border of this size the dashes run into a line -->
 		<span class="sym"
-			><img class="ring" src={icons.unknown} alt="" style="border: {ICON_LINE}px solid transparent" /><svg
+			><img class="disc" src={icons.unknown} alt="" style="border: {ICON_LINE}px solid transparent" /><svg
 				class="dashes"
 				width="26"
 				height="26"
@@ -73,7 +73,7 @@
 
 		<span class="sym"
 			><img
-				class="ring"
+				class="disc"
 				src={icons.alarm}
 				alt=""
 				style="border: {ALARM_RING}px solid {palette.red}; background: {palette.alarmFill}"
@@ -82,7 +82,7 @@
 
 		<span class="sym"
 			><img
-				class="ring"
+				class="disc"
 				src={icons.detector}
 				alt=""
 				style="border: {FAULT_RING}px solid {palette.red}"
@@ -92,7 +92,7 @@
 		{#if marks}
 			<span class="sym"
 				><img
-					class="ring"
+					class="disc"
 					src={icons.detector}
 					alt=""
 					style="border: {ICON_LINE}px solid {palette.node}; box-shadow: 0 0 0 3px {WEAK_RING}"
@@ -109,11 +109,23 @@
 		{/if}
 
 		<svg width="40" height="14"><line x1="2" y1="7" x2="38" y2="7" stroke="#0aac23" stroke-width="4" /></svg
-		><span>Gateway hears it well (-70 dBm or better)</span>
+		><span
+			><span class="tooltip tooltip-top cursor-help" data-tip="The gateway hears the smoke detector at -70 dBm or better"
+				>Good connection</span
+			></span
+		>
 		<svg width="40" height="14"><line x1="2" y1="7" x2="38" y2="7" stroke="#e0a100" stroke-width="3" /></svg
-		><span>Fair (-70 to -80 dBm)</span>
+		><span
+			><span class="tooltip tooltip-top cursor-help" data-tip="The gateway hears the smoke detector at -70 to -80 dBm"
+				>Fair connection</span
+			></span
+		>
 		<svg width="40" height="14"><line x1="2" y1="7" x2="38" y2="7" stroke="#dc3c3d" stroke-width="2" /></svg
-		><span>Weak (below -80 dBm)</span>
+		><span
+			><span class="tooltip tooltip-top cursor-help" data-tip="The gateway hears the smoke detector below -80 dBm"
+				>Weak connection</span
+			></span
+		>
 		<svg width="40" height="14"
 			><line x1="2" y1="7" x2="38" y2="7" stroke={palette.link} stroke-width="1.5" /></svg
 		><span>Two smoke detectors hear each other</span>
@@ -182,7 +194,8 @@
 		display: flex;
 		justify-content: center;
 	}
-	img.ring {
+	/* Not "ring": that is a class of the style library, and it draws a dark line around the symbol */
+	img.disc {
 		width: 26px;
 		height: 26px;
 		padding: 4px;

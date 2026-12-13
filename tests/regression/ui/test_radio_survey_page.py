@@ -171,7 +171,7 @@ def test_legend_labels_are_short_and_the_rest_is_behind_info_icons(webui, page):
     labels = [line.strip() for line in legend.inner_text().splitlines() if line.strip()]
     assert labels == ["Legend", "Gateway", "Registered smoke detector", "Unknown smoke detector",
                       "Smoke detector in alarm", "Smoke detector with a fault", "Weak spot",
-                      "Gateway hears it well (-70 dBm or better)", "Fair (-70 to -80 dBm)", "Weak (below -80 dBm)",
+                      "Good connection", "Fair connection", "Weak connection",
                       "Two smoke detectors hear each other", "Heard in this direction only", "Reported missing"]
     assert legend.bounding_box()["height"] < 240, "no label takes more than a line on a wide screen"
     assert "not registered" in info(page, LEGEND, "About unknown smoke detectors")
@@ -181,6 +181,12 @@ def test_legend_labels_are_short_and_the_rest_is_behind_info_icons(webui, page):
     assert page.locator(INFO_TEXT).count() == 0
     # the ring of an unknown smoke detector is dashed, on the map and in the legend
     assert legend.locator("svg.dashes circle").get_attribute("stroke-dasharray")
+    # the signal strength behind a quality is a tooltip
+    tips = legend.locator("[data-tip]").evaluate_all("els => els.map(e => e.dataset.tip)")
+    assert [("-70 dBm or better" in tips[0]), ("-70 to -80 dBm" in tips[1]), ("below -80 dBm" in tips[2])] == [True] * 3, tips
+    # no line around a symbol but its own (a class named like one of the style library drew one)
+    shadows = legend.locator("img.disc").evaluate_all("els => els.map(e => getComputedStyle(e).boxShadow)")
+    assert sum(1 for shadow in shadows if shadow != "none") == 1, shadows  # the weak spot has its amber ring
 
 
 def test_settings_look_like_the_other_forms(webui, page):
