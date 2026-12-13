@@ -337,6 +337,47 @@ def test_details_can_be_moved_by_hand(webui, page):
     assert details.get_attribute("data-place") not in (None, "manual")
 
 
+CUT_OFF = """() => {
+  const cy = document.querySelector("[aria-label='Radio map']")._cyreg.cy;
+  return cy.nodes().filter(n => { const b = n.renderedBoundingBox({includeLabels: true});
+    return b.x1 < 0 || b.y1 < 0 || b.x2 > cy.width() || b.y2 > cy.height(); }).map(n => n.id());
+}"""
+
+
+def test_page_follows_the_window_in_both_directions(webui, page):
+    """The map grew with a wider window and then kept that width: the page scrolled sideways."""
+    def state():
+        page.wait_for_timeout(1200)
+        return (page.locator(STAGE).bounding_box()["width"],
+                page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"))
+
+    open_map(webui, page, settings=False)
+    try:
+        page.set_viewport_size({"width": 1300, "height": 1100})
+        narrow, _ = state()
+        page.set_viewport_size({"width": 1800, "height": 1100})
+        wide, _ = state()
+        assert wide > narrow + 100
+        page.set_viewport_size({"width": 1300, "height": 1100})
+        again, overflow = state()
+        assert again == narrow, "the map is as wide as before the window grew"
+        assert overflow <= 1, "the page scrolls sideways by %d px" % overflow
+        assert page.evaluate(CUT_OFF) == [], "the map shows all of it at the new size"
+
+        # a view somebody chose is left alone
+        box = page.locator(MAP).bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.wheel(0, -300)
+        page.wait_for_timeout(600)
+        zoom = page.evaluate(CY + ".zoom()")
+        page.set_viewport_size({"width": 1100, "height": 1100})
+        state()
+        assert page.evaluate(CY + ".zoom()") == zoom
+    finally:
+        page.set_viewport_size({"width": 1500, "height": 1100})
+        page.wait_for_timeout(800)
+
+
 def test_matrix_has_a_row_per_smoke_detector(webui, page):
     open_map(webui, page)
     page.locator("select[aria-label='View']").select_option("matrix")

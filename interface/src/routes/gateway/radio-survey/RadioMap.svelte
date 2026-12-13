@@ -30,6 +30,7 @@
 	let { view, selected, locked, fitRequest, onSelect, onMoved, onHighlight }: Props = $props();
 
 	let container = $state<HTMLDivElement>();
+	let frame = $state<HTMLDivElement>();
 	let library = $state<typeof cytoscape>();
 	let palette = $state<MapPalette>();
 	let tip = $state({ show: false, text: '', x: 0, y: 0 });
@@ -64,7 +65,7 @@
 	let shownNodes = '';
 	let darkQuery: MediaQueryList | undefined;
 
-	const readPalette = () => (palette = currentPalette(container?.parentElement));
+	const readPalette = () => (palette = currentPalette(frame?.parentElement));
 
 	onMount(async () => {
 		readPalette();
@@ -136,6 +137,25 @@
 		highlightTimer = setTimeout(reportHighlight, 200);
 	}
 
+	// Zoom and pan as the last fit left them. As long as nobody changed them, the map is fitted
+	// again when its size changes - a narrower window then shows all of it, not a cut-off part.
+	let fitted: { zoom: number; x: number; y: number } | null = null;
+
+	function fit(instance: Core) {
+		instance.fit(undefined, 40);
+		fitted = { zoom: instance.zoom(), x: instance.pan().x, y: instance.pan().y };
+	}
+
+	function fitAgain(instance: Core) {
+		if (!fitted || !container?.clientWidth || !container.clientHeight) return;
+		const pan = instance.pan();
+		const untouched =
+			Math.abs(instance.zoom() - fitted.zoom) < 1e-6 &&
+			Math.abs(pan.x - fitted.x) < 0.5 &&
+			Math.abs(pan.y - fitted.y) < 0.5;
+		if (untouched) fit(instance);
+	}
+
 	// The map is drawn anew whenever what it shows or the design changes
 	$effect(() => {
 		if (!library || !container || !palette) return;
@@ -150,13 +170,14 @@
 		const instance = library({
 			container,
 			elements: mapElements(current, places),
-			layout: { name: 'preset', fit: !viewport, padding: 40 },
+			layout: { name: 'preset', fit: false },
 			style: mapStyle(palette, buildIcons(palette)),
 			minZoom: 0.2,
 			maxZoom: 3,
 			autoungrabify: untrack(() => locked)
 		});
 		if (viewport) instance.viewport(viewport);
+		else fit(instance);
 
 		instance.on('tap', (event: EventObject) => {
 			const target = event.target;
@@ -187,6 +208,7 @@
 			}
 		});
 		instance.on('pan zoom drag', () => (tip.show = false));
+		instance.on('resize', () => fitAgain(instance));
 		instance.on('pan zoom resize', highlightChanged);
 		instance.on('position', 'node', highlightChanged);
 
@@ -205,13 +227,17 @@
 	});
 
 	$effect(() => {
-		if (fitRequest > 0) cy?.fit(undefined, 40);
+		if (fitRequest > 0 && cy) fit(cy);
 	});
 </script>
 
-<!-- Sized by height/width: the graph library sets `position: relative` on its container, which
-     would undo a size given by `absolute inset-0` -->
-<div bind:this={container} class="h-full w-full" role="img" aria-label="Radio map"></div>
+<!-- The frame takes the map out of the flow, as the matrix is: the drawing has a fixed width in
+     pixels, and in the flow the card would grow with the window and never shrink again. The map
+     itself is sized by height/width: the graph library sets `position: relative` on its container,
+     which would undo a size given by `absolute inset-0` -->
+<div bind:this={frame} class="absolute inset-0">
+	<div bind:this={container} class="h-full w-full" role="img" aria-label="Radio map"></div>
+</div>
 {#if loadError}
 	<p class="text-error absolute inset-0 p-6 text-sm">The map could not be loaded. The matrix shows the same data.</p>
 {/if}
