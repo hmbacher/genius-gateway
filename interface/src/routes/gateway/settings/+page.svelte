@@ -161,15 +161,18 @@
 							<span class="font-medium">Alarming</span>
 						</span>
 					</div>
-					<div class="flex items-center w-full">
-						<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('alert_on_unknown_detectors') ? 'w-1 mr-2' : 'w-0'}"></div>
-						<label class="label cursor-pointer flex-1 justify-between items-center whitespace-normal">
-							<div class="flex items-center gap-1 min-w-0 mr-4">
-								<span>Process alerts from unknown smoke detectors</span>
-								<DirtyMarker dirty={f.isDirty('alert_on_unknown_detectors')} onrevert={() => f.revert('alert_on_unknown_detectors')} />
-							</div>
-							<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.alert_on_unknown_detectors} />
-						</label>
+					<!-- "fieldset" as in the other forms: it sets the size of the labels -->
+					<div class="fieldset gap-2 py-0">
+						<div class="flex items-center w-full">
+							<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('alert_on_unknown_detectors') ? 'w-1 mr-2' : 'w-0'}"></div>
+							<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
+								<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.alert_on_unknown_detectors} />
+								<div class="flex items-center gap-2 min-w-0">
+									<span>Process alerts from unknown smoke detectors</span>
+									<DirtyMarker dirty={f.isDirty('alert_on_unknown_detectors')} onrevert={() => f.revert('alert_on_unknown_detectors')} />
+								</div>
+							</label>
+						</div>
 					</div>
 					<div class="divider my-2"></div>
 				</div>
@@ -180,35 +183,38 @@
 							<span class="font-medium">Alarm lines</span>
 						</span>
 					</div>
-					<div class="flex items-center w-full">
-						<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_commissioning_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
-						<label class="label cursor-pointer flex-1 justify-between items-center whitespace-normal">
-							<div class="flex items-center gap-1 min-w-0 mr-4">
-								<span>Add alarm line ID of received <em>comissioning</em> packets automatically</span>
-								<DirtyMarker dirty={f.isDirty('add_alarm_line_from_commissioning_packet')} onrevert={() => f.revert('add_alarm_line_from_commissioning_packet')} />
-							</div>
-							<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_commissioning_packet} />
-						</label>
-					</div>
-					<div class="flex items-center w-full">
-						<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_alarm_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
-						<label class="label cursor-pointer flex-1 justify-between items-center whitespace-normal">
-							<div class="flex items-center gap-1 min-w-0 mr-4">
-								<span>Add alarm line ID of received <em>alarming/silencing</em> packets automatically</span>
-								<DirtyMarker dirty={f.isDirty('add_alarm_line_from_alarm_packet')} onrevert={() => f.revert('add_alarm_line_from_alarm_packet')} />
-							</div>
-							<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_alarm_packet} />
-						</label>
-					</div>
-					<div class="flex items-center w-full">
-						<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_line_test_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
-						<label class="label cursor-pointer flex-1 justify-between items-center whitespace-normal">
-							<div class="flex items-center gap-1 min-w-0 mr-4">
-								<span>Add alarm line ID of received <em>line test</em> packets automatically</span>
-								<DirtyMarker dirty={f.isDirty('add_alarm_line_from_line_test_packet')} onrevert={() => f.revert('add_alarm_line_from_line_test_packet')} />
-							</div>
-							<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_line_test_packet} />
-						</label>
+					<!-- "fieldset" as in the other forms: it sets the size of the labels -->
+					<div class="fieldset gap-2 py-0">
+						<div class="flex items-center w-full">
+							<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_commissioning_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
+							<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
+								<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_commissioning_packet} />
+								<div class="flex items-center gap-2 min-w-0">
+									<span>Add alarm line ID of received <em>comissioning</em> packets automatically</span>
+									<DirtyMarker dirty={f.isDirty('add_alarm_line_from_commissioning_packet')} onrevert={() => f.revert('add_alarm_line_from_commissioning_packet')} />
+								</div>
+							</label>
+						</div>
+						<div class="flex items-center w-full">
+							<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_alarm_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
+							<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
+								<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_alarm_packet} />
+								<div class="flex items-center gap-2 min-w-0">
+									<span>Add alarm line ID of received <em>alarming/silencing</em> packets automatically</span>
+									<DirtyMarker dirty={f.isDirty('add_alarm_line_from_alarm_packet')} onrevert={() => f.revert('add_alarm_line_from_alarm_packet')} />
+								</div>
+							</label>
+						</div>
+						<div class="flex items-center w-full">
+							<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_line_test_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
+							<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
+								<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_line_test_packet} />
+								<div class="flex items-center gap-2 min-w-0">
+									<span>Add alarm line ID of received <em>line test</em> packets automatically</span>
+									<DirtyMarker dirty={f.isDirty('add_alarm_line_from_line_test_packet')} onrevert={() => f.revert('add_alarm_line_from_line_test_packet')} />
+								</div>
+							</label>
+						</div>
 					</div>
 				</div>
 				<div class="divider my-2"></div>

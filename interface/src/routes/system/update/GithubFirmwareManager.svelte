@@ -171,15 +171,16 @@
 			</div>
 		{:else}
 			{#if hasIncompatible}
-				<div class="form-control">
-					<label class="label cursor-pointer justify-start gap-4">
+				<!-- "fieldset" as in the other forms: it sets the size of the labels -->
+				<div class="fieldset py-0">
+					<label class="label cursor-pointer justify-start gap-2 items-center">
 						<input
 							type="checkbox"
-							class="toggle toggle-primary"
+							class="toggle toggle-primary shrink-0"
 							checked={hideIncompatible}
 							onchange={(e) => (hideIncompatible = (e.target as HTMLInputElement).checked)}
 						/>
-						<span class="label-text">Hide incompatible build targets</span>
+						<span>Hide incompatible build targets</span>
 					</label>
 				</div>
 			{/if}

@@ -53,6 +53,7 @@ See **[Radio Survey](https://hmbacher.github.io/genius-gateway/features/radio-su
 - **WebSocket Logger page**: the logger token and the URL with it, to copy; the list of connected clients says who each client is - the user it signed in as, or the logger token. The warning that the logger can cost packets is gone - it does not since v1.7.0
 - **"Line not known" instead of "Line required"**: the list of smoke detectors marked an old radio module without a rotary position as if an entry was missing. The entry is optional since v1.7.0 - the next radio packet of the module brings the position
 - **Loading spinners without "Loading..."**: a card that is still loading shows the spinner alone. A text stays where it says what is waited for - the connection of the Packet Visualizer, the wiring test
+- **Switches look the same everywhere**: Gateway Settings, WebSocket Logger, Packet Visualizer, the activity log and the firmware update showed the switch right of its text and in another text size than the other settings pages. They follow the other pages now - the switch first, then its text
 
 - **PDF report: fonts without Greek and Cyrillic**: the fonts of the report made up 467 KB of the firmware and are down to 206 KB - the room is needed elsewhere in the firmware. All four styles and the Latin letters of every European language stay; a Greek or Cyrillic letter, in a location for example, is printed as an empty box
 

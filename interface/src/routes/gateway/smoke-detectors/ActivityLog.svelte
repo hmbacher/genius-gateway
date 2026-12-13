@@ -105,10 +105,13 @@
 				<span class="text-xl font-semibold">
 					Activity of device <em>{geniusDevice.location}</em>
 				</span>
-				<label class="label cursor-pointer gap-2 py-0">
-					<span>Alarms only</span>
-					<input type="checkbox" class="toggle toggle-primary" bind:checked={onlyAlarms} />
-				</label>
+				<!-- "fieldset" as in the other forms: it sets the size of the labels -->
+				<div class="fieldset py-0">
+					<label class="label cursor-pointer justify-start gap-2 items-center">
+						<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={onlyAlarms} />
+						<span>Alarms only</span>
+					</label>
+				</div>
 			</div>
 
 			<div class="divider my-2 shrink-0"></div>

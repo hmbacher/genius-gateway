@@ -486,27 +486,25 @@
 	{#await getVizualizerSettings()}
 		<Spinner />
 	{:then nothing}
-		<div>
-			<label class="label cursor-pointer w-full justify-between items-start whitespace-normal">
-				<span class="min-w-0 mr-4">Show packet details (data interpretation and highlighting)</span>
+		<!-- "fieldset" as in the other forms: it sets the size of the labels -->
+		<div class="fieldset gap-2 py-0">
+			<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
 				<input
 					type="checkbox"
-					class="toggle toggle-primary"
+					class="toggle toggle-primary shrink-0"
 					bind:checked={vizSettings.showDetails}
 					onchange={() => postVizualizerSettings(vizSettings)}
 				/>
+				<span class="min-w-0">Show packet details (data interpretation and highlighting)</span>
 			</label>
-		</div>
-		<div>
-			<label class="label cursor-pointer w-full justify-between items-start whitespace-normal">
-				<span class="min-w-0 mr-4">Show meta data of packets (packet number, receive timestamp, repetition, etc.)</span
-				>
+			<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
 				<input
 					type="checkbox"
-					class="toggle toggle-primary"
+					class="toggle toggle-primary shrink-0"
 					bind:checked={vizSettings.showMetadata}
 					onchange={() => postVizualizerSettings(vizSettings)}
 				/>
+				<span class="min-w-0">Show meta data of packets (packet number, receive timestamp, repetition, etc.)</span>
 			</label>
 		</div>
 	{/await}

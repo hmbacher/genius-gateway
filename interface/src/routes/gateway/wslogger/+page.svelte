@@ -330,7 +330,8 @@
 				{#if !settingsLoaded}
 					<Spinner />
 				{:else}
-					<div class="flex w-full flex-col gap-2">
+					<!-- "fieldset" as in the other forms: it sets the size of the labels -->
+					<div class="fieldset py-0">
 						<div class="flex items-center w-full">
 							<div
 								class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty(
@@ -339,21 +340,19 @@
 									? 'w-1 mr-2'
 									: 'w-0'}"
 							></div>
-							<label
-								class="label cursor-pointer flex-1 justify-between items-center whitespace-normal"
-							>
-								<div class="flex items-center gap-1 min-w-0 mr-4">
+							<label class="label cursor-pointer justify-start gap-2 items-center">
+								<input
+									type="checkbox"
+									class="toggle toggle-primary shrink-0"
+									bind:checked={f.current.wsLoggerEnabled}
+								/>
+								<div class="flex items-center gap-2">
 									<span>Enable WebSocket Logger</span>
 									<DirtyMarker
 										dirty={f.isDirty('wsLoggerEnabled')}
 										onrevert={() => f.revert('wsLoggerEnabled')}
 									/>
 								</div>
-								<input
-									type="checkbox"
-									class="toggle toggle-primary shrink-0"
-									bind:checked={f.current.wsLoggerEnabled}
-								/>
 							</label>
 						</div>
 					</div>
