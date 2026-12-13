@@ -5,6 +5,10 @@
 	import Radar from '~icons/tabler/radar';
 	import Cancel from '~icons/tabler/x';
 	import Start from '~icons/tabler/player-play';
+	import Silent from '~icons/tabler/volume-off';
+	import Audible from '~icons/tabler/volume';
+	import Clock from '~icons/tabler/clock';
+	import ListCheck from '~icons/tabler/list-check';
 	import SmokeDetector from '~icons/custom-icons/smoke-detector-m';
 
 	interface Props extends ModalProps {
@@ -53,15 +57,55 @@
 			</h2>
 			<div class="divider my-2"></div>
 			<div class="min-h-0 flex-1 space-y-3 overflow-y-auto text-sm">
-				<ol class="list-decimal space-y-1 pl-5">
-					<li>
-						<strong>Signal Probe</strong>, about one minute, silent: which smoke detectors answer, and of
-						which alarm line.
+				<ol data-testid="discovery-stages">
+					<li class="rounded-box border-info/30 bg-info/5 flex gap-3 border p-3" data-stage="silent">
+						<div class="bg-info text-info-content grid h-12 w-12 shrink-0 place-items-center rounded-xl">
+							<Silent class="h-7 w-7" />
+						</div>
+						<div class="min-w-0 grow">
+							<div class="flex flex-wrap items-center justify-between gap-x-3">
+								<span class="text-base-content/60 text-xs font-semibold tracking-wide uppercase">Stage 1</span>
+								<span class="text-base-content/60 flex items-center gap-1 text-xs">
+									<Clock class="h-3.5 w-3.5" />about 1 min
+								</span>
+							</div>
+							<div class="flex flex-wrap items-center gap-2">
+								<h3 class="text-base font-semibold">Signal Probe</h3>
+								<span class="badge badge-sm badge-info">silent</span>
+							</div>
+							<p class="text-base-content/70 mt-0.5">Finds the smoke detectors in range and their alarm lines.</p>
+						</div>
 					</li>
-					<li><strong>You choose</strong> the alarm lines to test.</li>
-					<li>
-						<strong>A line test</strong> per alarm line, about one and a half minutes: its smoke detectors
-						signal the test audibly and tell which of them hear each other.
+					<li class="flex items-center gap-3 border border-transparent px-3" data-stage="choice">
+						<div class="flex w-12 shrink-0 flex-col items-center">
+							<span class="border-base-content/25 h-2.5 border-l-2 border-dashed"></span>
+							<ListCheck class="text-primary my-0.5 h-5 w-5" />
+							<span class="border-base-content/25 h-2.5 border-l-2 border-dashed"></span>
+						</div>
+						<span class="text-base-content/80"
+							><strong>You choose</strong> the alarm lines to test, or skip the line tests.</span
+						>
+					</li>
+					<li class="rounded-box border-warning/50 bg-warning/10 flex gap-3 border p-3" data-stage="audible">
+						<div class="bg-warning text-warning-content grid h-12 w-12 shrink-0 place-items-center rounded-xl">
+							<Audible class="h-7 w-7" />
+						</div>
+						<div class="min-w-0 grow">
+							<div class="flex flex-wrap items-center justify-between gap-x-3">
+								<span class="text-base-content/60 text-xs font-semibold tracking-wide uppercase">Stage 2</span>
+								<span class="text-base-content/60 flex items-center gap-1 text-xs">
+									<Clock class="h-3.5 w-3.5" />about 1½ min per alarm line
+								</span>
+							</div>
+							<div class="flex flex-wrap items-center gap-2">
+								<h3 class="text-base font-semibold">Line tests</h3>
+								<span class="badge badge-sm badge-warning">audible</span>
+							</div>
+							<p class="text-base-content/70 mt-0.5">
+								The smoke detectors of each chosen alarm line signal the test and report which of them hear
+								each other.
+							</p>
+						</div>
 					</li>
 				</ol>
 				{#if radioOff}
