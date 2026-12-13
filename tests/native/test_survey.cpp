@@ -285,6 +285,78 @@ static void test_limits()
     CHECK(full.leftOut);
 }
 
+static void test_a_line_test_replaces_the_earlier_one()
+{
+    const uint32_t D = 70900304u, F = 70900306u, G = 70900307u, OTHER = LINE + 7;
+    RadioSurveyMap map;
+    // An earlier test of the line (run 1)
+    map.heard(A, B, at(0), 1);
+    map.heard(B, A, at(1), 1);
+    map.heard(C, A, at(2), 1);
+    map.heard(A, C, at(3), 1);
+    map.heard(A, C, at(4), 0, RADIO_SURVEY_BY_FORWARD); // A passed a frame of C on as well
+    map.heard(F, A, at(5), 1);
+    map.gatewayHeard(A, -70, at(6), -1, 1);
+    map.gatewayHeard(B, -75, at(6), -1, 1);
+    map.gatewayHeard(C, -85, at(6), -1, 1);
+    map.reportedMissing(G, A, at(7)); // supervision
+    map.heard(D, 70900399u, at(8), 1); // a module of another line
+    for (uint32_t sn : {A, B, C, F, G})
+        map.learnLine(sn, LINE);
+    map.learnLine(D, OTHER);
+    map.setPosition(F, 10, 20);
+    CHECK(map.links.size() == 7);
+    auto registered = [&](uint32_t sn)
+    { return sn == A || sn == B; };
+
+    CHECK(!map.replaceLine(LINE, 0, 0, registered)); // no run: nothing to replace with
+
+    // The discovery: A answers its Signal Probe (run 5), the line test (run 6) hears B hear A
+    map.gatewayHeard(A, -68, at(1000), -1, 5);
+    map.heard(B, A, at(1100), 6);
+    map.gatewayHeard(B, -74, at(1100), -1, 6);
+
+    CHECK(map.replaceLine(LINE, 6, 5, registered));
+    auto link = [&](uint32_t hearer, uint32_t heard) -> const RadioSurveyLink *
+    {
+        for (const RadioSurveyLink &l : map.links)
+            if (l.hearer == hearer && l.heard == heard)
+                return &l;
+        return nullptr;
+    };
+    CHECK(link(A, B) == nullptr);                                 // known from the earlier test only
+    CHECK(link(B, A) != nullptr && link(B, A)->how == RADIO_SURVEY_BY_PROBE); // heard again
+    CHECK(link(C, A) == nullptr);
+    CHECK(link(A, C) != nullptr && link(A, C)->how == RADIO_SURVEY_BY_FORWARD); // the passed-on frame stays
+    CHECK(link(G, A) != nullptr && link(G, A)->missing);          // the supervision report stays
+    CHECK(link(D, 70900399u) != nullptr);                         // another line is not touched
+    CHECK(map.find(F) == nullptr);                                // unknown, not heard, no link left
+    for (const RadioSurveyPosition &position : map.positions)
+        CHECK(position.sn != F);
+    CHECK(map.find(C) != nullptr && map.find(C)->rssi == 0);      // still linked, but not heard by the gateway now
+    CHECK(map.find(G) != nullptr);                                // reported missing: part of a link
+    CHECK(map.find(A)->rssi == -68 && map.find(B)->rssi == -74);  // heard in this discovery
+    CHECK(!map.replaceLine(LINE, 6, 5, registered));              // nothing left to replace
+
+    // A registered smoke detector stays in the survey, heard or not
+    map.heard(70900308u, A, at(2000), 7);
+    map.learnLine(70900308u, LINE);
+    map.replaceLine(LINE, 8, 0, [](uint32_t sn)
+                    { return sn == 70900308u; });
+    CHECK(map.find(70900308u) != nullptr);
+}
+
+static void test_open_line_test()
+{
+    RadioSurveyMap map;
+    CHECK(map.openTest.lineId == 0);
+    map.openTest.lineId = LINE;
+    map.openTest.lineCode = 0x13;
+    map.gatewayHeard(A, -70, at(0));
+    CHECK(map.clearResults());
+    CHECK(map.openTest.lineId == LINE); // forgetting what was heard leaves the test that is on
+}
+
 int main()
 {
     test_links_have_a_direction();
@@ -300,6 +372,8 @@ int main()
     test_reported_missing();
     test_requests_are_counted();
     test_limits();
+    test_a_line_test_replaces_the_earlier_one();
+    test_open_line_test();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

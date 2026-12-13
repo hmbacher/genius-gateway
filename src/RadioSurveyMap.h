@@ -60,6 +60,7 @@ struct RadioSurveyModule
     uint16_t run = 0;         ///< Guided run it was last heard in (not stored)
     uint32_t seenUp = 0;      ///< Uptime of its last probe frame (not stored)
     uint32_t rssiUp = 0;      ///< Uptime of the signal measurement (not stored)
+    uint16_t rssiRun = 0;     ///< Guided run the gateway last heard it directly in (not stored)
     uint16_t askedRun = 0;    ///< Guided run `asked` counts (not stored)
     uint8_t askedSeq = 0;     ///< Sequence number of the request counted last (not stored)
 };
@@ -95,6 +96,15 @@ struct RadioSurveyRun
     uint16_t links = 0;   ///< "A hears B" entries seen in it
 };
 
+/// A line test the gateway started and has not ended yet. Kept on flash: after a restart of the
+/// gateway the smoke detectors of the line may still be in the test.
+struct RadioSurveyOpenTest
+{
+    uint32_t lineId = 0;  ///< 0: none
+    uint8_t lineCode = 0; ///< Line setting the test was sent with
+    uint32_t time = 0;    ///< When it was started (epoch seconds, 0: clock was not set)
+};
+
 class RadioSurveyMap
 {
 public:
@@ -102,6 +112,7 @@ public:
     std::vector<RadioSurveyLink> links;
     std::vector<RadioSurveyPosition> positions;
     std::vector<RadioSurveyRun> runs;
+    RadioSurveyOpenTest openTest; ///< A line test of a discovery that has not been ended
     bool locked = false;  ///< The arrangement of the map is locked against moving by hand
     bool leftOut = false; ///< Something was not kept because a list is full (not stored)
 
@@ -145,6 +156,8 @@ public:
 
         if (rssi < 0)
         {
+            if (run != 0)
+                module->rssiRun = run;
             // One measurement round keeps its best value; a later round replaces it
             const bool sameRound = module->rssi != 0 && _recent(module->rssiUp, when.uptime);
             if (!sameRound || rssi > module->rssi)
@@ -379,6 +392,74 @@ public:
         if (runs.size() >= RADIO_SURVEY_MAX_RUNS)
             runs.erase(runs.begin());
         runs.push_back(entry);
+    }
+
+    /**
+     * @brief The guided line test of an alarm line ended as planned: it replaces what earlier tests said
+     *
+     * Only what a line test or a Signal Probe tells is replaced. What the modules showed by passing
+     * frames on, and what the radio link supervision reported, stays.
+     * - A link of a module of the line that was known from a probe and was not heard again in this
+     *   test loses that source; a link known from nothing else goes.
+     * - A module of the line that belongs to no smoke detector of the gateway, was heard neither in
+     *   this test nor in the Signal Probe before it, and is part of no link any more, goes.
+     * - How well the gateway hears a module of the line is forgotten if it did not hear the module
+     *   itself, neither in this test nor in the Signal Probe before it.
+     *
+     * @param lineId     The alarm line
+     * @param run        The guided run of its test
+     * @param probeRun   The run of the Signal Probe of the same discovery, 0: none
+     * @param registered Says whether a module belongs to a smoke detector of the gateway
+     * @return true if something changed
+     */
+    template <typename Registered>
+    bool replaceLine(uint32_t lineId, uint16_t run, uint16_t probeRun, Registered registered)
+    {
+        if (!isLine(lineId) || run == 0)
+            return false;
+        bool changed = false;
+        auto ofLine = [&](uint32_t sn)
+        {
+            const RadioSurveyModule *module = find(sn);
+            return module != nullptr && module->lineId == lineId;
+        };
+        auto inThisDiscovery = [&](uint16_t seenIn)
+        { return seenIn != 0 && (seenIn == run || seenIn == probeRun); };
+
+        for (size_t i = links.size(); i-- > 0;)
+        {
+            RadioSurveyLink &link = links[i];
+            if (link.missing || link.run == run || !(link.how & RADIO_SURVEY_BY_PROBE))
+                continue;
+            if (!ofLine(link.hearer) && !ofLine(link.heard))
+                continue;
+            link.how &= (uint8_t)~RADIO_SURVEY_BY_PROBE;
+            if (link.how == 0)
+                links.erase(links.begin() + i);
+            changed = true;
+        }
+
+        for (size_t i = modules.size(); i-- > 0;)
+        {
+            RadioSurveyModule &module = modules[i];
+            if (module.lineId != lineId)
+                continue;
+            if (module.rssi != 0 && !inThisDiscovery(module.rssiRun))
+            {
+                module.rssi = 0;
+                module.rssiTime = 0;
+                module.rssiUp = 0;
+                changed = true;
+            }
+            if (inThisDiscovery(module.run) || registered(module.sn))
+                continue;
+            bool linked = false;
+            for (const RadioSurveyLink &link : links)
+                linked = linked || link.hearer == module.sn || link.heard == module.sn;
+            if (!linked)
+                changed |= forget(module.sn);
+        }
+        return changed;
     }
 
     /// Set the place of a module (or of the gateway) on the map

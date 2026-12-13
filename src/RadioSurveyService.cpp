@@ -13,6 +13,7 @@
 #include <RadioSurveyService.h>
 #include <GeniusDeviceStatus.h>
 #include <esp_timer.h>
+#include <algorithm>
 
 RadioSurveyService::RadioSurveyService(ESP32SvelteKit *sveltekit, AlarmLinesService *alarmLines, CC1101Controller *cc1101Ctrl)
     : _server(sveltekit->getServer()),
@@ -22,31 +23,66 @@ RadioSurveyService::RadioSurveyService(ESP32SvelteKit *sveltekit, AlarmLinesServ
       _cc1101Ctrl(cc1101Ctrl),
       _fsPersistence(RadioSurveyService::mapToJson, RadioSurveyService::mapFromJson, this, sveltekit->getFS(), RADIO_SURVEY_FILE)
 {
+    _discoveryMutex = xSemaphoreCreateMutex();
 }
 
 void RadioSurveyService::begin()
 {
     // Its event is registered by the gateway, before the services that read large files
     _fsPersistence.readFromFS();
-    read([this](RadioSurveyMap &map)
-         { _moduleCount = map.modules.size(); });
+    RadioSurveyOpenTest open;
+    read([&](RadioSurveyMap &map)
+         {
+             _moduleCount = map.modules.size();
+             open = map.openTest; });
 
     /* Nobody waits for this file: what a radio packet adds must not hold up the packet handling,
-     * and a module moved on the map is sent place by place. The writer task writes it. */
-    _fsPersistence.setWriteModeResolver([](const String &)
-                                        { return FSWriteMode::DEFERRED; },
+     * and a module moved on the map is sent place by place. The writer task writes it. That a line
+     * test was started is written at once: a restart right after must not forget it. */
+    _fsPersistence.setWriteModeResolver([](const String &originId)
+                                        { return originId == RADIO_SURVEY_ORIGIN_OPEN_TEST ? FSWriteMode::DEFERRED_AT_ONCE
+                                                                                           : FSWriteMode::DEFERRED; },
                                         RADIO_SURVEY_PERSISTENCE_MAX_DELAY_MS);
+
+    // A line test the gateway started before its restart was not ended: the smoke detectors of the
+    // line may still be in the test. The page offers to end it.
+    if (open.lineId != 0)
+    {
+        DiscoveryLine line;
+        line.lineId = open.lineId;
+        line.lineCode = open.lineCode;
+        line.registered = _alarmLines->hasLine(open.lineId);
+        line.step = LineStep::Failed;
+        line.reason = "The gateway restarted during the test.";
+        line.started = true;
+        line.startedAt = open.time;
+        _discovery.id = 1;
+        _discovery.step = Step::Interrupted;
+        _discovery.reason = "The gateway restarted during the discovery.";
+        _discovery.lines.push_back(line);
+        _discovery.current = 0;
+        ESP_LOGW(TAG, "The line test of alarm line %lu was not ended before the restart.", (unsigned long)open.lineId);
+    }
 
     xTaskCreatePinnedToCore(_taskImpl, "radio-survey", RADIO_SURVEY_TASK_STACK, this, 5, &_taskHandle, ESP32SVELTEKIT_RUNNING_CORE);
 
     _server->on(RADIO_SURVEY_PATH, HTTP_GET,
                 _securityManager->wrapRequest(std::bind(&RadioSurveyService::_handleGet, this, std::placeholders::_1),
                                               AuthenticationPredicates::IS_AUTHENTICATED));
-    _server->on(RADIO_SURVEY_PATH_RUN, HTTP_POST,
-                _securityManager->wrapCallback(std::bind(&RadioSurveyService::_handleStartRun, this, std::placeholders::_1, std::placeholders::_2),
+    _server->on(RADIO_SURVEY_PATH_DISCOVERY, HTTP_POST,
+                _securityManager->wrapCallback(std::bind(&RadioSurveyService::_handleStartDiscovery, this, std::placeholders::_1, std::placeholders::_2),
                                                AuthenticationPredicates::IS_ADMIN));
-    _server->on(RADIO_SURVEY_PATH_RUN_STOP, HTTP_POST,
-                _securityManager->wrapRequest(std::bind(&RadioSurveyService::_handleStopRun, this, std::placeholders::_1),
+    _server->on(RADIO_SURVEY_PATH_DISCOVERY_LINES, HTTP_POST,
+                _securityManager->wrapCallback(std::bind(&RadioSurveyService::_handleChooseLines, this, std::placeholders::_1, std::placeholders::_2),
+                                               AuthenticationPredicates::IS_ADMIN));
+    _server->on(RADIO_SURVEY_PATH_DISCOVERY_CANCEL, HTTP_POST,
+                _securityManager->wrapRequest(std::bind(&RadioSurveyService::_handleCancelDiscovery, this, std::placeholders::_1),
+                                              AuthenticationPredicates::IS_ADMIN));
+    _server->on(RADIO_SURVEY_PATH_DISCOVERY_END_TEST, HTTP_POST,
+                _securityManager->wrapCallback(std::bind(&RadioSurveyService::_handleEndTest, this, std::placeholders::_1, std::placeholders::_2),
+                                               AuthenticationPredicates::IS_ADMIN));
+    _server->on(RADIO_SURVEY_PATH_DISCOVERY_DISMISS, HTTP_POST,
+                _securityManager->wrapRequest(std::bind(&RadioSurveyService::_handleDismiss, this, std::placeholders::_1),
                                               AuthenticationPredicates::IS_ADMIN));
     _server->on(RADIO_SURVEY_PATH_POSITIONS, HTTP_POST,
                 _securityManager->wrapCallback(std::bind(&RadioSurveyService::_handlePositions, this, std::placeholders::_1, std::placeholders::_2),
@@ -129,6 +165,14 @@ void RadioSurveyService::mapToJson(RadioSurveyMap &map, JsonObject &root)
         entry["modules"] = run.modules;
         entry["links"] = run.links;
     }
+
+    if (map.openTest.lineId != 0)
+    {
+        JsonObject open = root["openTest"].to<JsonObject>();
+        open["line"] = map.openTest.lineId;
+        open["code"] = map.openTest.lineCode;
+        open["time"] = map.openTest.time;
+    }
 }
 
 StateUpdateResult RadioSurveyService::mapFromJson(JsonObject &root, RadioSurveyMap &map, const String &originId)
@@ -205,6 +249,14 @@ StateUpdateResult RadioSurveyService::mapFromJson(JsonObject &root, RadioSurveyM
             run.modules = entry["modules"] | 0;
             run.links = entry["links"] | 0;
             loaded.runs.push_back(run);
+        }
+        JsonObject open = root["openTest"].as<JsonObject>();
+        const uint32_t openLine = open["line"] | 0u;
+        if (RadioSurveyMap::isLine(openLine) && genius_line_code_valid(open["code"] | 0))
+        {
+            loaded.openTest.lineId = openLine;
+            loaded.openTest.lineCode = open["code"] | 0;
+            loaded.openTest.time = open["time"] | 0u;
         }
         loaded.leftOut = false;
     }
@@ -310,9 +362,10 @@ void RadioSurveyService::signalProbeResponse(uint32_t sn, bool direct, int8_t rs
     if (!direct)
         return;
     const RadioSurveyTime when = _now();
+    const uint16_t run = _runId; // the Signal Probe of a discovery has a run of its own
     _record([&](RadioSurveyMap &map)
             {
-                uint8_t result = map.gatewayHeard(sn, rssi, when, lineCode, 0);
+                uint8_t result = map.gatewayHeard(sn, rssi, when, lineCode, run);
                 if (map.learnLine(sn, lineId))
                     result |= RADIO_SURVEY_CHANGED;
                 return result; });
@@ -331,21 +384,103 @@ void RadioSurveyService::learnLine(uint32_t sn, uint32_t lineId)
 // REST
 // ============================================================================
 
-void RadioSurveyService::_runToJson(JsonObject run)
-{
-    const bool active = _runActive.load();
-    run["active"] = active;
-    if (!active)
-        return;
+/* Why a discovery stopped. Compared by address: a reason given by _stopReason() is one of these. */
+static const char *const WHY_CANCEL = "Ended by the user.";
+static const char *const WHY_ALARM = "A smoke detector is alarming.";
+static const char *const WHY_RADIO_OFF = "The radio was switched off.";
+static const char *const WHY_RADIO = "The radio is not ready.";
+static const char *const LINE_NOT_KNOWN = "Alarm line not known.";
 
-    const uint16_t id = _runCounter;
-    run["lineId"] = _runLineId;
-    run["elapsedMs"] = (uint32_t)((esp_timer_get_time() - _runStartedUs) / 1000);
-    run["durationMs"] = RADIO_SURVEY_RUN_MS;
-    read([&](RadioSurveyMap &map)
-         {
-             run["modules"] = map.modulesInRun(id);
-             run["links"] = map.linksInRun(id); });
+static esp_err_t replyRefused(PsychicRequest *request, int code, const char *reason)
+{
+    JsonDocument doc;
+    doc["success"] = false;
+    doc["reason"] = reason;
+    String body;
+    serializeJson(doc, body);
+    return request->reply(code, "application/json", body.c_str());
+}
+
+void RadioSurveyService::_discoveryToJson(JsonObject root)
+{
+    static const char *const STEPS[] = {"idle", "probe", "choose", "lines", "alarm-wait", "done",
+                                        "cancelled", "failed", "alarm", "interrupted"};
+    static const char *const LINE_STEPS[] = {"waiting", "running", "done", "stopped", "failed", "alarm", "skipped"};
+    const int64_t nowUs = esp_timer_get_time();
+    const time_t now = time(nullptr);
+    const bool clock = geniusTimeValid(now);
+
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    const Discovery &d = _discovery;
+    root["id"] = d.id;
+    root["step"] = STEPS[(int)d.step];
+    if (d.step != Step::Idle)
+    {
+        if (d.reason != nullptr)
+            root["reason"] = d.reason;
+        root["withProbe"] = d.withProbe;
+        if (d.startedAt != 0)
+            root["startedAt"] = d.startedAt;
+        if (_discoveryActive.load())
+        {
+            root["elapsedMs"] = (uint32_t)((nowUs - d.stepStartedUs) / 1000);
+            root["stepMs"] = d.stepMs;
+        }
+        root["current"] = d.current;
+
+        JsonArray responders = root["responders"].to<JsonArray>();
+        for (const RadioSurveyResponder &responder : d.responders)
+        {
+            JsonObject entry = responders.add<JsonObject>();
+            entry["sn"] = responder.sn;
+            entry["line"] = responder.lineId;
+            entry["code"] = responder.lineCode;
+            entry["rssi"] = responder.rssi;
+            entry["known"] = responder.known;
+        }
+
+        JsonArray lines = root["lines"].to<JsonArray>();
+        for (const DiscoveryLine &line : d.lines)
+        {
+            JsonObject entry = lines.add<JsonObject>();
+            entry["line"] = line.lineId;
+            entry["code"] = line.lineCode;
+            entry["registered"] = line.registered;
+            entry["step"] = LINE_STEPS[(int)line.step];
+            if (line.reason != nullptr)
+                entry["reason"] = line.reason;
+            entry["started"] = line.started;
+            entry["endSent"] = line.endSent;
+            if (line.started && !line.endSent)
+            {
+                // How long the smoke detectors may still be in the test; -1: not known
+                bool known = false;
+                int64_t leftMs = 0;
+                if (line.startedUs != 0)
+                {
+                    known = true;
+                    leftMs = (int64_t)RADIO_SURVEY_LINE_TEST_MS - (nowUs - line.startedUs) / 1000;
+                }
+                else if (line.startedAt != 0 && clock)
+                {
+                    known = true;
+                    leftMs = (int64_t)RADIO_SURVEY_LINE_TEST_MS - ((int64_t)now - (int64_t)line.startedAt) * 1000;
+                }
+                entry["testLeftMs"] = known ? (int32_t)(leftMs > 0 ? leftMs : 0) : -1;
+            }
+            if (line.startedAt != 0)
+                entry["startedAt"] = line.startedAt;
+            entry["modules"] = line.modules;
+            entry["links"] = line.links;
+            if (!line.heard.empty())
+            {
+                JsonArray heard = entry["heard"].to<JsonArray>();
+                for (uint32_t sn : line.heard)
+                    heard.add(sn);
+            }
+        }
+    }
+    xSemaphoreGive(_discoveryMutex);
 }
 
 esp_err_t RadioSurveyService::_handleGet(PsychicRequest *request)
@@ -363,74 +498,249 @@ esp_err_t RadioSurveyService::_handleGet(PsychicRequest *request)
     JsonObject limits = root["limits"].to<JsonObject>();
     limits["modules"] = RADIO_SURVEY_MAX_MODULES;
     limits["links"] = RADIO_SURVEY_MAX_LINKS;
-    _runToJson(root["run"].to<JsonObject>());
+    _discoveryToJson(root["discovery"].to<JsonObject>());
 
     return response.send();
 }
 
-esp_err_t RadioSurveyService::_handleStartRun(PsychicRequest *request, JsonVariant &json)
+const char *RadioSurveyService::_startRefusal()
 {
-    if (!json.is<JsonObject>() || !json["lineId"].is<uint32_t>())
-        return request->reply(400, "application/json", "{\"success\":false,\"reason\":\"Alarm line missing.\"}");
-    const uint32_t lineId = json["lineId"].as<uint32_t>();
-
     if (_cc1101Ctrl->isRadioOff())
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio is switched off.\"}");
+        return "Radio is switched off.";
     if (_cc1101Ctrl->getRadioState() != CC1101_RADIO_OK)
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio not ready.\"}");
+        return "Radio not ready.";
+    if (_hooks.alarming && _hooks.alarming())
+        return "A smoke detector is alarming.";
+    if (_hooks.probeActive && _hooks.probeActive())
+        return "A Signal Probe is running.";
+    return nullptr;
+}
 
-    if (_runGuard)
+bool RadioSurveyService::_surveyLineCode(uint32_t lineId, uint8_t &lineCode)
+{
+    bool found = false;
+    read([&](RadioSurveyMap &map)
+         {
+             for (const RadioSurveyModule &module : map.modules)
+             {
+                 if (module.lineId == lineId && module.hasLineCode && genius_line_code_valid(module.lineCode))
+                 {
+                     lineCode = module.lineCode;
+                     found = true;
+                     break;
+                 }
+             } });
+    return found;
+}
+
+const char *RadioSurveyService::_linesFromJson(JsonVariant lines, std::vector<DiscoveryLine> &out)
+{
+    if (!lines.is<JsonArray>())
+        return "Alarm lines missing.";
+    JsonArray list = lines.as<JsonArray>();
+    if (list.size() > RADIO_SURVEY_MAX_DISCOVERY_LINES)
+        return "Too many alarm lines.";
+
+    for (JsonVariant entry : list)
     {
-        const char *reason = _runGuard();
-        if (reason != nullptr)
+        if (!entry.is<uint32_t>() || !RadioSurveyMap::isLine(entry.as<uint32_t>()))
+            return "Invalid alarm line.";
+        const uint32_t lineId = entry.as<uint32_t>();
+        bool twice = false;
+        for (const DiscoveryLine &line : out)
+            twice = twice || line.lineId == lineId;
+        if (twice)
+            continue;
+
+        DiscoveryLine line;
+        line.lineId = lineId;
+        line.registered = _alarmLines->hasLine(lineId);
+        if (line.registered)
+            line.lineCode = _alarmLines->effectiveLineCode(lineId);
+        else
         {
-            JsonDocument doc;
-            doc["success"] = false;
-            doc["reason"] = reason;
-            String body;
-            serializeJson(doc, body);
-            return request->reply(409, "application/json", body.c_str());
+            // A line the gateway does not have: tested with the line setting its modules told
+            bool found = false;
+            xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+            for (const RadioSurveyResponder &responder : _discovery.responders)
+            {
+                if (responder.lineId == lineId && genius_line_code_valid(responder.lineCode))
+                {
+                    line.lineCode = responder.lineCode;
+                    found = true;
+                    break;
+                }
+            }
+            xSemaphoreGive(_discoveryMutex);
+            if (!found && !_surveyLineCode(lineId, line.lineCode))
+                return LINE_NOT_KNOWN;
         }
+        out.push_back(line);
     }
+    return nullptr;
+}
 
-    bool expected = false;
-    if (!_runActive.compare_exchange_strong(expected, true))
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"A line test of the radio survey is already running.\"}");
-
-    const esp_err_t started = _alarmLines->triggerLineTest(lineId, true);
-    if (started != ESP_OK)
-    {
-        _runActive = false;
-        if (started == ESP_ERR_NOT_FOUND)
-            return request->reply(404, "application/json", "{\"success\":false,\"reason\":\"Alarm line not known.\"}");
-        if (started == ESP_ERR_INVALID_STATE)
-            return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio busy transmitting.\"}");
-        if (started == ESP_ERR_NOT_ALLOWED)
-            return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio is switched off.\"}");
-        return request->reply(500, "application/json", "{\"success\":false,\"reason\":\"The line test could not be started.\"}");
-    }
-
+uint16_t RadioSurveyService::_nextRun()
+{
     if (++_runCounter == 0)
         _runCounter = 1;
-    _runLineId = lineId;
-    _runStartedUs = esp_timer_get_time();
-    _runStop = false;
-    _runId = _runCounter;
-    xTaskNotify(_taskHandle, NOTIFY_RUN, eSetBits);
+    return _runCounter;
+}
 
-    ESP_LOGI(TAG, "Guided line test of alarm line %lu started (listening for %d s).", (unsigned long)lineId,
-             RADIO_SURVEY_RUN_MS / 1000);
+esp_err_t RadioSurveyService::_handleStartDiscovery(PsychicRequest *request, JsonVariant &json)
+{
+    // {}: Signal Probe first. With alarm lines: their line tests without a Signal Probe, to test lines again.
+    if (!json.is<JsonObject>())
+        return replyRefused(request, 400, "Invalid JSON");
+    const char *refusal = _startRefusal();
+    if (refusal != nullptr)
+        return replyRefused(request, 409, refusal);
+    if (_discoveryActive.load())
+        return replyRefused(request, 409, "A discovery is already running.");
 
-    char body[96];
-    snprintf(body, sizeof(body), "{\"success\":true,\"lineId\":%lu,\"durationMs\":%d}", (unsigned long)lineId, RADIO_SURVEY_RUN_MS);
+    const bool withProbe = json["lines"].isNull();
+    std::vector<DiscoveryLine> lines;
+    if (!withProbe)
+    {
+        const char *invalid = _linesFromJson(json["lines"], lines);
+        if (invalid != nullptr)
+            return replyRefused(request, invalid == LINE_NOT_KNOWN ? 404 : 400, invalid);
+        if (lines.empty())
+            return replyRefused(request, 400, "No alarm line chosen.");
+    }
+
+    const RadioSurveyTime when = _now();
+    uint16_t id = 0;
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    if (!_discoveryActive.load())
+    {
+        id = _discovery.id + 1;
+        if (id == 0)
+            id = 1;
+        _discovery = Discovery();
+        _discovery.id = id;
+        _discovery.step = withProbe ? Step::Probe : Step::Lines;
+        _discovery.withProbe = withProbe;
+        _discovery.startedAt = when.now;
+        _discovery.stepStartedUs = esp_timer_get_time();
+        _discovery.stepMs = withProbe ? _hooks.probeMs : RADIO_SURVEY_RUN_MS;
+        _discovery.lines = lines;
+        _cancelRequested = false;
+        _linesChosen = false;
+        _discoveryActive = true;
+    }
+    xSemaphoreGive(_discoveryMutex);
+    if (id == 0)
+        return replyRefused(request, 409, "A discovery is already running.");
+
+    _setOpenTest(0, 0, 0); // a test that was not ended before is not offered any more
+    xTaskNotify(_taskHandle, NOTIFY_DISCOVERY, eSetBits);
+    ESP_LOGI(TAG, "Discovery %u started (%s).", (unsigned)id, withProbe ? "Signal Probe first" : "line tests only");
+
+    char body[48];
+    snprintf(body, sizeof(body), "{\"success\":true,\"id\":%u}", (unsigned)id);
     return request->reply(202, "application/json", body);
 }
 
-esp_err_t RadioSurveyService::_handleStopRun(PsychicRequest *request)
+esp_err_t RadioSurveyService::_handleChooseLines(PsychicRequest *request, JsonVariant &json)
+{
+    if (!json.is<JsonObject>())
+        return replyRefused(request, 400, "Invalid JSON");
+    std::vector<DiscoveryLine> lines;
+    const char *invalid = _linesFromJson(json["lines"], lines);
+    if (invalid != nullptr)
+        return replyRefused(request, invalid == LINE_NOT_KNOWN ? 404 : 400, invalid);
+
+    bool taken = false;
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    if (_discovery.step == Step::Choose && !_linesChosen.load())
+    {
+        _discovery.lines = lines;
+        _linesChosen = true;
+        taken = true;
+    }
+    xSemaphoreGive(_discoveryMutex);
+    if (!taken)
+        return replyRefused(request, 409, "The discovery does not wait for a choice of alarm lines.");
+    return request->reply(200, "application/json", "{\"success\":true}");
+}
+
+esp_err_t RadioSurveyService::_handleCancelDiscovery(PsychicRequest *request)
 {
     // Nothing running: the caller has what it asked for
-    if (_runActive.load())
-        _runStop = true;
+    if (_discoveryActive.load())
+        _cancelRequested = true;
+    return request->reply(200, "application/json", "{\"success\":true}");
+}
+
+esp_err_t RadioSurveyService::_handleEndTest(PsychicRequest *request, JsonVariant &json)
+{
+    if (!json.is<JsonObject>() || !json["lineId"].is<uint32_t>())
+        return replyRefused(request, 400, "Alarm line missing.");
+    const uint32_t lineId = json["lineId"].as<uint32_t>();
+
+    if (_discoveryActive.load())
+        return replyRefused(request, 409, "A discovery is running.");
+    if (_hooks.alarming && _hooks.alarming())
+        return replyRefused(request, 409, "A smoke detector is alarming.");
+    if (_cc1101Ctrl->isRadioOff())
+        return replyRefused(request, 409, "Radio is switched off.");
+    if (_cc1101Ctrl->getRadioState() != CC1101_RADIO_OK)
+        return replyRefused(request, 409, "Radio not ready.");
+
+    bool found = false;
+    uint8_t lineCode = 0;
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    for (const DiscoveryLine &line : _discovery.lines)
+    {
+        if (line.lineId == lineId && line.started && !line.endSent)
+        {
+            lineCode = line.lineCode;
+            found = true;
+            break;
+        }
+    }
+    xSemaphoreGive(_discoveryMutex);
+    if (!found)
+        return replyRefused(request, 404, "No line test of this alarm line to end.");
+
+    const esp_err_t sent = _alarmLines->triggerLineTest(lineId, false, _alarmLines->hasLine(lineId) ? -1 : lineCode);
+    if (sent == ESP_ERR_INVALID_STATE)
+        return replyRefused(request, 409, "Radio busy transmitting.");
+    if (sent == ESP_ERR_NOT_ALLOWED)
+        return replyRefused(request, 409, "Radio is switched off.");
+    if (sent != ESP_OK)
+        return replyRefused(request, 500, "The end of the line test could not be sent.");
+
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    for (DiscoveryLine &line : _discovery.lines)
+        if (line.lineId == lineId)
+            line.endSent = true;
+    xSemaphoreGive(_discoveryMutex);
+    update([&](RadioSurveyMap &map)
+           {
+               if (map.openTest.lineId != lineId)
+                   return StateUpdateResult::UNCHANGED;
+               map.openTest = RadioSurveyOpenTest();
+               return StateUpdateResult::CHANGED; },
+           RADIO_SURVEY_ORIGIN_OPEN_TEST);
+    ESP_LOGI(TAG, "The line test of alarm line %lu was ended by request.", (unsigned long)lineId);
+    _emitDiscovery();
+    return request->reply(200, "application/json", "{\"success\":true}");
+}
+
+esp_err_t RadioSurveyService::_handleDismiss(PsychicRequest *request)
+{
+    if (_discoveryActive.load())
+        return replyRefused(request, 409, "A discovery is running.");
+
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    const uint16_t id = _discovery.id;
+    _discovery = Discovery();
+    _discovery.id = id;
+    xSemaphoreGive(_discoveryMutex);
+    _setOpenTest(0, 0, 0); // the user was told about a test that was not ended
+    _emitDiscovery();
     return request->reply(200, "application/json", "{\"success\":true}");
 }
 
@@ -478,8 +788,8 @@ esp_err_t RadioSurveyService::_handlePositions(PsychicRequest *request, JsonVari
 
 esp_err_t RadioSurveyService::_handleClear(PsychicRequest *request)
 {
-    if (_runActive.load())
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"A line test of the radio survey is running.\"}");
+    if (_discoveryActive.load())
+        return replyRefused(request, 409, "A discovery is running.");
 
     update([&](RadioSurveyMap &map)
            {
@@ -512,80 +822,395 @@ esp_err_t RadioSurveyService::_handleForget(PsychicRequest *request, JsonVariant
 }
 
 // ============================================================================
-// Survey task: the guided line test and the events for the web clients
+// Survey task: the discovery and the events for the web clients
 // ============================================================================
 
-void RadioSurveyService::_emit(const char *phase, bool withRun, bool stopSent)
+void RadioSurveyService::_emit(const char *phase)
 {
     JsonDocument doc;
     JsonObject root = doc.to<JsonObject>();
     root["phase"] = phase;
-    if (withRun)
-    {
-        const uint16_t id = _runCounter;
-        root["lineId"] = _runLineId;
-        root["elapsedMs"] = (uint32_t)((esp_timer_get_time() - _runStartedUs) / 1000);
-        root["durationMs"] = RADIO_SURVEY_RUN_MS;
-        read([&](RadioSurveyMap &map)
-             {
-                 root["modules"] = map.modulesInRun(id);
-                 root["links"] = map.linksInRun(id); });
-        if (strcmp(phase, "done") == 0)
-            root["stopSent"] = stopSent; // false: the test was not ended by the gateway
-    }
     _eventSocket->emitEvent(RADIO_SURVEY_EVENT, root);
 }
 
-void RadioSurveyService::_run()
+void RadioSurveyService::_emitDiscovery()
 {
-    // Listen. The frame that starts the test is on air for the first three seconds.
-    _emit("running", true);
-    while (!_runStop.load() && (esp_timer_get_time() - _runStartedUs) < (int64_t)RADIO_SURVEY_RUN_MS * 1000)
-    {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        _emit("running", true);
-    }
-    const bool stoppedEarly = _runStop.load();
+    JsonDocument doc;
+    JsonObject root = doc.to<JsonObject>();
+    root["phase"] = "discovery";
+    _discoveryToJson(root["discovery"].to<JsonObject>());
+    _eventSocket->emitEvent(RADIO_SURVEY_EVENT, root);
+}
 
-    // End the test. The radio may be busy with another transmission for a moment.
-    bool stopSent = false;
-    for (int attempt = 0; attempt < 30 && !stopSent; attempt++)
+void RadioSurveyService::_setStep(Step step, uint32_t stepMs, const char *reason)
+{
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    _discovery.step = step;
+    _discovery.stepStartedUs = esp_timer_get_time();
+    _discovery.stepMs = stepMs;
+    if (reason != nullptr)
+        _discovery.reason = reason;
+    xSemaphoreGive(_discoveryMutex);
+    _emitDiscovery();
+}
+
+void RadioSurveyService::_finish(Step step, const char *reason)
+{
+    _runId = 0;
+    uint16_t id = 0;
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    id = _discovery.id;
+    _discovery.step = step;
+    _discovery.reason = reason;
+    for (DiscoveryLine &line : _discovery.lines)
+        if (line.step == LineStep::Waiting || line.step == LineStep::Running)
+            line.step = LineStep::Skipped;
+    _discoveryActive = false;
+    _cancelRequested = false;
+    xSemaphoreGive(_discoveryMutex);
+
+    ESP_LOGI(TAG, "Discovery %u ended%s%s", (unsigned)id, reason != nullptr ? ": " : ".", reason != nullptr ? reason : "");
+    _emitDiscovery();
+    _emit("changed"); // the web clients read the survey again
+}
+
+const char *RadioSurveyService::_stopReason()
+{
+    if (_cancelRequested.load())
+        return WHY_CANCEL;
+    if (_hooks.alarming && _hooks.alarming())
+        return WHY_ALARM;
+    if (_cc1101Ctrl->isRadioOff())
+        return WHY_RADIO_OFF;
+    if (_cc1101Ctrl->getRadioState() != CC1101_RADIO_OK)
+        return WHY_RADIO;
+    return nullptr;
+}
+
+bool RadioSurveyService::_wait(uint32_t ms, const char *&why)
+{
+    const int64_t until = esp_timer_get_time() + (int64_t)ms * 1000;
+    while ((why = _stopReason()) == nullptr)
     {
-        const esp_err_t stopped = _alarmLines->triggerLineTest(_runLineId, false);
-        if (stopped == ESP_OK)
-            stopSent = true;
-        else if (stopped == ESP_ERR_INVALID_STATE)
-            vTaskDelay(pdMS_TO_TICKS(500));
-        else
-            break; // radio switched off, alarm line removed meanwhile
+        const int64_t left = until - esp_timer_get_time();
+        if (left <= 0)
+            return true;
+        vTaskDelay(pdMS_TO_TICKS(left > 250000 ? 250 : (uint32_t)(left / 1000) + 1));
     }
-    if (stopSent)
+    return false;
+}
+
+void RadioSurveyService::_setOpenTest(uint32_t lineId, uint8_t lineCode, uint32_t time)
+{
+    update([&](RadioSurveyMap &map)
+           {
+               if (map.openTest.lineId == lineId && map.openTest.lineCode == lineCode && map.openTest.time == time)
+                   return StateUpdateResult::UNCHANGED;
+               map.openTest.lineId = lineId;
+               map.openTest.lineCode = lineCode;
+               map.openTest.time = time;
+               return StateUpdateResult::CHANGED; },
+           RADIO_SURVEY_ORIGIN_OPEN_TEST);
+}
+
+bool RadioSurveyService::_sendEnd(uint32_t lineId, uint8_t lineCode, int attempts, bool waitForAir)
+{
+    bool sent = false;
+    for (int attempt = 0; attempt < attempts && !sent; attempt++)
+    {
+        const esp_err_t result = _alarmLines->triggerLineTest(lineId, false, _alarmLines->hasLine(lineId) ? -1 : lineCode);
+        if (result == ESP_OK)
+            sent = true;
+        else if (result == ESP_ERR_INVALID_STATE)
+            vTaskDelay(pdMS_TO_TICKS(500)); // another transmission is on air
+        else
+            break; // radio switched off
+    }
+    if (sent && waitForAir)
     {
         // Until the frame that ends the test is out
         vTaskDelay(pdMS_TO_TICKS(500));
         for (int waited = 0; waited < 20 && _alarmLines->isTransmitting(); waited++)
             vTaskDelay(pdMS_TO_TICKS(250));
     }
-    else
-        ESP_LOGW(TAG, "The line test of alarm line %lu could not be ended by the gateway.", (unsigned long)_runLineId);
+    return sent;
+}
 
-    const uint16_t id = _runCounter;
-    const RadioSurveyTime when = _now();
-    uint16_t modules = 0, links = 0;
-    update([&](RadioSurveyMap &map)
-           {
-               map.noteRun(_runLineId, when.now, id);
-               modules = map.modulesInRun(id);
-               links = map.linksInRun(id);
-               return StateUpdateResult::CHANGED; },
-           RADIO_SURVEY_ORIGIN_RUN);
-    ESP_LOGI(TAG, "Guided line test of alarm line %lu %s: %u radio modules, %u links.", (unsigned long)_runLineId,
-             stoppedEarly ? "ended early" : "done", (unsigned)modules, (unsigned)links);
+void RadioSurveyService::_discover()
+{
+    auto ending = [](const char *why)
+    { return why == WHY_CANCEL ? Step::Cancelled : why == WHY_ALARM ? Step::Alarm : Step::Failed; };
+    const char *why = nullptr;
 
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    const bool withProbe = _discovery.withProbe;
+    const uint16_t id = _discovery.id;
+    xSemaphoreGive(_discoveryMutex);
+
+    if (withProbe)
+    {
+        // 1. The Signal Probe: which radio modules answer, of which alarm line
+        const uint16_t probeRun = _nextRun();
+        xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+        _discovery.probeRun = probeRun;
+        xSemaphoreGive(_discoveryMutex);
+        _runId = probeRun;
+        const char *refused = _hooks.startProbe ? _hooks.startProbe() : "No Signal Probe available.";
+        if (refused != nullptr)
+        {
+            _finish(Step::Failed, refused);
+            return;
+        }
+        _setStep(Step::Probe, _hooks.probeMs);
+        ESP_LOGI(TAG, "Discovery %u: Signal Probe started.", (unsigned)id);
+
+        std::vector<RadioSurveyResponder> answers;
+        bool probing = true;
+        while (probing)
+        {
+            if (!_wait(1000, why))
+            {
+                _hooks.cancelProbe();
+                _finish(ending(why), why);
+                return;
+            }
+            answers.clear();
+            probing = _hooks.probeAnswers(answers);
+            xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+            _discovery.responders = answers;
+            xSemaphoreGive(_discoveryMutex);
+            _emitDiscovery();
+        }
+        _runId = 0;
+        ESP_LOGI(TAG, "Discovery %u: %u radio modules answered the Signal Probe.", (unsigned)id, (unsigned)answers.size());
+
+        // 2. The user chooses the alarm lines to test
+        _setStep(Step::Choose, RADIO_SURVEY_CHOOSE_MS);
+        const int64_t until = esp_timer_get_time() + (int64_t)RADIO_SURVEY_CHOOSE_MS * 1000;
+        for (int ticks = 1; !_linesChosen.load() && esp_timer_get_time() < until; ticks++)
+        {
+            if (!_wait(1000, why))
+            {
+                _finish(ending(why), why);
+                return;
+            }
+            if (ticks % 10 == 0)
+                _emitDiscovery();
+        }
+        xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+        const bool chosen = _linesChosen.load();
+        if (!chosen)
+            _discovery.step = Step::Done; // a choice that comes now is refused
+        const size_t chosenCount = _discovery.lines.size();
+        xSemaphoreGive(_discoveryMutex);
+        if (!chosen)
+        {
+            _finish(Step::Done, "No alarm lines were chosen in time.");
+            return;
+        }
+        if (chosenCount == 0)
+        {
+            _finish(Step::Done);
+            return;
+        }
+    }
+
+    // 3. The line tests, one after the other
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    const size_t count = _discovery.lines.size();
+    xSemaphoreGive(_discoveryMutex);
+    for (size_t i = 0; i < count; i++)
+    {
+        if (i > 0 && !_wait(RADIO_SURVEY_LINE_PAUSE_MS, why))
+        {
+            _finish(ending(why), why);
+            return;
+        }
+        const Step result = _testLine(i, why);
+        if (result != Step::Lines)
+        {
+            _finish(result, why);
+            return;
+        }
+    }
+    _finish(Step::Done);
+}
+
+RadioSurveyService::Step RadioSurveyService::_testLine(size_t index, const char *&why)
+{
+    auto ending = [](const char *reason)
+    { return reason == WHY_CANCEL ? Step::Cancelled : reason == WHY_ALARM ? Step::Alarm : Step::Failed; };
+    auto setLine = [&](const std::function<void(DiscoveryLine &)> &change)
+    {
+        xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+        change(_discovery.lines[index]);
+        xSemaphoreGive(_discoveryMutex);
+    };
+
+    xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
+    const uint32_t lineId = _discovery.lines[index].lineId;
+    const uint8_t lineCode = _discovery.lines[index].lineCode;
+    const uint16_t probeRun = _discovery.probeRun;
+    _discovery.current = (int)index;
+    xSemaphoreGive(_discoveryMutex);
+
+    // Start the test. The radio may be busy with another transmission for a moment.
+    esp_err_t started = ESP_ERR_INVALID_STATE;
+    for (int attempt = 0; attempt < 20; attempt++)
+    {
+        if ((why = _stopReason()) != nullptr)
+            return ending(why); // not started: the line counts as skipped
+        started = _alarmLines->triggerLineTest(lineId, true, _alarmLines->hasLine(lineId) ? -1 : lineCode);
+        if (started != ESP_ERR_INVALID_STATE)
+            break;
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+    if (started != ESP_OK)
+    {
+        const char *failure = started == ESP_ERR_NOT_ALLOWED     ? WHY_RADIO_OFF
+                              : started == ESP_ERR_INVALID_STATE ? "The radio stayed busy with another transmission."
+                              : started == ESP_ERR_NOT_FOUND     ? "The alarm line is not known any more."
+                                                                 : "The line test could not be sent.";
+        setLine([&](DiscoveryLine &line)
+                {
+                    line.step = LineStep::Failed;
+                    line.reason = failure; });
+        ESP_LOGW(TAG, "Line test of alarm line %lu not started: %s", (unsigned long)lineId, failure);
+        _emitDiscovery();
+        if (started == ESP_ERR_NOT_ALLOWED)
+        {
+            why = WHY_RADIO_OFF;
+            return Step::Failed;
+        }
+        why = nullptr;
+        return Step::Lines; // the other lines may still work
+    }
+
+    const uint16_t run = _nextRun();
+    const RadioSurveyTime begun = _now();
+    const int64_t startedUs = esp_timer_get_time();
+    setLine([&](DiscoveryLine &line)
+            {
+                line.step = LineStep::Running;
+                line.started = true;
+                line.startedAt = begun.now;
+                line.startedUs = startedUs;
+                line.run = run; });
+    _runId = run;
+    _setOpenTest(lineId, lineCode, begun.now);
+    _setStep(Step::Lines, RADIO_SURVEY_RUN_MS);
+    ESP_LOGI(TAG, "Line test of alarm line %lu started (listening for %d s).", (unsigned long)lineId, RADIO_SURVEY_RUN_MS / 1000);
+
+    // Listen. The frame that starts the test is on air for the first three seconds.
+    const int64_t until = startedUs + (int64_t)RADIO_SURVEY_RUN_MS * 1000;
+    why = nullptr;
+    while (esp_timer_get_time() < until)
+    {
+        const int64_t left = until - esp_timer_get_time();
+        if (!_wait(left > 1000000 ? 1000 : (uint32_t)(left / 1000) + 1, why))
+            break;
+        uint16_t modules = 0, links = 0;
+        read([&](RadioSurveyMap &map)
+             {
+                 modules = map.modulesInRun(run);
+                 links = map.linksInRun(run); });
+        setLine([&](DiscoveryLine &line)
+                {
+                    line.modules = modules;
+                    line.links = links; });
+        _emitDiscovery();
+    }
+
+    // End the test
+    bool endSent = false;
+    bool over = false; // the smoke detectors ended the test by themselves
+    if (why == WHY_ALARM)
+    {
+        // Nothing is sent during an alarm. The end follows once the alarm is over, while the smoke
+        // detectors may still be in the test.
+        setLine([&](DiscoveryLine &line)
+                { line.step = LineStep::Alarm; });
+        const int64_t testEndUs = startedUs + (int64_t)RADIO_SURVEY_LINE_TEST_MS * 1000;
+        _setStep(Step::AlarmWait, (uint32_t)((testEndUs - esp_timer_get_time()) / 1000), WHY_ALARM);
+        ESP_LOGW(TAG, "Line test of alarm line %lu stopped by an alarm; it is ended after the alarm.", (unsigned long)lineId);
+        for (int ticks = 1; _hooks.alarming() && !_cancelRequested.load() && esp_timer_get_time() < testEndUs; ticks++)
+        {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            if (ticks % 5 == 0)
+                _emitDiscovery();
+        }
+        over = esp_timer_get_time() >= testEndUs;
+        if (!over && !_hooks.alarming() && !_cancelRequested.load() && !_cc1101Ctrl->isRadioOff())
+            endSent = _sendEnd(lineId, lineCode, 30, true);
+    }
+    else if (why != WHY_RADIO_OFF && why != WHY_RADIO)
+        endSent = _sendEnd(lineId, lineCode, 30, true); // as planned, or ended by the user: at once
     _runId = 0;
-    _runActive = false;
-    _emit("done", true, stopSent);
-    ESP_LOGD(TAG, "Stack of the survey task: %u bytes never used.", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+    if (endSent || over)
+        _setOpenTest(0, 0, 0);
+    else
+        ESP_LOGW(TAG, "The line test of alarm line %lu could not be ended by the gateway.", (unsigned long)lineId);
+
+    // What it heard. A test that ran its full time replaces what earlier tests said about the line.
+    const bool regular = why == nullptr;
+    std::vector<uint32_t> registered; // asked outside the lock of the survey: it takes the lock of the devices
+    if (regular && _hooks.registered)
+    {
+        std::vector<uint32_t> ofLine;
+        read([&](RadioSurveyMap &map)
+             {
+                 for (const RadioSurveyModule &module : map.modules)
+                     if (module.lineId == lineId)
+                         ofLine.push_back(module.sn); });
+        for (uint32_t sn : ofLine)
+            if (_hooks.registered(sn))
+                registered.push_back(sn);
+    }
+
+    uint16_t modules = 0, links = 0;
+    std::vector<uint32_t> heard;
+    auto collect = [&](RadioSurveyMap &map)
+    {
+        modules = map.modulesInRun(run);
+        links = map.linksInRun(run);
+        for (const RadioSurveyModule &module : map.modules)
+            if (module.run == run)
+                heard.push_back(module.sn);
+    };
+    if (regular)
+    {
+        const RadioSurveyTime ended = _now();
+        update([&](RadioSurveyMap &map)
+               {
+                   map.noteRun(lineId, ended.now, run);
+                   collect(map);
+                   map.replaceLine(lineId, run, probeRun, [&](uint32_t sn)
+                                   { return std::find(registered.begin(), registered.end(), sn) != registered.end(); });
+                   _moduleCount = map.modules.size();
+                   return StateUpdateResult::CHANGED; },
+               RADIO_SURVEY_ORIGIN_RUN);
+    }
+    else
+        read(collect);
+
+    const LineStep step = regular ? LineStep::Done
+                          : why == WHY_CANCEL ? LineStep::Stopped
+                          : why == WHY_ALARM  ? LineStep::Alarm
+                                              : LineStep::Failed;
+    setLine([&](DiscoveryLine &line)
+            {
+                line.step = step;
+                line.reason = (regular || why == WHY_CANCEL) ? nullptr : why;
+                line.endSent = endSent;
+                line.modules = modules;
+                line.links = links;
+                line.heard = heard; });
+    ESP_LOGI(TAG, "Line test of alarm line %lu %s: %u radio modules, %u links.", (unsigned long)lineId,
+             regular ? "done" : "ended early", (unsigned)modules, (unsigned)links);
+    _emitDiscovery();
+    _emit("changed"); // the web clients read the survey again
+
+    return regular ? Step::Lines : ending(why);
 }
 
 void RadioSurveyService::_task()
@@ -595,16 +1220,19 @@ void RadioSurveyService::_task()
         uint32_t requested = 0;
         xTaskNotifyWait(0, UINT32_MAX, &requested, portMAX_DELAY);
 
-        if (requested & NOTIFY_RUN)
-            _run(); // its last event has the web clients read the survey again
+        if (requested & NOTIFY_DISCOVERY)
+        {
+            _discover(); // its last events have the web clients read the survey again
+            ESP_LOGD(TAG, "Stack of the survey task: %u bytes never used.", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+        }
 
         if (requested & NOTIFY_CHANGED)
         {
             // Changes come in bursts: one event for all of them
             vTaskDelay(pdMS_TO_TICKS(RADIO_SURVEY_CHANGE_EVENT_DELAY_MS));
             ulTaskNotifyValueClear(nullptr, NOTIFY_CHANGED);
-            if (!_runActive.load())
-                _emit("changed", false);
+            if (!_discoveryActive.load())
+                _emit("changed");
         }
     }
 }

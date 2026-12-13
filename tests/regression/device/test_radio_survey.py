@@ -1,8 +1,8 @@
 """The radio survey over REST (GET /rest/radio-survey and its POST endpoints): what the answer holds, who may
 change it, the arrangement of the map - stored, limited, kept over a restart - and what is refused.
 
-Nothing is transmitted: a guided line test is only asked for with a body the gateway refuses or for an alarm
-line it does not have. The survey of Dev-GG holds what it heard of real radio modules; that is never part of
+Nothing is transmitted: a discovery is only asked for with a body the gateway refuses or for an alarm line
+it does not have. The survey of Dev-GG holds what it heard of real radio modules; that is never part of
 an assertion and never cleared. The arrangement and the lock are put back as they were found. What the
 gateway takes from radio frames is in rf/test_radio_survey_radio.py.
 """
@@ -16,7 +16,10 @@ from bench.simulator import is_made_up_module, module_of
 pytestmark = pytest.mark.device
 
 SURVEY = "/rest/radio-survey"
-RUN, STOP = SURVEY + "/run", SURVEY + "/run/stop"
+DISCOVERY = SURVEY + "/discovery"
+LINES, CANCEL = DISCOVERY + "/lines", DISCOVERY + "/cancel"
+END_TEST, DISMISS = DISCOVERY + "/end-test", DISCOVERY + "/dismiss"
+AT_REST = ("idle", "done", "cancelled", "failed", "alarm", "interrupted")  # no discovery under way
 POSITIONS, CLEAR, FORGET = SURVEY + "/positions", SURVEY + "/clear", SURVEY + "/forget"
 REFUSED = (401, 403)
 GATEWAY_SN = 0xFFFFFFFE
@@ -56,11 +59,13 @@ def found(dev_gg):
 
 
 def test_answer_holds_the_survey_and_nothing_else(found):
-    assert sorted(found) == ["full", "limits", "locked", "modules", "positions", "run", "runs", "version"]
+    assert sorted(set(found) - {"openTest"}) == ["discovery", "full", "limits", "locked", "modules", "positions",
+                                                 "runs", "version"]
     assert found["version"] == 1
     assert found["limits"] == {"modules": 128, "links": 2048}
     assert isinstance(found["locked"], bool) and isinstance(found["full"], bool)
-    assert found["run"] == {"active": False}
+    assert found["discovery"]["step"] in AT_REST
+    assert isinstance(found["discovery"]["id"], int)
 
 
 def test_modules_are_well_formed(found):
@@ -100,13 +105,15 @@ def test_every_signed_in_user_reads_it(guest_gg, anonymous_gg):
 
 @pytest.mark.parametrize("path, body", [
     (POSITIONS, {"positions": [{"sn": A, "x": 1, "y": 1}]}), (POSITIONS, {"locked": True}),
-    (FORGET, {"sn": A}), (RUN, {"lineId": NO_LINE}), (STOP, None),
+    (FORGET, {"sn": A}), (DISCOVERY, {"lines": [NO_LINE]}), (LINES, {"lines": []}), (CANCEL, None),
+    (END_TEST, {"lineId": NO_LINE}), (DISMISS, None),
 ])
 def test_only_an_administrator_changes_it(dev_gg, guest_gg, anonymous_gg, found, path, body):
     for gateway in (anonymous_gg, guest_gg):
         assert gateway.request("POST", path, json=body).status_code in REFUSED
     now = dev_gg.get(SURVEY)
-    assert made_up_places(dev_gg) == {} and now["locked"] == found["locked"] and now["run"] == {"active": False}
+    assert made_up_places(dev_gg) == {} and now["locked"] == found["locked"]
+    assert now["discovery"]["step"] in AT_REST
 
 
 def test_only_an_administrator_clears_it(dev_gg, guest_gg, anonymous_gg):
@@ -208,28 +215,60 @@ def test_reset_discards_every_place_and_takes_new_ones_in_the_same_request(dev_g
 # -- what is refused ----------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("body", [{}, {"lineId": "A"}, {"lineId": -5}, {"line": NO_LINE}, []])
-def test_line_test_without_an_alarm_line_is_refused(dev_gg, body):
-    r = dev_gg.request("POST", RUN, json=body)
-    assert r.status_code == 400 and r.json()["success"] is False
-    assert dev_gg.get(SURVEY)["run"] == {"active": False}
+@pytest.mark.parametrize("body", [[], "lines", 5, None, {"lines": "A"}, {"lines": []}, {"lines": ["A"]},
+                                  {"lines": [0]}, {"lines": [0xFFFFFFFF]}, {"lines": [-5]},
+                                  {"lines": list(range(NO_LINE, NO_LINE + 17))}])
+def test_discovery_without_proper_alarm_lines_is_refused(dev_gg, body):
+    """{} starts one with a Signal Probe: never sent here. Anything else must name alarm lines."""
+    r = dev_gg.request("POST", DISCOVERY, json=body)
+    assert r.status_code in (400, 404) and r.json()["success"] is False
+    assert dev_gg.get(SURVEY)["discovery"]["step"] in AT_REST
 
 
-def test_line_test_of_an_alarm_line_the_gateway_does_not_have_is_refused(dev_gg):
-    """Nothing is sent for it: the transmission state of the radio stays as it is."""
+def test_discovery_of_an_alarm_line_nobody_knows_is_refused(dev_gg):
+    """Neither the gateway nor the survey knows the line: its line setting is not known, nothing is sent."""
     assert not any(line["id"] == NO_LINE for line in dev_gg.lines())
-    r = dev_gg.request("POST", RUN, json={"lineId": NO_LINE})
+    assert not any(m.get("line") == NO_LINE for m in dev_gg.get(SURVEY)["modules"])
+    before = dev_gg.get(SURVEY)["discovery"]
+    r = dev_gg.request("POST", DISCOVERY, json={"lines": [NO_LINE]})
     assert r.status_code == 404 and "not known" in r.json()["reason"]
     time.sleep(1)
-    assert dev_gg.get(SURVEY)["run"] == {"active": False}
-    assert not any(run["line"] == NO_LINE for run in dev_gg.get(SURVEY)["runs"])
+    now = dev_gg.get(SURVEY)
+    assert now["discovery"] == before
+    assert not any(run["line"] == NO_LINE for run in now["runs"])
 
 
-def test_ending_a_line_test_that_does_not_run_changes_nothing(dev_gg):
-    before = dev_gg.get(SURVEY)["runs"]
-    assert dev_gg.post(STOP) == {"success": True}
-    assert dev_gg.get(SURVEY)["runs"] == before
+def test_choice_of_alarm_lines_is_refused_while_no_discovery_waits_for_it(dev_gg):
+    r = dev_gg.request("POST", LINES, json={"lines": []})
+    assert r.status_code == 409 and "does not wait" in r.json()["reason"]
+    for body in ([], None, {"lines": "A"}):
+        assert dev_gg.request("POST", LINES, json=body).status_code == 400
 
+
+def test_cancelling_a_discovery_that_does_not_run_changes_nothing(dev_gg):
+    before = dev_gg.get(SURVEY)
+    assert dev_gg.post(CANCEL) == {"success": True}
+    after = dev_gg.get(SURVEY)
+    assert after["discovery"] == before["discovery"] and after["runs"] == before["runs"]
+
+
+@pytest.mark.parametrize("body", [{}, {"lineId": "A"}, [], None])
+def test_ending_a_line_test_without_an_alarm_line_is_refused(dev_gg, body):
+    r = dev_gg.request("POST", END_TEST, json=body)
+    assert r.status_code == 400 and r.json()["success"] is False
+
+
+def test_ending_a_line_test_the_gateway_did_not_start_is_refused(dev_gg):
+    """Only a test the gateway started and could not end is ended here: nothing is sent for another line."""
+    r = dev_gg.request("POST", END_TEST, json={"lineId": NO_LINE})
+    assert r.status_code == 404 and r.json()["success"] is False
+
+
+def test_result_of_a_discovery_is_put_away_when_read(dev_gg):
+    assert dev_gg.post(DISMISS) == {"success": True}
+    now = dev_gg.get(SURVEY)
+    assert set(now["discovery"]) == {"id", "step"} and now["discovery"]["step"] == "idle"
+    assert "openTest" not in now
 
 @pytest.mark.parametrize("body", [{}, {"sn": "A"}, {"sn": -1}, []])
 def test_forgetting_without_a_serial_number_is_refused(dev_gg, body):

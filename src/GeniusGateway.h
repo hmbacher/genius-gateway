@@ -165,6 +165,18 @@ private:
   /// Handle REST request to start a ConfigCheckProbe RSSI survey
   esp_err_t _handleStartProbe(PsychicRequest *request);
 
+  /// Start a ConfigCheckProbe survey: nullptr, or why it cannot start (also for the discovery of the radio survey)
+  const char *_startProbe();
+
+  /// Abort the running survey without a result (idempotent)
+  void _cancelProbe();
+
+  /// How long a survey listens: its first sweep and one window per sweep
+  static uint32_t _probeWindowMs()
+  {
+    return ALARMLINES_CONFIGCHECKPROBE_SWEEP_MS + CONFIG_CHECK_PROBE_SWEEPS * CONFIG_CHECK_PROBE_COLLECT_MS;
+  }
+
   /// Handle REST request to finalize the running survey now (keep + persist responders, skip
   /// marking non-responders unreached since the survey was cut short)
   esp_err_t _handleStopProbe(PsychicRequest *request);

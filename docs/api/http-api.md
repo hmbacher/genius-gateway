@@ -59,8 +59,11 @@ Authorization: Bearer <token>
 | `/rest/config-check-probe/cancel` | POST | 🛡️ | Abort the running survey and discard its results |
 | `/rest/config-check-probe/discovered` | GET | 🔒 | Unregistered radio modules that answered the last survey |
 | `/rest/radio-survey` | GET | 🔒 | Radio survey: who hears whom, signal of the gateway, map |
-| `/rest/radio-survey/run` | POST | 🛡️ | Start a guided line test of one alarm line |
-| `/rest/radio-survey/run/stop` | POST | 🛡️ | End the guided line test now |
+| `/rest/radio-survey/discovery` | POST | 🛡️ | Start a discovery: Signal Probe, then line tests |
+| `/rest/radio-survey/discovery/lines` | POST | 🛡️ | The alarm lines a discovery tests after its Signal Probe |
+| `/rest/radio-survey/discovery/cancel` | POST | 🛡️ | End the discovery now |
+| `/rest/radio-survey/discovery/end-test` | POST | 🛡️ | End a line test the discovery could not end |
+| `/rest/radio-survey/discovery/dismiss` | POST | 🛡️ | Put the result of the discovery away |
 | `/rest/radio-survey/positions` | POST | 🛡️ | Store places on the map and the lock |
 | `/rest/radio-survey/clear` | POST | 🛡️ | Forget what the survey holds |
 | `/rest/radio-survey/forget` | POST | 🛡️ | Forget one radio module of the survey |
@@ -656,12 +659,12 @@ Registered modules are not listed here: their signal strength is stored in the d
 
 ### Radio Survey
 
-The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear each other and how well the gateway hears them, taken from the packets the modules exchange after the start of a line test and from the answers to a [Signal Probe](#signal-probe). Progress of a guided line test and changes of the survey are reported with the [`radio-survey`](websocket-api.md#radio-survey) WebSocket event.
+The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear each other and how well the gateway hears them, taken from the packets the modules exchange after the start of a line test and from the answers to a [Signal Probe](#signal-probe). A discovery runs both: a Signal Probe, then the line tests of the alarm lines the user chooses. Its progress and changes of the survey are reported with the [`radio-survey`](websocket-api.md#radio-survey) WebSocket event.
 
 #### `/rest/radio-survey`
 - **Method:** GET
 - **Auth:** 🔒 User
-- **Description:** The survey: radio modules, who hears whom, the arrangement of the map and the last guided line test of each alarm line
+- **Description:** The survey: radio modules, who hears whom, the arrangement of the map, the last line test of each alarm line and the discovery
 
 **Response:**
 ```json
@@ -685,7 +688,7 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
   "runs": [{ "line": 123456789, "time": 1765540860, "modules": 7, "links": 30 }],
   "full": false,
   "limits": { "modules": 128, "links": 2048 },
-  "run": { "active": false }
+  "discovery": { "id": 0, "step": "idle" }
 }
 ```
 
@@ -696,48 +699,83 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
     - `code` - Line setting of the module as line code, `letter << 4 | number`; missing if not known
     - `rssi`, `rssiTime` - Signal strength in dBm at which the gateway heard the module, and when (Unix time); missing if the gateway never heard it directly
     - `seen` - When the module was last heard or reported by another one (Unix time; 0 if the gateway had no time then, or if the module is only known from a report that it is missing)
-    - `asked` - How often the module asked who hears it in the last guided line test of its alarm line; missing if it was not heard asking
+    - `asked` - How often the module asked who hears it in the last line test of its alarm line; missing if it was not heard asking
     - `hears` - The modules this module hears, as `[serial number, Unix time, source]`. The source tells what the link is known from, as a sum of `1` - the module answered the other one's question after the start of a test, `2` - it passed a packet on that it received from the other one itself, `4` - it confirmed in the radio link supervision that it hears the other one
     - `misses` - The modules this module reported as missing in the radio link supervision, as `[serial number, Unix time]`; left out if there are none. A module is listed in `hears` or in `misses`, never in both: the report ends the link, and a later packet that tells the module is heard again ends the report
 - `positions` - Places on the map set by hand, in map units; the gateway itself has the serial number 4294967294
-- `runs` - The last guided line test of each alarm line: `line`, `time` of its end, and the radio modules and "hears" entries heard during it
+- `runs` - The last line test of each alarm line that a discovery ran to its end: `line`, `time` of its end, and the radio modules and "hears" entries heard during it
 - `full` - Something was not kept since the start of the gateway because the survey holds its maximum, given in `limits`
-- `run` - The guided line test under way: `active`, and while it runs `lineId`, `elapsedMs`, `durationMs`, `modules` and `links` as in the [`radio-survey`](websocket-api.md#radio-survey) event
+- `openTest` - A line test a discovery started and could not end: `line`, `code` (the line setting it was sent with) and `time` of its start. Left out if there is none; kept over a restart of the gateway
+- `discovery` - The discovery under way or the result of the last one, as in the [`radio-survey`](websocket-api.md#radio-survey) event
 
 ---
 
-#### `/rest/radio-survey/run`
+#### `/rest/radio-survey/discovery`
 - **Method:** POST
 - **Auth:** 🛡️ Admin
-- **Description:** Start a guided line test: the gateway starts the line test of one alarm line, listens for 90 seconds and ends it. The smoke detectors of the line signal the test audibly
+- **Description:** Start a discovery. With `{}` it starts with a [Signal Probe](#signal-probe) and then waits up to 10 minutes for the choice of the alarm lines to test (`/rest/radio-survey/discovery/lines`). With `lines` it tests these alarm lines at once, without a Signal Probe. Each line test runs 90 seconds and is ended by the gateway; the smoke detectors of the line signal the test audibly. A line test that ran its full time replaces what earlier tests and Signal Probes said about the line
+- **Note:** An alarm stops the discovery at once. The end of a running line test is then sent once the alarm is over, if the smoke detectors may still be in the test (about 15 minutes after its start)
+
+**Request:**
+```json
+{ "lines": [123456789] }
+```
+
+- `lines` - Optional: up to 16 alarm lines to test. An alarm line the gateway does not have is tested with the line setting its radio modules told, in the last Signal Probe or in the survey
+
+**Response:** 202 Accepted with `{"success": true, "id": 3}`; 400 for a body that is not an object or alarm lines that make no sense; 404 for an alarm line whose line setting is not known; 409 with a `reason` if the radio is not ready or [switched off](#restcc1101radio), a smoke detector is alarming, a Signal Probe is running or a discovery is already running
+
+---
+
+#### `/rest/radio-survey/discovery/lines`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** The alarm lines a discovery tests after its Signal Probe, in this order. An empty list ends the discovery after the Signal Probe
+
+**Request:**
+```json
+{ "lines": [123456789, 987654321] }
+```
+
+**Response:** 200 OK with `{"success": true}`; 400 or 404 as for `/rest/radio-survey/discovery`; 409 if no discovery waits for the choice
+
+---
+
+#### `/rest/radio-survey/discovery/cancel`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** End the discovery now. A running line test is ended on air at once; what it heard is kept but replaces nothing. The lines not tested yet are skipped
+
+**Request:** No body
+
+**Response:** 200 OK with `{"success": true}`, also when no discovery runs
+
+---
+
+#### `/rest/radio-survey/discovery/end-test`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Send the end of a line test that the last discovery started and could not end - the radio was switched off, an alarm lasted, or the gateway restarted during the test
 
 **Request:**
 ```json
 { "lineId": 123456789 }
 ```
 
-**Response:** 202 Accepted with the alarm line and the listening time in milliseconds; 400 without `lineId`; 404 if the alarm line is not known; 409 with a `reason` if the radio is not ready or [switched off](#restcc1101radio), the radio is busy transmitting, a smoke detector is alarming, a Signal Probe is running or a guided line test is already running
-```json
-{
-  "success": true,
-  "lineId": 123456789,
-  "durationMs": 90000
-}
-```
+**Response:** 200 OK with `{"success": true}`; 400 without `lineId`; 404 if the last discovery left no such test open; 409 with a `reason` while a discovery runs, a smoke detector is alarming, or the radio is not ready, switched off or busy transmitting
 
 ---
 
-#### `/rest/radio-survey/run/stop`
+#### `/rest/radio-survey/discovery/dismiss`
 - **Method:** POST
 - **Auth:** 🛡️ Admin
-- **Description:** End the guided line test now. What was heard is kept; the test is ended on air and the event is sent with `phase` `done`
+- **Description:** Put the result of the last discovery away: `discovery` goes back to `idle`. A line test that was not ended is no longer offered to be ended
 
 **Request:** No body
 
-**Response:** 200 OK with `{"success": true}`, also when no guided line test runs
+**Response:** 200 OK with `{"success": true}`; 409 while a discovery runs
 
 ---
-
 #### `/rest/radio-survey/positions`
 - **Method:** POST
 - **Auth:** 🛡️ Admin
@@ -763,11 +801,11 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
 #### `/rest/radio-survey/clear`
 - **Method:** POST
 - **Auth:** 🛡️ Admin
-- **Description:** Forget every radio module, link and guided line test of the survey. The arrangement of the map stays
+- **Description:** Forget every radio module, link and line test of the survey. The arrangement of the map stays
 
 **Request:** No body
 
-**Response:** 200 OK with `{"success": true}`; 409 while a guided line test runs
+**Response:** 200 OK with `{"success": true}`; 409 while a discovery runs
 
 ---
 

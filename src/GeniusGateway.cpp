@@ -206,15 +206,40 @@ void GeniusGateway::begin()
     _alarmLines.addUpdateHandler([this](const String &originId)
                                  { _geniusDevices.treeMarkDirty(); },
                                  false);
-    /* Radio survey. Its guided line test makes the smoke detectors of a line sound: not while one
-     * of them is alarming, and not while a Signal Probe has the radio. */
-    _radioSurvey.setRunGuard([this]() -> const char *
-                             {
-                                 if (_geniusDevices.isAlarming())
-                                     return "A smoke detector is alarming.";
-                                 if (_probeActive)
-                                     return "A Signal Probe is running.";
-                                 return nullptr; });
+    /* Radio survey. Its discovery starts with the Signal Probe of the gateway; its line tests make the
+     * smoke detectors of a line sound: not while one of them is alarming. */
+    RadioSurveyHooks surveyHooks;
+    surveyHooks.probeMs = CONFIG_CHECK_PROBE_SWEEPS * CONFIG_CHECK_PROBE_COLLECT_MS; // the first sweep is on air while it listens
+    surveyHooks.startProbe = [this]()
+    { return _startProbe(); };
+    surveyHooks.cancelProbe = [this]()
+    { _cancelProbe(); };
+    surveyHooks.probeActive = [this]()
+    { return (bool)_probeActive; };
+    surveyHooks.probeAnswers = [this](std::vector<RadioSurveyResponder> &answers)
+    {
+        std::vector<config_check_responder_t> responders;
+        xSemaphoreTake(_probeMutex, portMAX_DELAY);
+        const bool active = _probeActive;
+        responders = _probeResponders;
+        xSemaphoreGive(_probeMutex);
+        for (const auto &r : responders)
+        {
+            RadioSurveyResponder answer;
+            answer.sn = r.radioModuleSN;
+            answer.lineId = r.lineId;
+            answer.lineCode = r.groupLine;
+            answer.rssi = r.rssi;
+            answer.known = _geniusDevices.isRadioModuleKnown(r.radioModuleSN);
+            answers.push_back(answer);
+        }
+        return active;
+    };
+    surveyHooks.alarming = [this]()
+    { return _geniusDevices.isAlarming(); };
+    surveyHooks.registered = [this](uint32_t sn)
+    { return _geniusDevices.isRadioModuleKnown(sn); };
+    _radioSurvey.setHooks(surveyHooks);
     _radioSurvey.begin();
     /* Initialize WS Logger */
     _wsLogger.begin();
@@ -466,15 +491,13 @@ void GeniusGateway::_respondersToJson(const std::vector<config_check_responder_t
         _responderToJson(r, arr.add<JsonObject>());
 }
 
-esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
+const char *GeniusGateway::_startProbe()
 {
     // Radio must be up to transmit the request and collect the responses.
     if (_cc1101Controller.getRadioState() != CC1101_RADIO_OK)
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio not ready.\"}");
+        return "Radio not ready.";
     if (_cc1101Controller.isRadioOff())
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio is switched off.\"}");
-    if (_radioSurvey.isRunning())
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"A line test of the radio survey is running.\"}");
+        return "Radio is switched off.";
 
     uint32_t sweepId = 0;
     bool started = false;
@@ -491,7 +514,7 @@ esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
     xSemaphoreGive(_probeMutex);
 
     if (!started)
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"A survey is already running.\"}");
+        return "A survey is already running.";
 
     // Fire the TX sweep; roll the session back if it can't be queued (e.g. radio busy).
     if (_alarmLines.transmitConfigCheckProbe() != ESP_OK)
@@ -499,13 +522,11 @@ esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
         xSemaphoreTake(_probeMutex, portMAX_DELAY);
         _probeActive = false;
         xSemaphoreGive(_probeMutex);
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio busy transmitting.\"}");
+        return "Radio busy transmitting.";
     }
 
     // Wake the finalize worker: it re-broadcasts and waits out the two-sweep response window, then
     // closes the survey. Total ≈ first TX + one listening window per sweep.
-    uint64_t windowMs = (uint64_t)ALARMLINES_CONFIGCHECKPROBE_SWEEP_MS +
-                        (uint64_t)CONFIG_CHECK_PROBE_SWEEPS * CONFIG_CHECK_PROBE_COLLECT_MS;
     xTaskNotifyGive(_probeFinalizeTaskHandle);
 
     // Tell the UI a survey has started so it can show progress.
@@ -513,12 +534,30 @@ esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
     JsonObject root = doc.to<JsonObject>();
     root["phase"] = "started";
     root["sweepId"] = sweepId;
-    root["windowMs"] = windowMs;
+    root["windowMs"] = _probeWindowMs();
     _eventSocket->emitEvent(GATEWAY_EVENT_CONFIG_CHECK_PROBE, root);
+    return nullptr;
+}
+
+esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
+{
+    if (_radioSurvey.isRunning())
+        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"A discovery of the radio survey is running.\"}");
+
+    const char *refused = _startProbe();
+    if (refused != nullptr)
+    {
+        JsonDocument doc;
+        doc["success"] = false;
+        doc["reason"] = refused;
+        String body;
+        serializeJson(doc, body);
+        return request->reply(409, "application/json", body.c_str());
+    }
 
     char body[96];
-    snprintf(body, sizeof(body), "{\"success\":true,\"sweepId\":%lu,\"windowMs\":%llu}",
-             (unsigned long)sweepId, (unsigned long long)windowMs);
+    snprintf(body, sizeof(body), "{\"success\":true,\"sweepId\":%lu,\"windowMs\":%lu}",
+             (unsigned long)_probeSweepId, (unsigned long)_probeWindowMs());
     return request->reply(202, "application/json", body);
 }
 
@@ -542,6 +581,12 @@ esp_err_t GeniusGateway::_handleStopProbe(PsychicRequest *request)
 }
 
 esp_err_t GeniusGateway::_handleCancelProbe(PsychicRequest *request)
+{
+    _cancelProbe();
+    return request->reply(200, "application/json", "{\"success\":true}");
+}
+
+void GeniusGateway::_cancelProbe()
 {
     uint32_t sweepId = 0;
 
@@ -571,8 +616,6 @@ esp_err_t GeniusGateway::_handleCancelProbe(PsychicRequest *request)
         root["sweepId"] = sweepId;
         _eventSocket->emitEvent(GATEWAY_EVENT_CONFIG_CHECK_PROBE, root);
     }
-
-    return request->reply(200, "application/json", "{\"success\":true}");
 }
 
 void GeniusGateway::_recordProbeResponse(const genius_packet_t *details, const cc1101_packet_t *packet)
@@ -692,7 +735,7 @@ void GeniusGateway::_finalizeProbe()
         xSemaphoreGive(_probeMutex);
         return; // already finalized (e.g. cancelled, or a duplicate fire)
     }
-    responders.swap(_probeResponders);
+    responders = _probeResponders; // kept until the next survey: the discovery of the radio survey reads them
     _probeActive = false;
     stoppedEarly = _probeStopRequested;
     _probeStopRequested = false;

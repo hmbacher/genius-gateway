@@ -449,40 +449,65 @@ Progress and result of a [Signal Probe](http-api.md#signal-probe) survey
 ---
 
 ### `radio-survey`
-Progress of a guided line test of the [Radio Survey](http-api.md#radio-survey), and changes of the survey
+Progress of a discovery of the [Radio Survey](http-api.md#radio-survey), and changes of the survey
 
 **Trigger:** `phase` tells which:
 
-- `running` - A guided line test is under way ([`POST /rest/radio-survey/run`](http-api.md#restradio-surveyrun)). Sent at its start and every second while the gateway listens
-- `done` - The guided line test is over, after its full time or after [`POST /rest/radio-survey/run/stop`](http-api.md#restradio-surveyrunstop). Carries `stopSent` in addition
-- `changed` - The survey changed outside a guided line test - radio modules were heard, or the survey was cleared. Sent at most once in two seconds and without further fields; read the survey with [`GET /rest/radio-survey`](http-api.md#restradio-survey)
+- `discovery` - A discovery ([`POST /rest/radio-survey/discovery`](http-api.md#restradio-surveydiscovery)) moved on. Sent at each step, every second during its Signal Probe and its line tests, every ten seconds while it waits for the choice of the alarm lines, and when it ends
+- `changed` - The survey changed - radio modules were heard, a line test of a discovery ended, or the survey was cleared. Sent at most once in two seconds and without further fields; read the survey with [`GET /rest/radio-survey`](http-api.md#restradio-survey). During a discovery only when one of its line tests ended
 
 **Data Format:**
 ```json
 {
   "event": "radio-survey",
   "data": {
-    "phase": "done",
-    "lineId": 123456789,
-    "elapsedMs": 93150,
-    "durationMs": 90000,
-    "modules": 7,
-    "links": 30,
-    "stopSent": true
+    "phase": "discovery",
+    "discovery": {
+      "id": 3,
+      "step": "lines",
+      "withProbe": true,
+      "startedAt": 1765540800,
+      "elapsedMs": 41200,
+      "stepMs": 90000,
+      "current": 0,
+      "responders": [{ "sn": 87654321, "line": 123456789, "code": 3, "rssi": -62, "known": true }],
+      "lines": [
+        {
+          "line": 123456789,
+          "code": 3,
+          "registered": true,
+          "step": "running",
+          "started": true,
+          "endSent": false,
+          "testLeftMs": 858800,
+          "startedAt": 1765540870,
+          "modules": 5,
+          "links": 12
+        }
+      ]
+    }
   }
 }
 ```
 
-**Fields:**
+**Fields of `discovery`:**
 
-- `lineId` - Alarm line under test
-- `elapsedMs` - Time since the start of the test in milliseconds; `durationMs` - how long the gateway listens
-- `modules` - Radio modules heard or reported during this test so far
-- `links` - "One module hears another" entries heard during this test so far
-- `stopSent` - `false` if the gateway could not end the line test on air. The smoke detectors end it by themselves after about 15 minutes
+- `id` - Counts the discoveries since the start of the gateway
+- `step` - `idle` (none, or its result was put away), `probe` (its Signal Probe), `choose` (it waits for the choice of the alarm lines), `lines` (its line tests), `alarm-wait` (an alarm stopped it; the line test is ended once the alarm is over); after its end `done`, `cancelled`, `failed`, `alarm`, or `interrupted` (the gateway restarted during a line test). With `idle` there are no other fields
+- `reason` - Why it failed or stopped; with `done` if no alarm lines were chosen in time
+- `withProbe` - It started with a Signal Probe; `startedAt` - its start (Unix time, missing without a valid time)
+- `elapsedMs`, `stepMs` - Time in the current step and how long the step takes, in milliseconds; only while it runs
+- `current` - Index in `lines` of the line under test, -1 before the first
+- `responders` - The radio modules that answered its Signal Probe: `sn`, alarm line `line`, line setting `code`, signal `rssi` in dBm, and whether it belongs to a smoke detector of the gateway (`known`)
+- `lines` - The alarm lines to test, in this order:
+    - `line`, `code` - Alarm line and the line setting the test is sent with; `registered` - an alarm line of the gateway
+    - `step` - `waiting`, `running`, `done` (ran its full time; it replaced what earlier tests said), `stopped` (ended by the user), `failed` (see `reason`), `alarm` (stopped by an alarm), `skipped` (the discovery ended before)
+    - `started`, `endSent` - The test was sent, and its end as well
+    - `testLeftMs` - Only for a test that was sent and not ended: how long the smoke detectors may still be in it (they end it by themselves after about 15 minutes); -1 if not known
+    - `modules`, `links` - Radio modules and "one module hears another" entries heard during the test
+    - `heard` - The radio modules heard during the test; once it is over
 
 ---
-
 ### `cc1101_status`
 Set-up state of the radio
 

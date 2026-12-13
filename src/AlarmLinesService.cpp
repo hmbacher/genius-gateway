@@ -718,8 +718,23 @@ void AlarmLinesService::_emitActionFinishedEvent(bool timedOut)
 // Private Methods - Action Triggering
 // ============================================================================
 
-esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const String &action)
+bool AlarmLinesService::hasLine(uint32_t lineId)
 {
+    bool found = false;
+    beginTransaction();
+    for (const auto &line : _state.lines)
+        found = found || line.id == lineId;
+    endTransaction();
+    return found;
+}
+
+esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const String &action, int lineCodeGiven)
+{
+    // A line setting given by the caller is for a line test of an alarm line found by a Signal Probe
+    const bool givenCode = lineCodeGiven >= 0 && (action == "line-test-start" || action == "line-test-stop");
+    if (lineCodeGiven >= 0 && (!givenCode || !genius_line_code_valid((uint8_t)lineCodeGiven)))
+        return ESP_ERR_INVALID_ARG;
+
     if (_cc1101Ctrl != nullptr && _cc1101Ctrl->isRadioOff())
     {
         ESP_LOGW(TAG, "Radio is switched off: action '%s' not sent.", action.c_str());
@@ -734,12 +749,14 @@ esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const Stri
 
     // Find the alarm line name for logging
     String lineName;
+    bool registered = false;
     beginTransaction();
     for (const auto &line : _state.lines)
     {
         if (line.id == lineIdHostOrder)
         {
             lineName = line.name;
+            registered = true;
             break;
         }
     }
@@ -747,7 +764,9 @@ esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const Stri
 
     ESP_LOGI(TAG, "Action triggered: '%s' for Alarm Line ID=%lu", action.c_str(), lineIdHostOrder);
 
-    if (lineName.isEmpty())
+    if (!registered && givenCode)
+        lineName = "not registered";
+    else if (!registered)
     {
         ESP_LOGW(TAG, "Alarm Line ID=%lu not registered in Genius Gateway, ignoring.", lineIdHostOrder);
         return ESP_ERR_NOT_FOUND;
@@ -823,15 +842,16 @@ esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const Stri
 
     // For the line setting (rotary position) of the line: radio modules set to another one would
     // neither accept nor forward the packet
-    const uint8_t lineCode = effectiveLineCode(lineIdHostOrder);
+    const uint8_t lineCode = givenCode ? (uint8_t)lineCodeGiven : effectiveLineCode(lineIdHostOrder);
     _txBuffer[DATAPOS_GENERAL_DEST_LINE_CODE] = lineCode;
     _txBuffer[DATAPOS_GENERAL_ORIGIN_LINE_CODE] = lineCode;
     _txBuffer[DATAPOS_GENERAL_SENDER_LINE_CODE] = lineCode;
     ESP_LOGI(TAG, "Action '%s' is sent for the line setting %c.%u.", action.c_str(), genius_line_code_letter(lineCode),
              genius_line_code_number(lineCode));
 
-    // Record last action context for MQTT result publishing
-    _lastActionLineId = lineIdHostOrder;
+    // Record last action context for MQTT result publishing. A line the gateway does not have has
+    // no entity in Home Assistant.
+    _lastActionLineId = registered ? lineIdHostOrder : 0;
     _lastActionType = action;
     _txIsProbeSweep = false;
 
@@ -857,7 +877,8 @@ esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const Stri
     else
         state = action;
 
-    _publishAlarmLineTransmissionState(lineIdHostOrder, state);
+    if (registered)
+        _publishAlarmLineTransmissionState(lineIdHostOrder, state);
 
     // Notify any connected Web UI clients so they can show the running
     // spinner even when the trigger came from HA / MQTT / another tab.

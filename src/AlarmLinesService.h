@@ -481,14 +481,21 @@ public:
      *
      * For the radio survey, which starts a line test, listens and ends it again.
      *
+     * @param lineId   The alarm line
+     * @param start    Start (true) or end (false) the test
+     * @param lineCode Line setting to send for an alarm line the gateway does not have (found by a
+     *                 Signal Probe), -1: the line must be one of the gateway, sent with its own setting
      * @return ESP_OK if the frame was queued, ESP_ERR_NOT_FOUND for an alarm line the gateway does not
-     *         have, ESP_ERR_INVALID_STATE while another transmission runs, ESP_ERR_NOT_ALLOWED with the
-     *         radio switched off
+     *         have (without lineCode), ESP_ERR_INVALID_STATE while another transmission runs,
+     *         ESP_ERR_NOT_ALLOWED with the radio switched off
      */
-    esp_err_t triggerLineTest(uint32_t lineId, bool start)
+    esp_err_t triggerLineTest(uint32_t lineId, bool start, int lineCode = -1)
     {
-        return _triggerAction(lineId, start ? "line-test-start" : "line-test-stop");
+        return _triggerAction(lineId, start ? "line-test-start" : "line-test-stop", lineCode);
     }
+
+    /// The alarm line is one of the gateway
+    bool hasLine(uint32_t lineId);
 
     /// A frame of the gateway is on air
     bool isTransmitting() const { return _isTransmitting; }
@@ -585,8 +592,9 @@ private:
     /// Process HTTP action requests for alarm line operations
     esp_err_t _performAction(PsychicRequest *request, JsonVariant &json);
 
-    /// Trigger an action programmatically (used by MQTT command handler)
-    esp_err_t _triggerAction(uint32_t lineIdHostOrder, const String &action);
+    /// Trigger an action programmatically (used by MQTT command handler). `lineCode` >= 0: a line
+    /// test of an alarm line the gateway need not have, sent with this line setting.
+    esp_err_t _triggerAction(uint32_t lineIdHostOrder, const String &action, int lineCode = -1);
 
     // ========== Event Emission ==========
     /// Emit WebSocket event for new alarm line discovery

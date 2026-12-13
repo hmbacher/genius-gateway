@@ -30,14 +30,16 @@ ADMIN_WRITES = [
     ("POST", "/rest/apSettings"), ("POST", "/rest/logSettings"),
     ("POST", "/rest/mqttSettings"), ("POST", "/rest/ntpSettings"), ("POST", "/rest/securitySettings"),
     ("POST", "/rest/wifiSettings"), ("POST", "/rest/time"), ("POST", "/rest/downloadUpdate"),
-    ("POST", "/rest/radio-survey/run"), ("POST", "/rest/radio-survey/positions"), ("POST", "/rest/radio-survey/forget"),
+    ("POST", "/rest/radio-survey/discovery"), ("POST", "/rest/radio-survey/discovery/lines"),
+    ("POST", "/rest/radio-survey/discovery/end-test"), ("POST", "/rest/radio-survey/positions"),
+    ("POST", "/rest/radio-survey/forget"),
     # every signed-in user may read these, up to v1.6.1 also change them
     ("POST", "/rest/alarm-publishing"), ("POST", "/rest/report-settings"), ("POST", "/rest/wslogger"),
 ]
 # Administrators only, without a body: harmless should one be wrongly accepted (nothing runs, nothing is open)
 ADMIN_ACTIONS = ["/rest/end-alarmblocking", "/rest/config-check-probe/stop", "/rest/config-check-probe/cancel",
                  "/rest/cc1101/rx", "/rest/migrations/retry", "/rest/gateway-devices/unreadable/acknowledge",
-                 "/rest/radio-survey/run/stop"]
+                 "/rest/radio-survey/discovery/cancel", "/rest/radio-survey/discovery/dismiss"]
 # Sent on their own below
 OWN_TESTS = ["/rest/gateway-devices/import/begin", "/rest/restart", "/rest/uploadFirmware"]
 # Never sent: why
