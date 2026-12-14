@@ -179,6 +179,12 @@ public:
      */
     void unpublishAll(int qos = 0, bool keepState = false);
 
+    /**
+     * @brief Stop watching the discovery config that tells whether another device publishes
+     *        this sub-device as well (HAService::subDeviceConflicts()). Before the device goes.
+     */
+    void stopWatchingConfig();
+
     /** @brief Number of entities registered with this device. */
     size_t entityCount() const { return _entities.size(); }
 
@@ -223,6 +229,8 @@ private:
     HADeviceIdentity _identity;
     String _entityIdPrefix;
     uint32_t _configPublishFailures;
+    String _watchedEntity;      ///< "{component}/{objectId}" of the config that is watched: the first one published
+    String _watchedConfigTopic; ///< ... and its topic while it is watched
     std::vector<std::unique_ptr<HAEntityBase>> _entities;
 
     template <class E>

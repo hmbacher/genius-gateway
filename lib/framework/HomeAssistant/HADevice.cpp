@@ -83,7 +83,7 @@ void HADevice::unpublishAll(int qos, bool keepState)
         // Note: use only device ID as node_id (HA requires a single-level node_id,
         // no slashes allowed per MQTT discovery spec).
         String configTopic = _haService->getDiscoveryPrefix() + entity->component() +
-                             "/" + _identity.id + "/" + entity->objectId() + "/config";
+                             "/" + _haService->discoveryId(_identity.id) + "/" + entity->objectId() + "/config";
         _haService->publish(configTopic, String(), qos, true, false);
 
         // Its retained state would otherwise stay on the broker after the device is gone
@@ -107,6 +107,14 @@ bool HADevice::publishConfig(const String &component,
         return false;
     }
 
+    // The ids of the sub-devices change their form: the entries of the other form are cleared
+    // first, then everything is published anew (HAService::setOwnSubDeviceIds()).
+    const bool subDevice = !_identity.topicNamespace.isEmpty();
+    if (subDevice && _haService->subDeviceConfigsHeld())
+        return true;
+    const bool ownId = subDevice && _haService->ownSubDeviceIds();
+    const String discoveryId = _haService->discoveryId(_identity.id);
+
     // "~" resolves to this device's base topic inside discovery payloads.
     config["~"] = getBaseTopic();
 
@@ -114,9 +122,20 @@ bool HADevice::publishConfig(const String &component,
     _haService->addDeviceAvailability(config);
 
     // Explicit entity ID "<component>.<prefix>_<slug(entity name)>" (see setEntityIdPrefix).
-    if (!_entityIdPrefix.isEmpty() && !config["default_entity_id"].is<const char *>())
+    // A sub-device with an id of its own names the device it belongs to first: the same
+    // sub-device of another device would otherwise ask for the same entity IDs.
+    String entityIdPrefix = _entityIdPrefix;
+    if (ownId)
     {
-        String entityId = _entityIdPrefix;
+        if (entityIdPrefix.isEmpty())
+            entityIdPrefix = HAUtils::slugify(_identity.name);
+        const String scope = _haService->entityIdScope();
+        if (!scope.isEmpty())
+            entityIdPrefix = entityIdPrefix.isEmpty() ? scope : scope + "_" + entityIdPrefix;
+    }
+    if (!entityIdPrefix.isEmpty() && !config["default_entity_id"].is<const char *>())
+    {
+        String entityId = entityIdPrefix;
         const String entitySlug = HAUtils::slugify(String(config["name"] | ""));
         if (!entitySlug.isEmpty())
             entityId += "_" + entitySlug;
@@ -127,6 +146,7 @@ bool HADevice::publishConfig(const String &component,
     if (!config["device"].is<JsonObject>())
     {
         _identity.writeDeviceBlock(config);
+        config["device"]["identifiers"][0] = discoveryId;
 
         // If configurationUrl wasn't set explicitly, fall back to current IP
         // so the device links to the gateway's web UI.
@@ -141,10 +161,30 @@ bool HADevice::publishConfig(const String &component,
     // Use only device ID as node_id (HA discovery requires a single-level node_id,
     // no slashes allowed per spec). The ~ base topic uses the full namespace path.
     String configTopic = _haService->getDiscoveryPrefix() + component +
-                         "/" + _identity.id + "/" + objectId + "/config";
+                         "/" + discoveryId + "/" + objectId + "/config";
 
     String payload;
     serializeJson(config, payload);
+
+    // With the shared ids another device may publish this sub-device as well. One config - the
+    // first that is published - is watched: what the broker retains there, and what arrives
+    // later, tells (HAService::subDeviceConflicts()). Subscribed before the publish.
+    if (subDevice)
+    {
+        const String entity = component + "/" + objectId;
+        if (_watchedEntity.isEmpty())
+            _watchedEntity = entity;
+        if (entity == _watchedEntity)
+        {
+            if (_watchedConfigTopic != configTopic || ownId)
+                stopWatchingConfig();
+            if (!ownId)
+            {
+                _watchedConfigTopic = configTopic;
+                _haService->watchSubDeviceConfig(configTopic);
+            }
+        }
+    }
 
     // Retire the pre-v1.6.0 config first so HA drops the old entity before the
     // new one arrives - otherwise it would keep both and suffix the new entity
@@ -169,6 +209,14 @@ bool HADevice::publishConfig(const String &component,
         _configPublishFailures++;
         return false;
     }
+}
+
+void HADevice::stopWatchingConfig()
+{
+    if (_watchedConfigTopic.isEmpty() || _haService == nullptr)
+        return;
+    _haService->unwatchSubDeviceConfig(_watchedConfigTopic);
+    _watchedConfigTopic = String();
 }
 
 bool HADevice::publish(const String &topic,

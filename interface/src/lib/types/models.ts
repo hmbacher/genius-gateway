@@ -788,6 +788,7 @@ export type HASettings = {
 	manufacturer: string;
 	model: string;
 	rename_entity_ids: boolean;
+	own_devices: boolean;
 };
 
 /** Progress of a Home Assistant entity-ID rename. `sent` is the final state: Home

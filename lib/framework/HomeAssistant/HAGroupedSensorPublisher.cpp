@@ -124,7 +124,7 @@ void HAGroupedSensorPublisher::unpublishAll(int qos, bool keepState)
     if (!keepState)
         _haService->publish(_sharedStateTopicAbs(), String(), qos, true, false);
 
-    String id = _deviceId();
+    String id = _haService->discoveryId(_deviceId());
     for (const auto &sensor : _sensors)
     {
         String configTopic = _haService->getDiscoveryPrefix() + sensor.component +

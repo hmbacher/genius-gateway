@@ -44,8 +44,14 @@
 #define FACTORY_HA_RENAME_ENTITY_IDS false
 #endif
 
+#ifndef FACTORY_HA_OWN_DEVICES
+#define FACTORY_HA_OWN_DEVICES false
+#endif
+
 #define HA_SETTINGS_FILE "/config/haSettings.json"
 #define HA_SETTINGS_SERVICE_PATH "/rest/haSettings"
+#define HA_CONFLICTS_SERVICE_PATH "/rest/haConflicts"
+#define HA_CONFLICTS_ACK_SERVICE_PATH "/rest/haConflicts/acknowledge"
 
 class HASettings
 {
@@ -56,6 +62,7 @@ public:
     String manufacturer;
     String model;
     bool renameEntityIds;
+    bool ownDevices; ///< The sub-devices have ids of their own in Home Assistant (HAService::setOwnSubDeviceIds)
 
     static void read(HASettings &settings, JsonObject &root)
     {
@@ -65,6 +72,7 @@ public:
         root["manufacturer"] = settings.manufacturer;
         root["model"] = settings.model;
         root["rename_entity_ids"] = settings.renameEntityIds;
+        root["own_devices"] = settings.ownDevices;
     }
 
     static StateUpdateResult update(JsonObject &root, HASettings &settings, const String &originId)
@@ -84,6 +92,7 @@ public:
         settings.manufacturer = root["manufacturer"] | FACTORY_HA_MANUFACTURER;
         settings.model = root["model"] | FACTORY_HA_MODEL;
         settings.renameEntityIds = root["rename_entity_ids"] | FACTORY_HA_RENAME_ENTITY_IDS;
+        settings.ownDevices = root["own_devices"] | FACTORY_HA_OWN_DEVICES;
 
         if (!settings.discoveryPrefix.endsWith("/"))
         {
@@ -112,6 +121,11 @@ public:
  *
  * An empty device_name falls back to APP_NAME so that the field can be left
  * blank in the UI to use the firmware's compile-time name.
+ *
+ * own_devices (opt-in) gives the sub-devices ids of their own in Home Assistant, for
+ * installations in which another device publishes the same sub-devices (see
+ * HAService::setOwnSubDeviceIds). GET /rest/haConflicts lists the sub-devices another
+ * device was seen to publish as well, POST /rest/haConflicts/acknowledge marks them as seen.
  */
 class HASettingsService : public StatefulService<HASettings>
 {
@@ -126,6 +140,8 @@ public:
     void begin();
 
 private:
+    PsychicHttpServer *_server;
+    SecurityManager *_securityManager;
     HttpEndpoint<HASettings> _httpEndpoint;
     FSPersistence<HASettings> _fsPersistence;
     HAService *_haService;

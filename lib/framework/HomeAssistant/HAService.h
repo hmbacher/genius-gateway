@@ -167,6 +167,88 @@ public:
     /** @brief Whether sub-device entity IDs follow the user-defined label (see setRenameEntityIds) */
     bool renameEntityIds() const { return _renameEntityIds; }
 
+    /**
+     * @brief Give the sub-devices ids of their own in Home Assistant, or the shared ones
+     *
+     * A sub-device is known to Home Assistant by its id: the node of its discovery topics, its
+     * device identifier and the start of the unique ids of its entities. With the shared ids
+     * (the default, and the only form up to v1.7.0) that is the id the project gave it. Two
+     * devices that have the same sub-device then write the same discovery configs, and Home
+     * Assistant follows whichever published last - see subDeviceConflicts().
+     *
+     * With ids of their own the id of this device is appended (discoveryId()): nothing another
+     * device publishes is touched, and Home Assistant shows the sub-devices of this device next
+     * to those of the other. The entity IDs start with the name of this device then. The state
+     * and command topics are the same in both forms - they are below the base topic of this
+     * device anyway.
+     *
+     * Changing the form takes effect with the next publishAll(): the publish task first clears
+     * the discovery configs of the other form that point to this device, lets Home Assistant
+     * drop them, and then publishes everything anew. Home Assistant creates the devices and
+     * entities again - what the user set for them there is lost. The form the broker holds is
+     * recorded, so a change made while MQTT was not connected is caught up on later.
+     */
+    void setOwnSubDeviceIds(bool own);
+
+    /** @brief Whether the sub-devices have ids of their own in Home Assistant (see setOwnSubDeviceIds) */
+    bool ownSubDeviceIds() const { return _subIdsOwn; }
+
+    /**
+     * @brief The id a device has towards Home Assistant
+     *
+     * Node of its discovery topics, device identifier and start of the unique ids. The id of
+     * the device itself, unless it is a sub-device with an id of its own (setOwnSubDeviceIds()).
+     */
+    String discoveryId(const String &deviceId) const;
+
+    /** @brief Start of the entity IDs of the sub-devices while they have ids of their own: the slug of the device name */
+    String entityIdScope() const;
+
+    /**
+     * @brief True while the configs of the sub-devices must not be published
+     *
+     * From a change of the form of their ids (setOwnSubDeviceIds()) until the entries of the
+     * other form are cleared. Their states go out as usual.
+     */
+    bool subDeviceConfigsHeld() const { return _subIdsOwn.load() != _brokerSubIdsOwn.load(); }
+
+    // ========================================================================
+    // Sub-devices another device publishes as well
+    // ========================================================================
+
+    /// A sub-device whose discovery config another device published (shared ids only)
+    struct SubDeviceConflict
+    {
+        String id;        ///< Id of the sub-device
+        String name;      ///< Its name, empty if it is no longer registered
+        String area;      ///< The area it suggests to Home Assistant, if any
+        String other;     ///< Id of the device that published it as well
+        uint32_t seconds; ///< How long ago that was seen last
+    };
+
+    /**
+     * @brief The sub-devices another device publishes to Home Assistant as well
+     *
+     * With the shared ids the service watches one discovery config of every sub-device. A
+     * config that arrives there and points to the base topic of another device was published
+     * by that device: both have the sub-device, and Home Assistant listens to one of them only.
+     * Noted since the start; forgotten when the sub-device is removed, when the sub-devices get
+     * ids of their own, and when the integration is switched off.
+     */
+    std::vector<SubDeviceConflict> subDeviceConflicts();
+
+    /** @brief Whether a conflict was noted that nobody acknowledged yet (acknowledgeSubDeviceConflicts()) */
+    bool subDeviceConflictsUnseen() const { return _conflictsUnseen; }
+
+    /** @brief A user has seen the conflicts noted so far */
+    void acknowledgeSubDeviceConflicts() { _conflictsUnseen = false; }
+
+    /** @brief Watch a discovery config topic of a sub-device for configs of other devices (HADevice) */
+    void watchSubDeviceConfig(const String &configTopic);
+
+    /** @brief Stop watching a discovery config topic (HADevice) */
+    void unwatchSubDeviceConfig(const String &configTopic);
+
     // ========================================================================
     // State queries
     // ========================================================================
@@ -613,11 +695,51 @@ private:
     /// First pass of the unique_id switch: clear every config of the main device, then pause
     void _clearMainDeviceConfigs(const std::vector<CallbackId> &callbackIds);
 
-    /// Read from MAIN_UNIQUE_ID_FILE whether the main device's entities already use their v1.6.1 unique IDs
+    /// Read from MAIN_UNIQUE_ID_FILE whether the main device's entities already use their v1.6.1
+    /// unique IDs, and which form of sub-device ids the broker holds
     void _loadMainUniqueIdState();
 
-    /// Record that the main device's entities were published with their v1.6.1 unique IDs
-    void _storeMainUniqueIdSwitched();
+    /// Record the unique_id scheme of the main device and the form of the sub-device ids on the broker
+    void _storeIdentityState();
+
+    // Ids of the sub-devices towards Home Assistant (see setOwnSubDeviceIds())
+    std::atomic<bool> _subIdsOwn{false};       ///< The form wanted
+    std::atomic<bool> _brokerSubIdsOwn{false}; ///< The form of what was published last (stored in MAIN_UNIQUE_ID_FILE)
+    std::string _idSuffix;                     ///< "-<unique id of this device>": what an id of its own ends with
+    std::vector<std::string> _retireAlso;      ///< Sub-devices removed while the form changes (registry lock)
+
+    /// Sub-devices whose configs of the other form are looked up at once
+    static constexpr size_t SUB_ID_SWITCH_CHUNK = 8;
+    /// Time the broker gets to deliver the retained configs of such a group
+    static constexpr uint32_t SUB_ID_SWITCH_FIND_MS = 1500;
+
+    /// The sub-device a discovery node belongs to: the node without the suffix of an own id
+    std::string _subIdOfNode(const std::string &node) const;
+
+    /**
+     * Clear the discovery configs of the form the sub-devices no longer use, as far as they
+     * point to this device, and give Home Assistant time to drop them.
+     * @return true when done (recorded); false if the connection was lost meanwhile
+     */
+    bool _retireOtherSubDeviceIds();
+
+    // Sub-devices another device publishes as well (see subDeviceConflicts()). The MQTT task
+    // notes them under _sweepMutex; the registry lock is never taken there.
+    struct Conflict
+    {
+        std::string id;
+        std::string other;
+        uint32_t seenMs;
+    };
+    static constexpr size_t MAX_CONFLICTS = 32;
+    std::vector<uint32_t> _watched; ///< Hashes of the watched config topics, sorted
+    std::string _watchOwnBase;      ///< "{base topic}/": in every config of this device
+    std::vector<Conflict> _conflicts;
+    std::atomic<bool> _conflictsUnseen{false};
+    static uint32_t _topicHash(const char *topic);
+    void _watchOnMessage(const char *topic, const char *payload);
+    void _forgetConflict(const String &subDeviceId);
+    void _ensureMessageCallback();
 
     // Publish / unpublish callbacks - keyed by ID for O(n) removal
     using CallbackEntry = std::pair<CallbackId, PublishAllCallback>;

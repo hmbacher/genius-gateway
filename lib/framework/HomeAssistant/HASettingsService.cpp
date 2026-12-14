@@ -18,7 +18,9 @@ HASettingsService::HASettingsService(PsychicHttpServer *server,
                                      FS *fs,
                                      SecurityManager *securityManager,
                                      HAService *haService)
-    : _httpEndpoint(HASettings::read,
+    : _server(server),
+      _securityManager(securityManager),
+      _httpEndpoint(HASettings::read,
                     HASettings::update,
                     this,
                     server,
@@ -40,6 +42,39 @@ HASettingsService::HASettingsService(PsychicHttpServer *server,
 void HASettingsService::begin()
 {
     _httpEndpoint.begin();
+
+    // The sub-devices another device publishes to Home Assistant as well
+    _server->on(HA_CONFLICTS_SERVICE_PATH,
+                HTTP_GET,
+                _securityManager->wrapRequest(
+                    [this](PsychicRequest *request) -> esp_err_t
+                    {
+                        PsychicJsonResponse response(request, false);
+                        JsonObject root = response.getRoot().to<JsonObject>();
+                        root["unseen"] = _haService->subDeviceConflictsUnseen();
+                        JsonArray conflicts = root["conflicts"].to<JsonArray>();
+                        for (const HAService::SubDeviceConflict &conflict : _haService->subDeviceConflicts())
+                        {
+                            JsonObject entry = conflicts.add<JsonObject>();
+                            entry["id"] = conflict.id;
+                            entry["name"] = conflict.name;
+                            entry["area"] = conflict.area;
+                            entry["other"] = conflict.other;
+                            entry["seconds"] = conflict.seconds;
+                        }
+                        return response.send();
+                    },
+                    AuthenticationPredicates::IS_ADMIN));
+    _server->on(HA_CONFLICTS_ACK_SERVICE_PATH,
+                HTTP_POST,
+                _securityManager->wrapRequest(
+                    [this](PsychicRequest *request) -> esp_err_t
+                    {
+                        _haService->acknowledgeSubDeviceConflicts();
+                        return request->reply(200, "application/json", "{\"success\":true}");
+                    },
+                    AuthenticationPredicates::IS_ADMIN));
+
     _fsPersistence.readFromFS();
     _applyToHAService();
 }
@@ -57,6 +92,7 @@ void HASettingsService::_applyToHAService()
     // would only keep them waiting - and send their devices as the old setting had them.
     const bool onlyRenameOptionChanged = _hasApplied &&
                                          _state.renameEntityIds != _applied.renameEntityIds &&
+                                         _state.ownDevices == _applied.ownDevices &&
                                          _state.enabled == _applied.enabled &&
                                          _state.discoveryPrefix == _applied.discoveryPrefix &&
                                          _state.deviceName == _applied.deviceName &&
@@ -103,6 +139,11 @@ void HASettingsService::_applyToHAService()
     {
         _haService->setEnabled(_state.enabled);
     }
+
+    // After what was removed above went with the ids it was published under. A change takes
+    // effect with the publish requested below; while the integration is off or MQTT is not
+    // connected it is caught up on later (HAService records the form the broker holds).
+    _haService->setOwnSubDeviceIds(_state.ownDevices);
 
     ESP_LOGI(TAG, "Applied HA settings (enabled=%d, prefix=%s, device=%s)",
              _state.enabled,
