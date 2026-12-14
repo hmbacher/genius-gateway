@@ -55,6 +55,7 @@ See **[Radio Survey](https://hmbacher.github.io/genius-gateway/features/radio-su
 - **A client that reset its connection was logged as an error**: the log line about the end of a connection asked for the address of the client - a connection the client has reset has none any more. The result was `Error getting client IP` as an error, followed by `ws[0.0.0.0][47] disconnect`. The line now names the client, and there is no error
 
 ## Web Interface
+- **Room for more connections**: the web server holds 16 connections instead of 13 before it closes the least recently used one - several browser tabs and tools at the same time lose their live connection less often
 - **Collective alarm lines show what they are paired with**: on the Alarm Lines page a line set to H.0, H.1, H.2, H.4, H.5 or H.7 names the lines a collective alarm crosses to - `A, B` for H.0 - and the alarm lines on the gateway that fall under them; those lines name the collective alarm line in turn
 - **WebSocket Logger page**: the logger token and the URL with it, to copy; the list of connected clients says who each client is - the user it signed in as, or the logger token. The warning that the logger can cost packets is gone - it does not since v1.7.0
 - **"Line not known" instead of "Line required"**: the list of smoke detectors marked an old radio module without a rotary position as if an entry was missing. The entry is optional since v1.7.0 - the next radio packet of the module brings the position

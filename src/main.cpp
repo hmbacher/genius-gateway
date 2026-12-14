@@ -106,7 +106,7 @@ void setup()
     // Increase stack size to handle larger headers
     server.config.stack_size = 8192;  // Default is 4096
     // Allow more simultaneous connections  
-    server.config.max_open_sockets = 13;  // Default is 7, increased for SPA parallel loading
+    server.config.max_open_sockets = 16;  // Default is 7. Several pages and tools at once; lwIP has 24 sockets (platformio.ini)
     // Enable LRU purge to automatically close idle connections when needed
     server.config.lru_purge_enable = true;  // Critical for handling multiple parallel requests
     // Increase max header length
