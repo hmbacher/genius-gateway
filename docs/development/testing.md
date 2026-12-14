@@ -160,6 +160,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_visualizer_reconnect.py` | Packet Visualizer, logger page and a logging tool open at the same time |
 | `test_mqtt_settings.py` | MQTT settings changed on the page: a broker that does not answer, another client ID |
 | `test_mqtt_reconnect.py` | MQTT switched off and on again: offline, unavailable in Home Assistant, everything published again |
+| `test_ha_conflicts_notice.py` | Several gateways on one Home Assistant: the notice after the login that names the smoke detectors and alarm lines another gateway announces too, its confirmation, the report on the Home Assistant card, the switch *Separate devices for this gateway* and its warning, at the width of a PC and of a phone; a non-admin user is not asked |
 | `test_wifi_settings.py` | WiFi settings changed on the page: a network added, the order changed, removed again |
 | `test_access_point.py` | The access point of the gateway switched on the page |
 | `test_users.py` | A user added, made administrator and deleted - role and tokens follow every change |
