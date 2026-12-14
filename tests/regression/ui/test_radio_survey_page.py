@@ -166,7 +166,7 @@ def test_map_shows_the_gateway_and_every_registered_smoke_detector(webui, page, 
     assert webui.errors == []
 
 
-BOTH_VIEWS = ["Map", "Matrix", "Unknown detectors"]  # and the alarm line
+BOTH_VIEWS = ["Map", "Matrix", "Unknown detectors"]  # the view, the alarm line and the first filter
 TOOLS = BOTH_VIEWS + ["Radio links", "Weak spots", "Fit", "Back to the rings", "Lock the arrangement"]
 ICON_ONLY = """els => els.map(e => !!e.querySelector('svg')
     && ![...e.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim()))"""
@@ -177,21 +177,25 @@ SEPARATORS = """() => [...document.querySelectorAll('[data-testid=survey-toolbar
             Math.abs(mid(s.previousElementSibling) - mid(s.nextElementSibling)) < 4]; })"""
 
 
+def toolbar_order(page):
+    """The buttons and the alarm line on the map, a separator as "|"."""
+    return page.locator(TOOLBAR + " :is(button, select, [data-separator])").evaluate_all(
+        "els => els.map(e => e.dataset.separator !== undefined ? '|' : e.getAttribute('aria-label'))")
+
+
 def tip(button):
     """The tooltip of a button on the map: it is on the element around it."""
     return button.locator("xpath=..").get_attribute("data-tip")
 
 
 def test_buttons_on_the_map_choose_what_it_shows(webui, page):
-    """Icons in the upper left corner of the map, each with a tooltip; one that is on is in colour. What both
-    views have comes first, the alarm line among it; after a separator the map's own."""
+    """Icons in the upper left corner of the map, each with a tooltip; one that is on is in colour. Separators
+    divide the view, the filters and the handling of the map."""
     open_map(webui, page)
     bar, buttons = page.locator(TOOLBAR), page.locator(TOOLBAR + " button")
     assert buttons.evaluate_all("els => els.map(e => e.getAttribute('aria-label'))") == TOOLS
-    order = bar.locator("button, select, [data-separator]").evaluate_all(
-        "els => els.map(e => e.dataset.separator !== undefined ? '|' : e.getAttribute('aria-label'))")
-    assert order == ["Map", "Matrix", "Alarm line", "Unknown detectors", "|", "Radio links", "Weak spots", "|",
-                     "Fit", "Back to the rings", "Lock the arrangement"], order
+    assert toolbar_order(page) == ["Map", "Matrix", "|", "Alarm line", "Unknown detectors", "Radio links",
+                                   "Weak spots", "|", "Fit", "Back to the rings", "Lock the arrangement"]
     assert page.evaluate(SEPARATORS) == [[True, True]] * 2, "one row on a wide screen"
     assert buttons.evaluate_all(ICON_ONLY) == [True] * len(TOOLS), "icons, no words"
     assert all(tip(buttons.nth(i)) for i in range(len(TOOLS)))
@@ -541,9 +545,8 @@ def test_matrix_has_a_row_per_smoke_detector(webui, page):
         assert location in names
     bar, table = page.locator(TOOLBAR).bounding_box(), page.locator("table.matrix").bounding_box()
     assert bar["y"] + bar["height"] <= table["y"], "the buttons above the table, not on it"
-    buttons = page.locator(TOOLBAR + " button").evaluate_all("els => els.map(e => e.getAttribute('aria-label'))")
-    assert buttons == BOTH_VIEWS, "the map's own go with the map"
-    assert page.locator(TOOLBAR + " [data-separator]").count() == 0
+    assert toolbar_order(page) == ["Map", "Matrix", "|", "Alarm line", "Unknown detectors"], \
+        "the filters and the handling of the map go with the map"
     assert page.locator(LEGEND).count() == 0, "the matrix explains itself"
     page.locator("table.matrix tbody tr th button", has_text="Regression Survey Annex").click()
     page.wait_for_timeout(400)

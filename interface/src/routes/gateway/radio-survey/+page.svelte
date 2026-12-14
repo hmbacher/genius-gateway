@@ -655,7 +655,8 @@
 					<div class="border-base-content/15 rounded-box relative overflow-hidden border">
 						<div class="stage bg-base-200 relative flex flex-col" data-testid="survey-stage">
 							<!-- On the map the buttons float in its upper left corner; above a matrix or a note they take a row.
-								What both views have, then what the map shows, then what is done with the map -->
+								The view, the filters, the handling of the map; the matrix has neither the filters of the map
+								nor its handling. Each part between two separators wraps as a whole, the filters in two -->
 							<div
 								bind:this={toolbar}
 								use:separators
@@ -664,7 +665,7 @@
 									: 'p-2'}"
 								data-testid="survey-toolbar"
 							>
-								<!-- What both views have -->
+								<!-- The view -->
 								<div class="flex items-center gap-1">
 									<div class="tooltip tooltip-bottom" use:tipInside data-tip="Map">
 										<button
@@ -686,6 +687,10 @@
 											<Matrix class="h-4 w-4" />
 										</button>
 									</div>
+								</div>
+								<span class="separator" data-separator aria-hidden="true"></span>
+								<!-- The filters -->
+								<div class="flex items-center gap-1">
 									<select
 										class="select select-sm bg-base-100 w-auto max-w-36 shadow-sm sm:max-w-64"
 										bind:value={filter.line}
@@ -719,8 +724,7 @@
 									</div>
 								</div>
 								{#if onMap}
-									<span class="separator" data-separator aria-hidden="true"></span>
-									<!-- What the map shows -->
+									<!-- The filters of the map -->
 									<div class="flex items-center gap-1">
 										<div class="tooltip tooltip-bottom" use:tipInside data-tip={filter.links ? 'Hide the radio links' : 'Show the radio links'}>
 											<button
@@ -744,7 +748,7 @@
 										</div>
 									</div>
 									<span class="separator" data-separator aria-hidden="true"></span>
-									<!-- What is done with the map -->
+									<!-- The handling of the map -->
 									<div class="flex items-center gap-1">
 										<div class="tooltip tooltip-bottom" use:tipInside data-tip="Fit the map into the window">
 											<button class="btn btn-sm btn-square bg-base-100 shadow-sm" aria-label="Fit" onclick={() => fitRequest++}>

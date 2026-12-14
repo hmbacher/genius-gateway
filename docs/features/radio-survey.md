@@ -123,23 +123,20 @@ Move the pointer over a smoke detector or a line for its details. Click a smoke 
 
 ### The Buttons on the Map
 
-The buttons in the upper left corner of the map choose what it shows. A button in colour is switched on; a tooltip names each one. The first group is there in both views:
+The buttons in the upper left corner of the map choose what it shows. A button in colour is switched on; a tooltip names each one. Separators divide them into the view, the filters and the handling of the map:
 
-| Button | |
-|--------|-|
-| :tabler-chart-dots-3: **Map**, :tabler-table: **Matrix** | The view, see [The Matrix](#the-matrix) |
-| **Alarm line** | One alarm line or all of them. Each names its number of smoke detectors, unknown ones included |
-| :tabler-circle-dashed: **Unknown detectors** | Also show the radio modules that are not registered; the number on the button counts them |
+| | Button | |
+|-|--------|-|
+| View | :tabler-chart-dots-3: **Map**, :tabler-table: **Matrix** | See [The Matrix](#the-matrix) |
+| Filters | **Alarm line** | One alarm line or all of them. Each names its number of smoke detectors, unknown ones included |
+| | :tabler-circle-dashed: **Unknown detectors** | Also show the radio modules that are not registered; the number on the button counts them |
+| | :tabler-line: **Radio links** | Hide the links between smoke detectors to see the links of the gateway alone |
+| | :tabler-alert-triangle: **Weak spots** | Mark the [weak spots](#weak-spots) |
+| Map | :tabler-arrows-maximize: **Fit** | Show the whole map |
+| | :tabler-restore: **Back to the rings** | Discard the places set by hand |
+| | :tabler-lock: **Lock** | Nothing can be dragged by mistake |
 
-After a separator follow the buttons of the map - what it shows, and what is done with it:
-
-| Button | |
-|--------|-|
-| :tabler-line: **Radio links** | Hide the links between smoke detectors to see the links of the gateway alone |
-| :tabler-alert-triangle: **Weak spots** | Mark the [weak spots](#weak-spots) |
-| :tabler-arrows-maximize: **Fit** | Show the whole map |
-| :tabler-restore: **Back to the rings** | Discard the places set by hand |
-| :tabler-lock: **Lock** | Nothing can be dragged by mistake |
+The matrix has the view and the first two filters only.
 
 To forget an unknown smoke detector, select it and click :tabler-trash: **Remove from the survey**; it comes back when it is heard again. When the map is empty only because the unknown smoke detectors are hidden, it says so and offers to show them.
 
@@ -176,7 +173,7 @@ The number is known only for smoke detectors the gateway hears itself, and it is
 
 ## The Matrix
 
-:tabler-table: **Matrix** shows the same data as a table: a filled field is a radio link between the smoke detectors of its row and its column. The first column is the gateway with the signal strength. A red cross: the smoke detector of the row [reported](#reported-missing) the one of the column as missing. The matrix always has every link, and a triangle marks each weak spot: the buttons of the map do not change it.
+:tabler-table: **Matrix** shows the same data as a table: a filled field is a radio link between the smoke detectors of its row and its column. The first column is the gateway with the signal strength. A red cross: the smoke detector of the row [reported](#reported-missing) the one of the column as missing. The matrix always has every link, and a triangle marks each weak spot: **Radio links** and **Weak spots** of the map do not change it.
 
 ![Matrix of the Radio Survey](../assets/images/software/gg-radio-survey-matrix.png)
 
