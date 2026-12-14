@@ -1,5 +1,5 @@
 """The Radio Survey page (Gateway > Radio Survey): map and matrix of the smoke detectors, a smoke detector
-dragged to its place, the lock, back to the rings, the buttons on the map, the legend that names what the map
+dragged to its place, the lock, back to the rings, the buttons above it, the legend that names what the map
 shows and folds away, the guided
 discovery ("Find smoke detectors") and what it offers to add, and that the page is for administrators.
 
@@ -170,11 +170,26 @@ BOTH_VIEWS = ["Map", "Matrix", "Unknown detectors"]  # the view, the alarm line 
 TOOLS = BOTH_VIEWS + ["Radio links", "Weak spots", "Fit", "Back to the rings", "Lock the arrangement"]
 ICON_ONLY = """els => els.map(e => !!e.querySelector('svg')
     && ![...e.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim()))"""
-# a separator is shown between two groups of one row only, never at the start or the end of a row
-SEPARATORS = """() => [...document.querySelectorAll('[data-testid=survey-toolbar] [data-separator]')].map(s => {
+# a separator is shown between two buttons of one row only, never at the start or the end of a row: per separator
+# whether it is shown and whether the buttons before and after it are in one row
+SEPARATORS = """() => {
+    const buttons = [...document.querySelectorAll('[data-testid=survey-toolbar] :is(button, select, [data-separator])')];
     const mid = e => e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2;
-    return [getComputedStyle(s).visibility === 'visible',
-            Math.abs(mid(s.previousElementSibling) - mid(s.nextElementSibling)) < 4]; })"""
+    return buttons.filter(e => e.dataset.separator !== undefined).map(s => {
+        const i = buttons.indexOf(s), before = buttons[i - 1], after = buttons[i + 1];
+        return [getComputedStyle(s).visibility === 'visible',
+                Math.abs(mid(before) - mid(after)) < 4 && Math.abs(mid(s) - mid(after)) < 4]; }); }"""
+
+
+# Where the tooltip of a button is ([left, right]), and the frame of the map ([left, right]). The tooltip is drawn
+# below the element around the button, in the middle or from one of its sides.
+TIP_AT = """b => {
+    const t = b.parentElement, tip = getComputedStyle(t, '::before'), r = t.getBoundingClientRect();
+    const w = parseFloat(tip.width);
+    const left = t.classList.contains('tip-from-start') ? r.left
+        : t.classList.contains('tip-from-end') ? r.right - w : r.left + r.width / 2 - w / 2;
+    const frame = document.querySelector('[data-testid=survey-stage]').getBoundingClientRect();
+    return [left, left + w, [frame.left, frame.right]]; }"""
 
 
 def toolbar_order(page):
@@ -188,9 +203,9 @@ def tip(button):
     return button.locator("xpath=..").get_attribute("data-tip")
 
 
-def test_buttons_on_the_map_choose_what_it_shows(webui, page):
-    """Icons in the upper left corner of the map, each with a tooltip; one that is on is in colour. Separators
-    divide the view, the filters and the handling of the map."""
+def test_buttons_above_the_map_choose_what_it_shows(webui, page):
+    """Icons in a row above the drawing, each with a tooltip; one that is on is in colour. Separators divide the
+    view, the filters and the handling of the map."""
     open_map(webui, page)
     bar, buttons = page.locator(TOOLBAR), page.locator(TOOLBAR + " button")
     assert buttons.evaluate_all("els => els.map(e => e.getAttribute('aria-label'))") == TOOLS
@@ -202,8 +217,11 @@ def test_buttons_on_the_map_choose_what_it_shows(webui, page):
     assert page.locator(STAGE + " input").count() == 0, "no switches, nothing folded away"
     assert page.locator("[data-testid=survey-settings]").count() == 0
     box, area = bar.bounding_box(), page.locator(MAP).bounding_box()
-    assert 0 <= box["x"] - area["x"] < 20 and 0 <= box["y"] - area["y"] < 20, (box, area)
-    assert box["y"] + box["height"] < area["y"] + 60, "one row on a wide screen"
+    assert abs(box["x"] - area["x"]) <= 1 and abs(box["width"] - area["width"]) <= 1, (box, area)
+    assert abs(box["y"] + box["height"] - area["y"]) <= 1, "a row above the drawing, not on it"
+    assert box["height"] < 60, "one row on a wide screen"
+    clear = page.locator("button[aria-label='Clear the radio survey']")
+    assert "btn-error" in clear.get_attribute("class"), "clearing is told apart"
 
     pressed = buttons.evaluate_all("els => els.map(e => e.getAttribute('aria-pressed'))")
     assert pressed == ["true", "false", "false", "true", "true", None, None, "false"], pressed
@@ -473,11 +491,13 @@ def test_details_can_be_moved_by_hand(webui, page):
     page.wait_for_timeout(900)
     assert details.bounding_box() == moved and details.get_attribute("data-place") == "manual"
 
-    # never out of the map
+    # never out of the map, nor on the buttons above it
     drag_details(page, 3000, 3000)
     far = details.bounding_box()
     assert far["x"] + far["width"] <= stage["x"] + stage["width"] + 1
     assert far["y"] + far["height"] <= stage["y"] + stage["height"] + 1
+    drag_details(page, 0, -3000)
+    assert details.bounding_box()["y"] >= page.locator(MAP).bounding_box()["y"] - 1, "below the buttons"
 
     # closed and opened again: placed by the page
     page.get_by_role("button", name="Close the details").click()
@@ -1075,11 +1095,14 @@ def test_page_fits_a_phone(webui, admin_credentials, dev_gg, detectors):
     assert bar["height"] < box["height"] / 3, "and leave the map room"
     separators = phone.evaluate(SEPARATORS)
     assert all(shown == one_row for shown, one_row in separators), "none at the start or end of a row: %r" % separators
-    # the tooltip of a button at the side of the map opens away from it: the map cuts off what is outside
-    unknown = tool(phone, "Unknown detectors")
-    unknown.hover()
-    phone.wait_for_timeout(300)
-    assert "tip-from-start" in unknown.locator("xpath=..").get_attribute("class")
+    # the tooltip of a button at a side of the frame opens away from it: the frame cuts off what is outside
+    buttons = phone.locator(TOOLBAR + " button")
+    for i in range(buttons.count()):
+        buttons.nth(i).hover(force=True)
+        phone.wait_for_timeout(300)
+        left, right, frame = buttons.nth(i).evaluate(TIP_AT)
+        assert frame[0] - 0.5 <= left and right <= frame[1] + 0.5, \
+            "the tooltip of %s is cut off" % buttons.nth(i).get_attribute("aria-label")
     phone.mouse.move(5, 5)
     tap(phone, HALL)
     phone.wait_for_timeout(500)

@@ -104,14 +104,11 @@ export function manualPlace(
  * @param highlight What the selection highlights
  * @param panel     Size of the details
  * @param current   The place the details are in now: kept if no other place is better
- * @param buttons   The buttons on the map: a place at the top goes below them where it would cover
- *                  them, and covering them costs as much as covering the selected smoke detector
  */
 export function placeDetails(
 	highlight: MapHighlight,
 	panel: { width: number; height: number },
-	current?: string,
-	buttons?: Rect
+	current?: string
 ): Placement {
 	const xs = {
 		left: MARGIN,
@@ -126,14 +123,8 @@ export function placeDetails(
 	let best: Placement | null = null;
 	for (const [key, horizontal, vertical] of PLACES) {
 		const x = Math.max(MARGIN, Math.round(xs[horizontal]));
-		let y = Math.max(MARGIN, Math.round(ys[vertical]));
-		const at = (top: number) => ({ x1: x, y1: top, x2: x + panel.width, y2: top + panel.height });
-		if (buttons && vertical === 'top' && overlap(at(y), buttons) > 0) {
-			const below = buttons.y2 + MARGIN;
-			if (below + panel.height <= highlight.height) y = below;
-		}
-		const rect = at(y);
-		const cost = coverCost(highlight, rect) + (buttons ? overlap(rect, buttons) * COST_SELECTED : 0);
+		const y = Math.max(MARGIN, Math.round(ys[vertical]));
+		const cost = coverCost(highlight, { x1: x, y1: y, x2: x + panel.width, y2: y + panel.height });
 		if (!best || cost < best.cost || (cost === best.cost && key === current))
 			best = { key, x, y, cost };
 	}

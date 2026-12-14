@@ -74,8 +74,10 @@
 	let mode = $state<'map' | 'matrix'>('map');
 	let selected = $state<string | null>(null);
 	let fitRequest = $state(0);
-	/** The buttons on the map: the details keep clear of them */
-	let toolbar = $state<HTMLElement>();
+	/** The drawing below the row of buttons: the details are placed on it */
+	let mapArea = $state<HTMLElement>();
+	/** How far the drawing is below the top of the frame the details float in */
+	let mapTop = $state(0);
 
 	// The details of the selected smoke detector float on the map, where they cover least of it
 	let highlight = $state<MapHighlight | null>(null);
@@ -116,14 +118,7 @@
 		}
 		const size = { width: element.offsetWidth, height: element.offsetHeight };
 		const id = selected;
-		const bar = toolbar
-			? {
-					x1: toolbar.offsetLeft,
-					y1: toolbar.offsetTop,
-					x2: toolbar.offsetLeft + toolbar.offsetWidth,
-					y2: toolbar.offsetTop + toolbar.offsetHeight
-				}
-			: undefined;
+		mapTop = mapArea?.offsetTop ?? 0;
 		untrack(() => {
 			let next: Placement | null = null;
 			if (manual) {
@@ -132,7 +127,7 @@
 				if (manual.id !== id && next.cost > 0) next = manual = null;
 				else manual.id = id;
 			}
-			next ??= placeDetails(shapes, size, place?.key, bar);
+			next ??= placeDetails(shapes, size, place?.key);
 			if (!place || place.key !== next.key || place.x !== next.x || place.y !== next.y) place = next;
 			// The first place is taken at once; from then on the details glide to a better one
 			if (!placeMoves) requestAnimationFrame(() => (placeMoves = !!place));
@@ -170,12 +165,12 @@
 		return `${line.name} (${line.setting ? `${line.setting}, ` : ''}${detectors})`;
 	}
 	const busy = $derived(discoveryRunning(discovery));
-	/** The map is drawn: its buttons float on it */
+	/** The map is drawn: it has buttons of its own and a legend */
 	const onMap = $derived(mode === 'map' && !!view && view.modules.length > 0);
 
-	/** Half the width of the longest tooltip of the buttons on the map */
+	/** Half the width of the longest tooltip of the buttons above the map */
 	const TIP_ROOM = 120;
-	/** A tooltip of a button near a side of the map opens away from it: the map cuts off what is outside */
+	/** A tooltip of a button near a side of the map opens away from it: the frame cuts off what is outside */
 	function tipInside(node: HTMLElement) {
 		const place = () => {
 			const stage = node.closest('.stage')?.getBoundingClientRect();
@@ -196,17 +191,21 @@
 		};
 	}
 
-	/** Where the buttons on the map wrap, a separator would end or start a row: it is not shown there */
+	/** A separator of the buttons above the map goes with the button before it, so it never starts a row. Where
+	 * the button after it wrapped, it would end one: it is not shown there */
 	function separators(node: HTMLElement) {
-		const middle = (el: Element | null) => (el instanceof HTMLElement ? el.offsetTop + el.offsetHeight / 2 : NaN);
+		const middle = (el: Element | null | undefined) => {
+			const box = el?.getBoundingClientRect();
+			return box ? box.top + box.height / 2 : NaN;
+		};
 		const update = () => {
 			for (const line of node.querySelectorAll<HTMLElement>('[data-separator]')) {
-				const oneRow = Math.abs(middle(line.previousElementSibling) - middle(line.nextElementSibling)) < 4;
+				const oneRow = Math.abs(middle(line) - middle(line.parentElement?.nextElementSibling)) < 4;
 				// hidden, not removed: the buttons stay where they are
 				line.style.visibility = oneRow ? '' : 'hidden';
 			}
 		};
-		// a group that grows (the alarm line chosen) moves the next one without changing the size of the whole
+		// a button that grows (the alarm line chosen) moves the next one without changing the size of the whole
 		const resized = new ResizeObserver(update);
 		const watch = () => {
 			resized.disconnect();
@@ -610,7 +609,7 @@
 				</div>
 				<div class="tooltip tooltip-left" data-tip="Clear the radio survey">
 					<button
-						class="btn btn-primary btn-md"
+						class="btn btn-error btn-md"
 						aria-label="Clear the radio survey"
 						disabled={!survey || busy || survey.modules.length === 0}
 						onclick={confirmClear}
@@ -654,29 +653,25 @@
 
 					<div class="border-base-content/15 rounded-box relative overflow-hidden border">
 						<div class="stage bg-base-200 relative flex flex-col" data-testid="survey-stage">
-							<!-- On the map the buttons float in its upper left corner; above a matrix or a note they take a row.
-								The view, the filters, the handling of the map; the matrix has neither the filters of the map
-								nor its handling. Each part between two separators wraps as a whole, the filters in two -->
+							<!-- A row of buttons above the drawing: the view, the filters, the handling of the map; the matrix
+								has neither the filters of the map nor its handling. The buttons fill the rows one by one; a
+								separator goes with the button before it -->
 							<div
-								bind:this={toolbar}
 								use:separators
-								class="flex flex-wrap items-center gap-1 {onMap
-									? 'absolute top-2 left-2 z-10 max-w-[calc(100%-1rem)]'
-									: 'p-2'}"
+								class="border-base-content/10 flex flex-wrap items-center gap-1 border-b p-2"
 								data-testid="survey-toolbar"
 							>
-								<!-- The view -->
+								<div class="tooltip tooltip-bottom" use:tipInside data-tip="Map">
+									<button
+										class="btn btn-sm btn-square shadow-sm {mode === 'map' ? 'btn-primary' : 'bg-base-100'}"
+										aria-label="Map"
+										aria-pressed={mode === 'map'}
+										onclick={() => (mode = 'map')}
+									>
+										<SurveyIcon class="h-4 w-4" />
+									</button>
+								</div>
 								<div class="flex items-center gap-1">
-									<div class="tooltip tooltip-bottom" use:tipInside data-tip="Map">
-										<button
-											class="btn btn-sm btn-square shadow-sm {mode === 'map' ? 'btn-primary' : 'bg-base-100'}"
-											aria-label="Map"
-											aria-pressed={mode === 'map'}
-											onclick={() => (mode = 'map')}
-										>
-											<SurveyIcon class="h-4 w-4" />
-										</button>
-									</div>
 									<div class="tooltip tooltip-bottom" use:tipInside data-tip="Matrix">
 										<button
 											class="btn btn-sm btn-square shadow-sm {mode === 'matrix' ? 'btn-primary' : 'bg-base-100'}"
@@ -687,55 +682,51 @@
 											<Matrix class="h-4 w-4" />
 										</button>
 									</div>
+									<span class="separator" data-separator aria-hidden="true"></span>
 								</div>
-								<span class="separator" data-separator aria-hidden="true"></span>
-								<!-- The filters -->
-								<div class="flex items-center gap-1">
-									<select
-										class="select select-sm bg-base-100 w-auto max-w-36 shadow-sm sm:max-w-64"
-										bind:value={filter.line}
-										aria-label="Alarm line"
+								<select
+									class="select select-sm bg-base-100 w-auto max-w-36 shadow-sm sm:max-w-64"
+									bind:value={filter.line}
+									aria-label="Alarm line"
+								>
+									<option value="all">All alarm lines</option>
+									{#each model.lines as line (line.id)}
+										<option value={line.id}>{lineOption(line)}</option>
+									{/each}
+								</select>
+								<div
+									class="tooltip tooltip-bottom"
+									use:tipInside
+									data-tip={filter.unknown
+										? 'Hide unknown detectors'
+										: `Show unknown detectors${unknownCount ? ` (${unknownCount})` : ''}`}
+								>
+									<button
+										class="btn btn-sm btn-square relative shadow-sm {filter.unknown ? 'btn-primary' : 'bg-base-100'}"
+										aria-label="Unknown detectors"
+										aria-pressed={filter.unknown}
+										onclick={() => (filter.unknown = !filter.unknown)}
 									>
-										<option value="all">All alarm lines</option>
-										{#each model.lines as line (line.id)}
-											<option value={line.id}>{lineOption(line)}</option>
-										{/each}
-									</select>
-									<div
-										class="tooltip tooltip-bottom"
-										use:tipInside
-										data-tip={filter.unknown
-											? 'Hide unknown detectors'
-											: `Show unknown detectors${unknownCount ? ` (${unknownCount})` : ''}`}
-									>
-										<button
-											class="btn btn-sm btn-square relative shadow-sm {filter.unknown ? 'btn-primary' : 'bg-base-100'}"
-											aria-label="Unknown detectors"
-											aria-pressed={filter.unknown}
-											onclick={() => (filter.unknown = !filter.unknown)}
-										>
-											<Unknown class="h-4 w-4" />
-											{#if unknownCount}
-												<span class="badge badge-xs badge-neutral absolute -top-1.5 -right-1.5 px-1" data-testid="survey-unknown-count"
-													>{unknownCount}</span
-												>
-											{/if}
-										</button>
-									</div>
+										<Unknown class="h-4 w-4" />
+										{#if unknownCount}
+											<span class="badge badge-xs badge-neutral absolute -top-1.5 -right-1.5 px-1" data-testid="survey-unknown-count"
+												>{unknownCount}</span
+											>
+										{/if}
+									</button>
 								</div>
 								{#if onMap}
-									<!-- The filters of the map -->
+									<div class="tooltip tooltip-bottom" use:tipInside data-tip={filter.links ? 'Hide the radio links' : 'Show the radio links'}>
+										<button
+											class="btn btn-sm btn-square shadow-sm {filter.links ? 'btn-primary' : 'bg-base-100'}"
+											aria-label="Radio links"
+											aria-pressed={filter.links}
+											onclick={() => (filter.links = !filter.links)}
+										>
+											<Links class="h-4 w-4" />
+										</button>
+									</div>
 									<div class="flex items-center gap-1">
-										<div class="tooltip tooltip-bottom" use:tipInside data-tip={filter.links ? 'Hide the radio links' : 'Show the radio links'}>
-											<button
-												class="btn btn-sm btn-square shadow-sm {filter.links ? 'btn-primary' : 'bg-base-100'}"
-												aria-label="Radio links"
-												aria-pressed={filter.links}
-												onclick={() => (filter.links = !filter.links)}
-											>
-												<Links class="h-4 w-4" />
-											</button>
-										</div>
 										<div class="tooltip tooltip-bottom" use:tipInside data-tip={filter.mark ? 'Do not mark weak spots' : 'Mark weak spots'}>
 											<button
 												class="btn btn-sm btn-square shadow-sm {filter.mark ? 'btn-primary' : 'bg-base-100'}"
@@ -746,44 +737,41 @@
 												<WeakSpots class="h-4 w-4" />
 											</button>
 										</div>
+										<span class="separator" data-separator aria-hidden="true"></span>
 									</div>
-									<span class="separator" data-separator aria-hidden="true"></span>
-									<!-- The handling of the map -->
-									<div class="flex items-center gap-1">
-										<div class="tooltip tooltip-bottom" use:tipInside data-tip="Fit the map into the window">
-											<button class="btn btn-sm btn-square bg-base-100 shadow-sm" aria-label="Fit" onclick={() => fitRequest++}>
-												<Fit class="h-4 w-4" />
-											</button>
-										</div>
-										<div class="tooltip tooltip-bottom" use:tipInside data-tip="Back to the rings">
-											<button
-												class="btn btn-sm btn-square bg-base-100 shadow-sm"
-												aria-label="Back to the rings"
-												disabled={survey.positions.length === 0}
-												onclick={confirmBackToRings}
-											>
-												<Rings class="h-4 w-4" />
-											</button>
-										</div>
-										<div
-											class="tooltip tooltip-bottom"
-											use:tipInside
-											data-tip={survey.locked ? 'Unlock the arrangement' : 'Lock the arrangement'}
+									<div class="tooltip tooltip-bottom" use:tipInside data-tip="Fit the map into the window">
+										<button class="btn btn-sm btn-square bg-base-100 shadow-sm" aria-label="Fit" onclick={() => fitRequest++}>
+											<Fit class="h-4 w-4" />
+										</button>
+									</div>
+									<div class="tooltip tooltip-bottom" use:tipInside data-tip="Back to the rings">
+										<button
+											class="btn btn-sm btn-square bg-base-100 shadow-sm"
+											aria-label="Back to the rings"
+											disabled={survey.positions.length === 0}
+											onclick={confirmBackToRings}
 										>
-											<button
-												class="btn btn-sm btn-square shadow-sm {survey.locked ? 'btn-primary' : 'bg-base-100'}"
-												aria-label="Lock the arrangement"
-												aria-pressed={survey.locked}
-												onclick={() => setLocked(!survey?.locked)}
-											>
-												{#if survey.locked}<Locked class="h-4 w-4" />{:else}<Unlocked class="h-4 w-4" />{/if}
-											</button>
-										</div>
+											<Rings class="h-4 w-4" />
+										</button>
+									</div>
+									<div
+										class="tooltip tooltip-bottom"
+										use:tipInside
+										data-tip={survey.locked ? 'Unlock the arrangement' : 'Lock the arrangement'}
+									>
+										<button
+											class="btn btn-sm btn-square shadow-sm {survey.locked ? 'btn-primary' : 'bg-base-100'}"
+											aria-label="Lock the arrangement"
+											aria-pressed={survey.locked}
+											onclick={() => setLocked(!survey?.locked)}
+										>
+											{#if survey.locked}<Locked class="h-4 w-4" />{:else}<Unlocked class="h-4 w-4" />{/if}
+										</button>
 									</div>
 								{/if}
 							</div>
 							<!-- The map takes the colour of its surface from here -->
-							<div class="bg-base-200 relative min-h-0 grow">
+							<div bind:this={mapArea} class="bg-base-200 relative min-h-0 grow">
 								{#if view.modules.length === 0 && hiddenUnknown > 0}
 									<div class="text-base-content/60 flex flex-col items-start gap-3 p-6" data-testid="survey-hidden-unknown">
 										<p>
@@ -819,7 +807,7 @@
 								bind:this={detailsElement}
 								class="details border-base-content/15 relative border-t p-3 {mode === 'map' ? 'floating' : ''}"
 								class:moves={placeMoves && !dragging}
-								style={place ? `left: ${place.x}px; top: ${place.y}px; right: auto` : undefined}
+								style={`--map-top: ${mapTop}px;${place ? ` left: ${place.x}px; top: ${place.y + mapTop}px; right: auto` : ''}`}
 								data-testid="survey-details"
 								data-place={place?.key}
 							>
@@ -872,7 +860,7 @@
 	.stage {
 		height: max(520px, calc(100vh - 24rem));
 	}
-	/* Between the groups of buttons on the map */
+	/* Between the groups of buttons above the map */
 	.separator {
 		align-self: center;
 		width: 1px;
@@ -914,13 +902,14 @@
 		background: color-mix(in oklab, var(--color-base-content) 50%, transparent);
 	}
 	@media (min-width: 1024px) {
+		/* On the drawing, below the row of buttons */
 		.details.floating {
 			position: absolute;
-			top: 0.5rem;
+			top: calc(var(--map-top, 0px) + 0.5rem);
 			right: 0.5rem;
 			z-index: 10;
 			width: 20.5rem;
-			max-height: calc(100% - 3.5rem);
+			max-height: calc(100% - var(--map-top, 0px) - 1rem);
 			overflow-y: auto;
 			border: 1px solid color-mix(in oklab, var(--color-base-content) 15%, transparent);
 			border-radius: var(--radius-box);

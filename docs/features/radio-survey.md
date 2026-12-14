@@ -123,7 +123,7 @@ Move the pointer over a smoke detector or a line for its details. Click a smoke 
 
 ### The Buttons on the Map
 
-The buttons in the upper left corner of the map choose what it shows. A button in colour is switched on; a tooltip names each one. Separators divide them into the view, the filters and the handling of the map:
+The buttons above the map choose what it shows. A button in colour is switched on; a tooltip names each one. Separators divide them into the view, the filters and the handling of the map:
 
 | | Button | |
 |-|--------|-|
