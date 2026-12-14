@@ -142,7 +142,9 @@ Home Assistant's MQTT Discovery allows devices to automatically register themsel
 
 ### Multiple Gateways on One Broker
 
-Multiple Genius Gateway instances can share the same MQTT broker without entity conflicts. Every MQTT discovery config topic is scoped under the individual gateway's unique device identifier, so Home Assistant registers each gateway and its sub-devices (smoke detectors, alarm lines) independently.
+Several Genius Gateways can share one MQTT broker and one Home Assistant. Each gateway is a device of its own there, and each publishes its states below its own topics.
+
+A smoke detector or an alarm line is a different matter: it is one device in Home Assistant, whichever gateway announces it. As long as every smoke detector and alarm line is registered on one gateway only, nothing has to be set. If two gateways have the same one - both in range of the same alarm line, or a second gateway for tests - Home Assistant follows the gateway that announced it last, and an alarm only the other gateway receives does not arrive there. The gateway notices that and tells administrators; the option [*Separate devices for this gateway*](../setup/connections.md#several-gateways) then gives the smoke detectors and alarm lines of a gateway devices of their own in Home Assistant.
 
 !!! warning "Upgrading from firmware v1.5.0 or earlier"
     The topic layout changed in v1.6.0: base topics lost a redundant namespace level and no longer derive from the (user-editable) Device Name, so they no longer embed the gateway's MAC address twice.
