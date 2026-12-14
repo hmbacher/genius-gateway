@@ -5,6 +5,7 @@ Dev-GG transmits here: line test start and stop, on one made-up alarm line, ever
 from the REST API and from the buttons in Home Assistant. Fire alarm and commissioning are never sent.
 """
 import json
+import re
 import time
 
 import pytest
@@ -24,6 +25,8 @@ PRESSABLE = ("linetest-start", "linetest-stop")
 STATES = {"line-test-start": "Line Test Start", "line-test-stop": "Line Test Stop"}
 IDLE = "Nothing"
 SENDING_S = 3.1  # the transmission window of a line test action
+# What the gateway logs when its transmitter task does not go on or cannot take an order
+TX_TASK_TROUBLE = ("not handed over to the transmitter task", "Transmitter task stuck")
 
 
 @pytest.fixture(scope="module")
@@ -54,6 +57,22 @@ def idle(dev_gg, events, timeout=20):
 def send(dev_gg, action):
     assert action in ALLOWED, "only line test start and stop are sent"
     return dev_gg.request("POST", ACTIONS, json={"lineId": LINE, "action": action})
+
+
+def log_position(dev_gg):
+    return dev_gg.get("/rest/log/status")["newest"]
+
+
+def log_texts(dev_gg, after):
+    """The texts of the log lines after number `after`."""
+    texts = []
+    for _ in range(50):
+        answer = dev_gg.get("/rest/log", params={"after": after})
+        texts += [line[3] for line in answer["lines"]]
+        after = answer["next"]
+        if not answer["more"]:
+            break
+    return texts
 
 
 def configs(watch):
@@ -99,6 +118,7 @@ def test_action_is_reported_while_it_is_sent(line, dev_gg, action):
     watch, events = line
     idle(dev_gg, events)
     t = time.time()
+    start = log_position(dev_gg)
     r = send(dev_gg, action)
     assert r.status_code == 200 and r.json() == {"success": True}
     started = events.wait("alarm-line-action-started", since=t, timeout=5)
@@ -108,12 +128,16 @@ def test_action_is_reported_while_it_is_sent(line, dev_gg, action):
     assert finished.time - started.time >= SENDING_S - 0.5, "finished after the transmission window"
     time.sleep(1)
     assert states(watch, t) == [STATES[action], IDLE]
+    texts = log_texts(dev_gg, start)
+    assert any("Transmission finished." in text for text in texts), "the transmitter task got to its end"
+    assert not [text for text in texts if any(trouble in text for trouble in TX_TASK_TROUBLE)]
 
 
 def test_second_action_while_one_is_sent_is_refused(line, dev_gg):
     watch, events = line
     idle(dev_gg, events)
     t = time.time()
+    start = log_position(dev_gg)
     assert send(dev_gg, "line-test-start").status_code == 200
     try:
         time.sleep(0.5)
@@ -121,6 +145,8 @@ def test_second_action_while_one_is_sent_is_refused(line, dev_gg):
         assert r.status_code == 503
         assert r.json() == {"success": False, "reason": "Previous action is still performed."}
         assert len(events.since(t, "alarm-line-action-started")) == 1, "the refused action did not start"
+        busy = [text for text in log_texts(dev_gg, start) if "Previous action is still performed" in text]
+        assert busy and re.search(r"\(step 'burst' for \d+ ms\)", busy[-1]), "the log names the step: %s" % busy
     finally:
         idle(dev_gg, events)
         assert send(dev_gg, "line-test-stop").status_code == 200
