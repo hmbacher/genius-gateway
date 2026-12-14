@@ -86,11 +86,11 @@ were captured from.
 | 3 | 1 | `XX` / `0xFF` | Dst-Line | **[Line code](#line-addressing-fm-basis-x-vs-old-fm-basis) of the addressed line** - the position of the rotary switches. A module puts its own line code here; `0xFF` addresses every line, as in the [ConfigCheckProbe request](#configcheckprobe). Always `0x00` (A.0) in the packets of an FM Basis X. |
 | 4-7 | 4 | `FF FF FF FF`<br>*big endian* | Dst-SN | Serial number of the addressed radio module; `FF FF FF FF` addresses all modules. No other value was observed so far. |
 | 8 | 1 | `XX` | Org-Line | [Line code](#line-addressing-fm-basis-x-vs-old-fm-basis) of the radio module that originally sent this packet. |
-| 9-12 | 4 | `XX XX XX XX` | Org-SN| Serial number[^2] of the FM Basis X radio module that originally sent this packet<br><br>It is assumed that this field does not change when the packet is forwarded, but this could not be confirmed as no multi-hop routing scenarios were observed. |
+| 9-12 | 4 | `XX XX XX XX` | Org-SN| Serial number[^2] of the FM Basis X radio module that originally sent this packet<br><br>It does not change when the packet is forwarded - observed on air also in copies passed on a second time (`Hops` `0x0D`). |
 | 13 | 1 | `XX` | Fwd-Line | [Line code](#line-addressing-fm-basis-x-vs-old-fm-basis) of the radio module *forwarding* this packet. |
 | 14-17 | 4 | `XX XX XX XX`<br>*big endian* | Fwd-SN | Serial number[^2] of the FM Basis X radio module *forwarding* this packet.<br>The *first* packet has identical Org-SN and Fwd-SN fields. If other FM Basis X radio modules forward the packet (acting as routers), they insert their own serial number.
 | 18-21 | 4 | `XX XX XX XX`<br>*big endian* | Line-ID | The alarm line ID that this packet should affect.<br>Special IDs:<br>- `00 00 00 00 (0)`: The radio module is not (yet) assigned to any alarm line.<br>- `FF FF FF FF` (4294967295): Broadcast (all alarm lines) |
-| 22 | 1 | `0x0F - 0x00`<br>(`15 - 0`) | Hops | This appears to be a hop counter for forwarded packets, tracking the number of times the packet has been retransmitted. The original packet always contains `0x0F`, which is reduced to `0x0E` after the first forwarding. This suggests that the field is decremented by one with each subsequent forwarding. |
+| 22 | 1 | `0x0F - 0x00`<br>(`15 - 0`) | Hops | **Hop counter.** The originator sends `0x0F`; every module that passes the packet on lowers it by one. Observed on air: `0x0E` in copies passed on by modules that received the original, `0x0D` in copies passed on second hand (a line test sent by a gateway). Packets that are never forwarded keep `0x0F`. See [Forwarding](#forwarding-repeater-function). |
 | 23 | 1 | `XX` | | Sequence number - counts up by one with every packet a module originates; a forwarded copy keeps it. It says nothing about the content: in the packets of one module during a network test it read `14` ([mount event](#mount-event): taken off its base), `15` (network test start), … `20` (stop), `21` (put back). |
 | 24 | 1 | `XX` | Flags | Bit-fields: `(type & 3) << 5 \| (collective & 1) << 4 \| (fwd_class & 3) << 2 \| (flag01 & 3)`.<br>**Forward class** (bits 2-3): see [Forwarding](#forwarding-repeater-function). **Collective** (bit 4): the packet may cross to other lines as a [collective alarm](#collective-alarm-lines); the originator can set it in status changes and network tests. **flag01** (bits 0-1): `1` for commissioning and in the [mount event](#mount-event) of an old FM Pro taken off its base, `0` for every other frame observed. **Type** (bits 5-6): `2` in most frames, `1` in the radio link supervision and the CommissioningProbe.<br>Observed values: **Alarm Line Commissioning `0x45`**, Line Test / Alarming `0x48`, **Network Test of an old FM Pro with DIP 3 on `0x58`** (collective bit set, see [Tests on old modules](#tests-on-old-modules)), ConfigCheckProbe `0x40`, Supervision Series and CommissioningProbe `0x20` (forward class 0), Module Missing `0x24` (forward class 1). A status change sent as collective alarm would read `0x58` as well; that was not observed in a capture so far. |
 | 25 | 1 | `0x00` | | Unknown, seems to be constant |
@@ -156,13 +156,17 @@ on the air through two fields of the [common part](#base-packet-structure):
   `Hops = 0x0E` went through one hand only: its `Fwd-SN` names a module that received the
   original itself, i.e. one that hears the originator. The [Radio Survey](../features/radio-survey.md)
   takes its links between smoke detectors from such copies, too.
+- A module passes a packet on **once**, with the first copy it receives. A copy with
+  `Hops = 0x0D` therefore only says that its forwarder got a copy that was passed on before
+  the original - not that it cannot hear the originator. Both values were observed on air in
+  one line test: most modules passed it on with `0x0E`, two with `0x0D`.
 
 A packet is only forwarded when it comes from the module's own line - the line code of the
 originator (`Org-Line`, offset 8) equals the module's own line code, and the `Line-ID` matches
 or is `FF FF FF FF` - and the hop limit is not yet exhausted (see [Line Addressing](#line-addressing-fm-basis-x-vs-old-fm-basis)). Not every
 packet type is relayed: the [ConfigCheckProbe](#configcheckprobe)
-and [CommissioningProbe](#commissioningprobe-request) exchanges are **direct-range only** (never forwarded,
-always `Hops = 0`), whereas status changes (alarms, battery warnings, faults), line tests and commissioning propagate across the line.
+and [CommissioningProbe](#commissioningprobe-request) exchanges are **direct-range only** (never forwarded;
+they keep `Hops = 0x0F`), whereas status changes (alarms, battery warnings, faults), line tests and commissioning propagate across the line.
 
 Whether a packet may be forwarded at all is decided by its originator: the **forward class** in bits 2-3 of the
 `Flags` byte (offset 24). Class 0 is never forwarded, class 1 only within the own line, class 2 within the own line and - as a
@@ -464,7 +468,7 @@ Field            | Rem-TX |                             |   Org-SN    |    |   F
 
 #### CommissioningProbe Request
 
-This exchange runs **during commissioning** and **after the start of a line test or network test**. After the initiating module broadcasts the [Alarm Line Commissioning](#alarm-line-commissioning) packet (the line assignment), it - and other involved modules - broadcast a **CommissioningProbe Request**, and every **directly reachable** module replies with a back-addressed [CommissioningProbe Response](#commissioningprobe-response) (`Req-SN` = the requester). It is a **direct-range reachability enumeration** (not forwarded, `Hops = 0`) - a broadcast *"who is reachable?"* - rather than a targeted request/response. (The name reflects the role it was first observed in; the same exchange follows every [line or network test start](#tests-on-old-modules).) Genius Gateway builds its [Radio Survey](../features/radio-survey.md) from the responses it hears.
+This exchange runs **during commissioning** and **after the start of a line test or network test**. After the initiating module broadcasts the [Alarm Line Commissioning](#alarm-line-commissioning) packet (the line assignment), it - and other involved modules - broadcast a **CommissioningProbe Request**, and every **directly reachable** module replies with a back-addressed [CommissioningProbe Response](#commissioningprobe-response) (`Req-SN` = the requester). It is a **direct-range reachability enumeration** (not forwarded, `Hops = 0x0F`) - a broadcast *"who is reachable?"* - rather than a targeted request/response. (The name reflects the role it was first observed in; the same exchange follows every [line or network test start](#tests-on-old-modules).) Genius Gateway builds its [Radio Survey](../features/radio-survey.md) from the responses it hears.
 
 ##### Observations
 
@@ -549,7 +553,7 @@ Field            | Rem-TX |                             |   Org-SN    |    |   F
 A silent, direct-range reachability exchange, observed over the air during a
 *Linienabschlusstest*. Unlike the [CommissioningProbe Request/Response](#commissioningprobe-request) the
 request is **wildcard-addressed** (line code at offset 3 = `0xFF` = every line, `Line-ID` =
-`FF FF FF FF`) and the exchange is **not forwarded** - every frame stays at `Hops = 0`.
+`FF FF FF FF`) and the exchange is **not forwarded** - every frame keeps `Hops = 0x0F`.
 
 ##### Observations
 

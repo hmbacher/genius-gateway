@@ -64,6 +64,7 @@ See **[Radio Survey](https://hmbacher.github.io/genius-gateway/features/radio-su
 
 ## Documentation
 - **Line test and network test: the collective bit**: only a network test carries it, and only if DIP 3 (*Send Collective Alarm*) of the module that starts it is on; a line test is always sent without it and stays in its own line. The protocol analysis said since v1.7.0 that the bit does not depend on the kind of test
+- **Forwarding: the hop counter**: observed on air now - the originator sends `0x0F`, each module that passes a packet on lowers it by one (`0x0E`, then `0x0D`), and a forwarded copy keeps the serial number of its originator. A module passes a packet on once, so `0x0D` does not mean that it cannot hear the originator. The ConfigCheckProbe and the CommissioningProbe carry `0x0F`, not `0x00` as the protocol analysis said
 - **Icons shown as text**: three icons of the published documentation - *cloud-check*, *cloud-off* and *plug-connected* - appeared as their code because their pictures were missing
 
 ## Development
