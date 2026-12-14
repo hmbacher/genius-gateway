@@ -1222,7 +1222,7 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 | `/rest/mqttSettings` | GET, POST | 🛡️ | Get/update MQTT settings |
 | `/rest/systemStatus` | GET | 🔒 | Get system information |
 | `/rest/restart` | POST | 🛡️ | Restart device |
-| `/rest/sleep` | POST | 🔒 | Put device in deep sleep |
+| `/rest/sleep` | POST | 🛡️ | Put device in deep sleep |
 | `/rest/factoryReset` | POST | 🛡️ | Reset to factory defaults |
 | `/rest/health` | GET | ✅ | Health check |
 | `/rest/features` | GET | ✅ | Get enabled feature flags |
@@ -1509,7 +1509,7 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 
 #### `/rest/sleep`
 - **Method:** POST
-- **Auth:** 🔒 User
+- **Auth:** 🛡️ Admin
 - **Description:** Put device into deep sleep mode
 - **Request:**
 ```json

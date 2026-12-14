@@ -42,7 +42,7 @@ void SleepService::begin()
     _server->on(SLEEP_SERVICE_PATH,
                 HTTP_POST,
                 _securityManager->wrapRequest(std::bind(&SleepService::sleep, this, std::placeholders::_1),
-                                              AuthenticationPredicates::IS_AUTHENTICATED));
+                                              AuthenticationPredicates::IS_ADMIN)); // waking the device needs a button
 
     ESP_LOGV(SVK_TAG, "Registered POST endpoint: %s", SLEEP_SERVICE_PATH);
 }

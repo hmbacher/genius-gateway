@@ -88,7 +88,7 @@
 		</div>
 	{/if}
 
-	{#if page.data.features.sleep}
+	{#if page.data.features.sleep && (!page.data.features.security || $user.admin)}
 		<div class="flex flex-none px-1">
 			<button class="btn btn-square btn-ghost h-9 w-10" onclick={confirmSleep}>
 				<Power class="h-9 w-9" />

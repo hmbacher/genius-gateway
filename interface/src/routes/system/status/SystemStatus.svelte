@@ -415,7 +415,7 @@
 	</div>
 
 	<div class="mt-4 flex flex-wrap justify-end gap-2">
-		{#if page.data.features.sleep}
+		{#if page.data.features.sleep && (!page.data.features.security || $user.admin)}
 			<button class="btn btn-primary inline-flex items-center" onclick={confirmSleep}
 				><Sleep class="mr-2 h-5 w-5" /><span>Sleep</span></button
 			>
