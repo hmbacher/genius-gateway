@@ -32,7 +32,7 @@ LINES, CANCEL, END_TEST, DISMISS = (DISCOVERY + "/lines", DISCOVERY + "/cancel",
                                     DISCOVERY + "/dismiss")
 RADIO, RADIO_STATUS = "/rest/cc1101/radio", "/rest/cc1101/status"
 ALARMING = 900248   # registered, of LINE: its alarm stops the discovery
-LINE = testdata.TEST_LINE + 0x19
+LINE = testdata.TEST_LINE + 0x19  # line settings by hand: an automatic one is A.0 until a frame of a detector told it
 CODE = testdata.line_code("D", 3)
 OTHER_LINE = testdata.TEST_LINE + 0x1A  # registered, without smoke detectors: its line setting is set by hand
 OTHER_CODE = testdata.line_code("E", 5)
@@ -137,8 +137,8 @@ def lines(dev_gg, made_up):
     """Two made-up alarm lines: LINE with a registered made-up smoke detector, OTHER_LINE without."""
     assert made_up_in_survey(dev_gg) == [], "made-up radio modules left in the survey by an earlier test"
     made_up(testdata.detector(ALARMING, "Regression Aborts", line_id=LINE))
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression Aborts", LINE, code=CODE),
-                                       other_line()])
+    line = testdata.alarm_line("Regression Aborts", LINE, source=testdata.LINE_BY_HAND, code=CODE)
+    dev_gg.set_lines(dev_gg.lines() + [line, other_line()])
     time.sleep(2)
     yield
     forget_made_up_modules(dev_gg)
