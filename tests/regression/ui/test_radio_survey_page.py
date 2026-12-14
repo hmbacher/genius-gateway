@@ -166,10 +166,15 @@ def test_map_shows_the_gateway_and_every_registered_smoke_detector(webui, page, 
     assert webui.errors == []
 
 
-TOOLS = ["Fit", "Back to the rings", "Map", "Matrix", "Unknown detectors", "Radio links", "Weak spots",
-         "Lock the arrangement"]
+BOTH_VIEWS = ["Map", "Matrix", "Unknown detectors"]  # and the alarm line
+TOOLS = BOTH_VIEWS + ["Radio links", "Weak spots", "Fit", "Back to the rings", "Lock the arrangement"]
 ICON_ONLY = """els => els.map(e => !!e.querySelector('svg')
     && ![...e.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim()))"""
+# a separator is shown between two groups of one row only, never at the start or the end of a row
+SEPARATORS = """() => [...document.querySelectorAll('[data-testid=survey-toolbar] [data-separator]')].map(s => {
+    const mid = e => e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2;
+    return [getComputedStyle(s).visibility === 'visible',
+            Math.abs(mid(s.previousElementSibling) - mid(s.nextElementSibling)) < 4]; })"""
 
 
 def tip(button):
@@ -178,10 +183,16 @@ def tip(button):
 
 
 def test_buttons_on_the_map_choose_what_it_shows(webui, page):
-    """Icons in the upper left corner of the map, each with a tooltip; one that is on is in colour."""
+    """Icons in the upper left corner of the map, each with a tooltip; one that is on is in colour. What both
+    views have comes first, the alarm line among it; after a separator the map's own."""
     open_map(webui, page)
     bar, buttons = page.locator(TOOLBAR), page.locator(TOOLBAR + " button")
     assert buttons.evaluate_all("els => els.map(e => e.getAttribute('aria-label'))") == TOOLS
+    order = bar.locator("button, select, [data-separator]").evaluate_all(
+        "els => els.map(e => e.dataset.separator !== undefined ? '|' : e.getAttribute('aria-label'))")
+    assert order == ["Map", "Matrix", "Alarm line", "Unknown detectors", "|", "Radio links", "Weak spots", "|",
+                     "Fit", "Back to the rings", "Lock the arrangement"], order
+    assert page.evaluate(SEPARATORS) == [[True, True]] * 2, "one row on a wide screen"
     assert buttons.evaluate_all(ICON_ONLY) == [True] * len(TOOLS), "icons, no words"
     assert all(tip(buttons.nth(i)) for i in range(len(TOOLS)))
     assert page.locator(STAGE + " input").count() == 0, "no switches, nothing folded away"
@@ -191,7 +202,7 @@ def test_buttons_on_the_map_choose_what_it_shows(webui, page):
     assert box["y"] + box["height"] < area["y"] + 60, "one row on a wide screen"
 
     pressed = buttons.evaluate_all("els => els.map(e => e.getAttribute('aria-pressed'))")
-    assert pressed == [None, None, "true", "false", "false", "true", "true", "false"], pressed
+    assert pressed == ["true", "false", "false", "true", "true", None, None, "false"], pressed
     for i, state in enumerate(pressed):
         if state is not None:
             assert ("btn-primary" in buttons.nth(i).get_attribute("class")) == (state == "true"), TOOLS[i]
@@ -531,7 +542,8 @@ def test_matrix_has_a_row_per_smoke_detector(webui, page):
     bar, table = page.locator(TOOLBAR).bounding_box(), page.locator("table.matrix").bounding_box()
     assert bar["y"] + bar["height"] <= table["y"], "the buttons above the table, not on it"
     buttons = page.locator(TOOLBAR + " button").evaluate_all("els => els.map(e => e.getAttribute('aria-label'))")
-    assert buttons == ["Map", "Matrix", "Unknown detectors", "Weak spots"], "the map's own go with the map"
+    assert buttons == BOTH_VIEWS, "the map's own go with the map"
+    assert page.locator(TOOLBAR + " [data-separator]").count() == 0
     assert page.locator(LEGEND).count() == 0, "the matrix explains itself"
     page.locator("table.matrix tbody tr th button", has_text="Regression Survey Annex").click()
     page.wait_for_timeout(400)
@@ -673,6 +685,22 @@ def test_smoke_detector_that_asked_again_and_again_is_a_weak_spot(webui, page, d
     assert "Weak spot: Asked 5 times who hears it in the last line test" in attic
     assert attic.count("Asked 5 times") == 1, "said once"
     assert "Asked" not in select(page, HALL), "twice is no weak spot, and not worth a line"
+
+    # the buttons of the map do not change the matrix: it has every link and marks every weak spot
+    tap(page)
+    switch(page, "Weak spots", False)
+    switch(page, "Radio links", False)
+    assert flagged(page) == [] and page.evaluate(CY + ".edges('[kind = \"mm\"]').length") == 0
+    show_matrix(page)
+    assert page.locator("table.matrix td.yes").count() == 2, "Hall's row and Attic's"
+    weak = page.locator("table.matrix th.name", has_text="Regression Survey Attic").locator("span[title^='Asked 5']")
+    assert weak.count() == 1
+    tool(page, "Map").click()
+    page.wait_for_function("() => { const el = document.querySelector(\"[aria-label='Radio map']\");"
+                           " return el && el._cyreg && el._cyreg.cy && el._cyreg.cy.nodes().length > 0; }",
+                           timeout=10000)
+    page.wait_for_timeout(800)
+    assert flagged(page) == [], "the map keeps its own choice"
 
 
 def test_links_do_not_go_old(webui, page, dev_gg, own_survey):
@@ -1042,6 +1070,8 @@ def test_page_fits_a_phone(webui, admin_credentials, dev_gg, detectors):
     bar = phone.locator(TOOLBAR).bounding_box()
     assert bar["x"] >= box["x"] and bar["x"] + bar["width"] <= box["x"] + box["width"] + 1, "the buttons wrap"
     assert bar["height"] < box["height"] / 3, "and leave the map room"
+    separators = phone.evaluate(SEPARATORS)
+    assert all(shown == one_row for shown, one_row in separators), "none at the start or end of a row: %r" % separators
     # the tooltip of a button at the side of the map opens away from it: the map cuts off what is outside
     unknown = tool(phone, "Unknown detectors")
     unknown.hover()
