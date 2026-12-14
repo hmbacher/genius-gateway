@@ -1185,7 +1185,21 @@ bool HAService::_retireOtherSubDeviceIds()
             _mqttClient->subscribe(subscribed.back().c_str(), 0);
         }
         next = end;
-        vTaskDelay(pdMS_TO_TICKS(SUB_ID_SWITCH_FIND_MS));
+        // The broker delivers them at once - a hundred and more of them. Waited for until none
+        // has come for a while, as a slow connection takes longer than a fixed time allows.
+        size_t found = 0;
+        for (uint32_t waited = 0; waited < SUB_ID_SWITCH_FIND_MAX_MS && isReady();)
+        {
+            const uint32_t step = waited == 0 ? SUB_ID_SWITCH_FIND_MS : SUB_ID_SWITCH_QUIET_MS;
+            vTaskDelay(pdMS_TO_TICKS(step));
+            waited += step;
+            xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+            const size_t now = _sweepTopics.size();
+            xSemaphoreGive(_sweepMutex);
+            if (now == found)
+                break;
+            found = now;
+        }
         _sweepPhase = SweepPhase::IDLE;
         const bool connected = isReady();
         if (_mqttClient->connected())

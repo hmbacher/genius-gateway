@@ -1,0 +1,175 @@
+"""Several gateways on one Home Assistant: what the web interface shows.
+
+A gateway that sees another one publish its smoke detectors or alarm lines tells administrators in a dialog
+until one of them confirms it, and the Home Assistant Integration card names them. The card has the switch
+"Separate devices for this gateway", with a warning before it is applied. Here the answer of the gateway is
+made up in the browser and nothing is applied - test_ha_own_devices.py switches the option on Dev-GG and
+makes Dev-GG find another gateway.
+"""
+import pytest
+
+pytestmark = pytest.mark.ui
+
+DIALOG = "[role=dialog]"
+OTHER = "genius-gateway-decaf00000002"
+DETECTOR = {"id": "genius-900227", "name": "Genius Plus X", "area": "Regression Living Room", "other": OTHER,
+            "seconds": 12}
+LINE = {"id": "genius-alarmline-2119672232", "name": "Alarm Line 'Regression line'", "area": "", "other": OTHER,
+        "seconds": 12}
+MARKUP = {"id": "genius-900228", "name": "Genius Plus X", "area": "<img src=x onerror=window.broken=1> & Cellar",
+          "other": OTHER, "seconds": 3}
+EXPAND = ("xpath=//span[normalize-space()='Home Assistant Integration']/ancestor::*[.//button[contains(@class,"
+          "'btn-circle')]][1]//button[contains(@class,'btn-circle')]")
+CARD_ALERT = "[data-testid='ha-conflicts']"
+SWITCH = "label:has-text('Separate devices for this gateway') input[type=checkbox]"
+WARNING = "text=Applying this removes the smoke detectors and alarm lines"
+# Each corner and the centre of the element belong to it and lie inside the window: nothing lies over it,
+# and no element around it cuts it off
+SHOWN_IN_FULL = """el => { const b = el.getBoundingClientRect();
+    return [[b.left+2,b.top+2],[b.right-2,b.top+2],[b.left+2,b.bottom-2],[b.right-2,b.bottom-2],
+            [(b.left+b.right)/2,(b.top+b.bottom)/2]].every(([x,y]) => {
+        const hit = document.elementFromPoint(x,y); return !!hit && el.contains(hit); }); }"""
+
+
+def with_conflicts(page, conflicts, unseen=True, path="/"):
+    """Open a page with this answer to the question for conflicts. Returns what the page sent, counted:
+    {"asked": n, "acknowledged": n}; a confirmation makes the answer "seen", as the gateway does."""
+    sent = {"asked": 0, "acknowledged": 0}
+    answer = {"unseen": unseen, "conflicts": conflicts}
+
+    def asked(route):
+        sent["asked"] += 1
+        route.fulfill(json=answer)
+
+    def acknowledge(route):
+        sent["acknowledged"] += 1
+        answer["unseen"] = False
+        route.fulfill(json={"success": True})
+
+    def settings(route):  # read as they are; nothing the tests do may be applied
+        if route.request.method == "POST":
+            sent["applied"] = sent.get("applied", 0) + 1
+            return route.fulfill(status=400, json={})
+        route.continue_()
+
+    page.unroute_all()
+    page.route("**/rest/haConflicts", asked)
+    page.route("**/rest/haConflicts/acknowledge", acknowledge)
+    page.route("**/rest/haSettings", settings)
+    page.goto(page.url.split("/", 3)[0] + "//" + page.url.split("/", 3)[2] + path, wait_until="domcontentloaded")
+    if path == "/":
+        page.wait_for_selector("[data-condition], .alert:has-text('No Genius devices set up yet')", timeout=60000)
+    else:
+        page.wait_for_selector("text=Home Assistant Integration", timeout=60000)
+    page.wait_for_timeout(2500)
+    return sent
+
+
+def open_card(page):
+    page.locator(EXPAND).first.click()
+    page.locator(SWITCH).wait_for(state="visible", timeout=10000)
+    page.wait_for_timeout(600)
+
+
+def test_no_dialog_while_nobody_else_publishes(admin):
+    """The answer of Dev-GG itself."""
+    assert admin.locator(DIALOG).count() == 0
+
+
+def test_administrator_is_told(admin):
+    sent = with_conflicts(admin, [DETECTOR, LINE])
+    dialog = admin.locator(DIALOG)
+    dialog.wait_for(state="visible", timeout=5000)
+    text = " ".join(dialog.inner_text().split())
+    assert "Home Assistant: two gateways publish the same devices" in text
+    assert "Another gateway (%s) publishes these to Home Assistant as well" % OTHER in text
+    assert dialog.locator("li").all_inner_texts() == ["Genius Plus X (Regression Living Room)",
+                                                      "Alarm Line 'Regression line'"]
+    assert "Home Assistant follows only one of the gateways" in text
+    assert "switch on Separate devices for this gateway under Connections > MQTT" in text
+    assert sent == {"asked": 1, "acknowledged": 0}, "nothing is confirmed by showing it"
+
+
+def test_confirming_tells_the_gateway_and_the_dialog_does_not_come_back(admin):
+    sent = with_conflicts(admin, [DETECTOR])
+    dialog = admin.locator(DIALOG)
+    dialog.wait_for(state="visible", timeout=5000)
+    assert "publishes this to Home Assistant as well" in " ".join(dialog.inner_text().split())
+    dialog.get_by_role("button", name="Dismiss").click()
+    dialog.wait_for(state="detached", timeout=5000)
+    admin.wait_for_timeout(500)
+    assert sent["acknowledged"] == 1
+    admin.reload(wait_until="domcontentloaded")
+    admin.wait_for_selector("[data-condition], .alert:has-text('No Genius devices set up yet')", timeout=60000)
+    admin.wait_for_timeout(2500)
+    assert admin.locator(DIALOG).count() == 0, "confirmed: listed, but not shown again"
+
+
+def test_location_is_shown_as_text_not_as_markup(admin):
+    with_conflicts(admin, [MARKUP])
+    dialog = admin.locator(DIALOG)
+    dialog.wait_for(state="visible", timeout=5000)
+    assert dialog.locator("li").inner_text() == "Genius Plus X (%s)" % MARKUP["area"]
+    assert dialog.locator("img").count() == 0
+    assert admin.evaluate("window.broken") is None
+    dialog.get_by_role("button", name="Dismiss").click()
+
+
+def test_guest_is_not_asked_and_not_told(guest):
+    sent = with_conflicts(guest, [DETECTOR])
+    assert guest.locator(DIALOG).count() == 0
+    assert sent == {"asked": 0, "acknowledged": 0}, "the question is for administrators"
+
+
+def test_the_card_names_them_also_after_the_notice_was_confirmed(admin):
+    with_conflicts(admin, [DETECTOR, LINE], unseen=False, path="/connections/mqtt")
+    assert admin.locator(DIALOG).count() == 0
+    open_card(admin)
+    text = " ".join(admin.locator(CARD_ALERT).inner_text().split())
+    assert text == ("Another gateway (%s) publishes to Home Assistant as well: Genius Plus X (Regression Living "
+                    "Room), Alarm Line 'Regression line'. Home Assistant follows only one of the gateways. Switch "
+                    "on Separate devices for this gateway on one of them." % OTHER)
+
+
+def test_no_alert_in_the_card_while_nobody_else_publishes(admin):
+    with_conflicts(admin, [], unseen=False, path="/connections/mqtt")
+    open_card(admin)
+    assert admin.locator(CARD_ALERT).count() == 0
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_switch_info_and_warning(webui, admin_credentials, dev_gg, width):
+    before = dev_gg.get("/rest/haSettings")
+    page = webui.sign_in(*admin_credentials, width=width, height=1700)
+    sent = with_conflicts(page, [DETECTOR], unseen=False, path="/connections/mqtt")
+    open_card(page)
+    switch = page.locator(SWITCH)
+    assert switch.is_checked() == before["own_devices"]
+    assert "toggle" in switch.get_attribute("class")
+    assert page.locator(WARNING).count() == 0, "no warning before the switch is touched"
+
+    page.get_by_role("button", name="About separate devices").click()
+    page.wait_for_timeout(600)
+    info = page.locator("text=For more than one gateway on the same Home Assistant").locator("xpath=..")
+    assert "their entity IDs start with the device name of this gateway" in " ".join(info.inner_text().split())
+    assert info.evaluate(SHOWN_IN_FULL), "the info text is shown in full - the card does not cut it off"
+    page.mouse.click(5, 5)
+    page.wait_for_timeout(400)
+
+    switch.click()
+    page.wait_for_timeout(800)
+    warning = page.locator(WARNING).locator("xpath=..")
+    assert "What was set for them there - areas, names, entity IDs - is lost" in " ".join(warning.inner_text().split())
+    assert warning.evaluate(SHOWN_IN_FULL)
+    assert not page.evaluate("() => document.documentElement.scrollWidth > innerWidth"), "no sideways scrolling"
+    switch.click()
+    page.wait_for_timeout(600)
+    assert page.locator(WARNING).count() == 0, "switched back: nothing to warn about"
+    assert "applied" not in sent and dev_gg.get("/rest/haSettings") == before, "nothing was applied"
+    page.unroute_all()
+
+
+def test_no_page_errors(admin, guest, webui):
+    admin.unroute_all()
+    guest.unroute_all()
+    assert webui.errors == []

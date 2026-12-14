@@ -710,8 +710,11 @@ private:
 
     /// Sub-devices whose configs of the other form are looked up at once
     static constexpr size_t SUB_ID_SWITCH_CHUNK = 8;
-    /// Time the broker gets to deliver the retained configs of such a group
+    /// Time the broker gets to deliver the retained configs of such a group ...
     static constexpr uint32_t SUB_ID_SWITCH_FIND_MS = 1500;
+    /// ... and once some have come: the time without a further one that ends the wait, and its limit
+    static constexpr uint32_t SUB_ID_SWITCH_QUIET_MS = 500;
+    static constexpr uint32_t SUB_ID_SWITCH_FIND_MAX_MS = 10000;
 
     /// The sub-device a discovery node belongs to: the node without the suffix of an own id
     std::string _subIdOfNode(const std::string &node) const;

@@ -31,6 +31,9 @@ LINE = testdata.TEST_LINE + 8
 LOCATION, LATER_LOCATION, LINE_NAME = "Regression Own Ids", "Regression Own Ids Later", "Regression own ids line"
 OTHER_GATEWAY = "genius-gateway-decaf00000002"
 DETECTOR_ID, LINE_ID = "genius-%d" % DEVICE, "genius-alarmline-%d" % LINE
+# With the detector above, the one Dev-GG has and the two alarm lines: 16 sub-devices, two groups of the change
+MANY = [900209, 900210, 900230, 900239, 900244, 900249, 900250, 900257, 900258, 900259, 900270, 900279]
+MANY_LOCATION = "Regression Own Ids Many"
 
 
 def slug(text):
@@ -106,7 +109,7 @@ def bench(dev_gg, broker, ha_or_none):
     finally:
         state["status"].stop()
         dev_gg.wait_until_answering(timeout=300)
-        remove_test_data(dev_gg, ha_or_none, [LOCATION, LATER_LOCATION, LINE_NAME])
+        remove_test_data(dev_gg, ha_or_none, [LOCATION, LATER_LOCATION, LINE_NAME, MANY_LOCATION])
         time.sleep(3)
         if dev_gg.get(HA_SETTINGS) != settings:
             dev_gg.post(HA_SETTINGS, settings)
@@ -273,6 +276,39 @@ def test_the_report_is_acknowledged_and_a_new_one_shows_again(dev_gg, broker, be
     dev_gg.put_device(testdata.detector(DEVICE, LOCATION, line_id=LINE))
 
 
+def _config_counts(broker, mac):
+    """({shared id: number of configs}, {id of this gateway: number of configs}) of the many detectors."""
+    retained = [t for t, p in broker.retained(PREFIX + "+/+/+/config", 6).items() if p]
+    shared = {device: sum(1 for t in retained if "/genius-%d/" % device in t) for device in MANY}
+    own = {device: sum(1 for t in retained if "/genius-%d-%s/" % (device, mac) in t) for device in MANY}
+    return shared, own
+
+
+def test_many_sub_devices_change_their_ids_in_groups(dev_gg, broker, bench):
+    """The entries of the other form are looked up for eight sub-devices at a time. Twelve more smoke
+    detectors make it two groups - and some 100 KB of retained configs coming back per group."""
+    mac = bench["mac"]
+    assert bench["shared"], "needs the tests before"
+    per_detector = len(bench["shared"][DETECTOR_ID])
+    full, none = {device: per_detector for device in MANY}, {device: 0 for device in MANY}
+    for device in MANY:
+        dev_gg.put_device(testdata.detector(device, MANY_LOCATION, line_id=LINE))
+    assert wait(lambda: _config_counts(broker, mac) == (full, none), 120), _config_counts(broker, mac)
+
+    dev_gg.post(HA_SETTINGS, dict(bench["settings"], discovery_prefix=PREFIX, own_devices=True))
+    assert wait(lambda: _config_counts(broker, mac) == (none, full), 120), \
+        "(shared ids left, ids of this gateway): %s" % (_config_counts(broker, mac),)
+
+    dev_gg.post(HA_SETTINGS, dict(bench["settings"], discovery_prefix=PREFIX, own_devices=False))
+    assert wait(lambda: _config_counts(broker, mac) == (full, none), 120), \
+        "(shared ids, ids of this gateway left): %s" % (_config_counts(broker, mac),)
+
+    for device in MANY:
+        dev_gg.delete_device(device)
+        time.sleep(0.5)
+    assert wait(lambda: _config_counts(broker, mac) == (none, none), 60), _config_counts(broker, mac)
+
+
 def _in_home_assistant(ha, node):
     """(device, {unique_id: entity_id}) Home Assistant has for one node of the discovery tree."""
     device = next((d for d in ha.devices() if ["mqtt", node] in d.get("identifiers", [])), None)
@@ -322,7 +358,7 @@ def test_home_assistant_has_a_device_of_this_gateway_and_the_ids_of_before_after
 
 
 def test_the_mqtt_connection_stays_through_all_of_it(bench):
-    """Every change above brings a burst of retained configs from the broker - 44 of them, some 30 KB. Up to
+    """Every change above brings a burst of retained configs from the broker - 30 KB and more. Up to
     v1.7.0 the MQTT client gave a message 20 ms to arrive in full and ended the connection otherwise
     (src/MqttMidMessageWait.cpp); the broker then publishes the last will of the gateway."""
     assert bench["shared"], "needs the tests before"
