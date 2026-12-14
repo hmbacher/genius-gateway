@@ -125,7 +125,7 @@ The WebSocket Logger is designed for diagnostic and development purposes. Consid
 
 1. **The reception does not wait for the clients:** since v1.7.0 a task of its own sends the packets. A client that cannot keep up is left out packets, and is disconnected if it takes nothing for a second - the gateway itself misses none
 2. **Every repetition is sent:** a radio message is repeated a few hundred times, and each copy goes to every client - 80 bytes each
-3. **Connections are limited:** the gateway holds up to 13 HTTP and WebSocket connections at once, see [WebSocket API](../api/websocket-api.md#wslogger-packet-stream)
+3. **Connections are limited:** the gateway holds up to 16 HTTP and WebSocket connections at once, see [WebSocket API](../api/websocket-api.md#wslogger-packet-stream)
 
 ## Related Documentation
 
