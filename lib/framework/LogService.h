@@ -168,6 +168,8 @@ private:
     bool _blockTouched = false;
     uint32_t _fileDropped = 0;
     uint32_t _fileMissing = 0; ///< Of them: not yet told in the file
+    uint8_t _fileOnLevel = 0;  ///< The task's: the level it writes with; kept after a switch-off until the lines of before are written
+    uint32_t _fileUntil = 0;   ///< The task's, after a switch-off: the last line to write; 0: not switched off
     std::atomic<bool> _fileCountAnew{false}; ///< The files were deleted: what was missing in them is no longer of interest
     uint32_t _firstFile = 1, _lastFile = 0; ///< Numbers of the oldest and the newest file; none if first > last
     size_t _lastFileBytes = 0;

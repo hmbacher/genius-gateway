@@ -390,14 +390,37 @@ void LogService::_task()
 
 void LogService::filePass()
 {
-    const uint8_t fileLevel = _fileLevel;
+    const uint8_t setLevel = _fileLevel;
     if (_fileCountAnew.exchange(false))
+    {
         _fileDropped = _fileMissing = 0;
+        if (setLevel == 0 || _fileUntil != 0)
+        { // deleted after a switch-off: what still waited is not written into a new file
+            _fileOnLevel = 0;
+            _fileUntil = 0;
+            _fileCursor = LogBuffer::end();
+        }
+    }
+    if (setLevel != 0)
+    {
+        _fileOnLevel = setLevel;
+        _fileUntil = 0;
+    }
+    else if (_fileOnLevel != 0 && _fileUntil == 0)
+    { // switched off: the lines logged up to here are still written, with the level of before
+        _fileUntil = LogBuffer::newest();
+        if (_fileUntil == 0)
+            _fileOnLevel = 0;
+    }
+    const uint8_t fileLevel = _fileOnLevel;
     if (fileLevel == 0 || _block == nullptr)
     { // only what comes from now on, once the files are switched on
+        _fileOnLevel = 0;
+        _fileUntil = 0;
         _fileCursor = LogBuffer::end();
         return;
     }
+    const uint32_t until = setLevel != 0 ? UINT32_MAX : _fileUntil;
     // The lines wait in the ring until the block has room for them: the writer task takes the block
     // when it gets to it, which is not at once while it writes something else. A line is left out
     // only when the ring is about to give it up and the block still has no room - or when the ring
@@ -408,18 +431,37 @@ void LogService::filePass()
         Take block(_blockMutex);
         return LOG_FILE_BLOCK_BYTES - _blockUsed < 2 * (LOG_LINE_MAX + 40); // a line of any length, its time, and a note
     };
+    auto noteMissing = [this](uint32_t ms)
+    {
+        LogBuffer::Line &note = _noteLine;
+        note.level = ESP_LOG_WARN;
+        note.ms = ms;
+        note.length = snprintf(note.text, sizeof(note.text), "%s: %lu lines are missing here - they came faster than they could be written",
+                               TAG, (unsigned long)_fileMissing);
+        _fileMissing = 0;
+        toFile(note);
+    };
     uint32_t missed = 0;
     bool full = false;
+    bool nothingWaits = false; // every line for the files was taken
     for (int n = 0; n < LOG_LINES_PER_PASS; n++)
     {
         full = blockIsFull();
         if (full && !LogBuffer::closeToLoss(_fileCursor))
             break;
         if (!LogBuffer::read(_fileCursor, _line, &missed, fileLevel))
+        {
+            nothingWaits = true;
             break;
+        }
         _fileDropped += missed;
         _fileMissing += missed;
         missed = 0;
+        if (_line.seq > until)
+        { // logged after the files were switched off
+            nothingWaits = true;
+            break;
+        }
         if (full && !LogBuffer::closeToLoss(_fileCursor))
         { // what was close to being lost were lines above the level of the files: this one can wait
             LogBuffer::unread(_fileCursor, _line);
@@ -432,20 +474,24 @@ void LogService::filePass()
             continue;
         }
         if (_fileMissing > 0)
-        {
-            LogBuffer::Line &note = _noteLine;
-            note.level = ESP_LOG_WARN;
-            note.ms = _line.ms;
-            note.length = snprintf(note.text, sizeof(note.text), "%s: %lu lines are missing here - they came faster than they could be written",
-                                   TAG, (unsigned long)_fileMissing);
-            _fileMissing = 0;
-            toFile(note);
-        }
+            noteMissing(_line.ms);
         makePrintable(_line.text);
         toFile(_line);
     }
     _fileDropped += missed;
     _fileMissing += missed;
+    if (nothingWaits)
+    {
+        // Lines left out at the end are told now: the next line may be long in coming
+        if (_fileMissing > 0 && !(full = blockIsFull()))
+            noteMissing(nowMs());
+        if (setLevel == 0 && _fileMissing == 0)
+        { // all written that was logged before the files were switched off
+            _fileOnLevel = 0;
+            _fileUntil = 0;
+            _fileCursor = LogBuffer::end();
+        }
+    }
     if (_blockTouched || full)
     {
         _blockTouched = false;
@@ -681,6 +727,8 @@ void LogService::toFile(const LogBuffer::Line &line)
     char stamp[32];
     localStamp(line.ms, stamp, sizeof(stamp));
     Take block(_blockMutex);
+    if (_fileLevel == 0 && _fileCountAnew)
+        return; // switched off and deleted meanwhile: nothing more for a new file
     const size_t room = LOG_FILE_BLOCK_BYTES - _blockUsed;
     const size_t needed = 6 + strlen(stamp) + line.length; // "I (" + ") " + line end
     if (needed > room)
@@ -1038,8 +1086,8 @@ esp_err_t LogService::handleFileDelete(PsychicRequest *request)
         Take block(_blockMutex);
         removeFilesLocked();
         _blockUsed = 0;
+        _fileCountAnew = true; // inside the lock: no line of before gets into the block after this
     }
-    _fileCountAnew = true;
     ESP_LOGI(TAG, "Log files deleted");
     return request->reply(200);
 }

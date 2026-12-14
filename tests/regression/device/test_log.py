@@ -382,6 +382,19 @@ def test_lines_in_the_files_are_counted_also_after_a_restart(dev_gg, log_setting
 
 
 FILES_MOST, FILE_BYTES, BLOCK_BYTES, KEEP_FREE = 8, 64 * 1024, 8192, 192 * 1024
+MISSING_NOTE = "lines are missing here"
+
+
+def files_settle(gateway, quiet=12, timeout=120):
+    """Wait until the files did not grow for `quiet` seconds: a block is written after 10 s at the latest."""
+    end = time.time() + timeout
+    size, since = gateway.get(STATUS)["file"]["bytes"], time.time()
+    while time.time() - since < quiet:
+        assert time.time() < end, "the files still grow"
+        time.sleep(1)
+        now = gateway.get(STATUS)["file"]["bytes"]
+        if now != size:
+            size, since = now, time.time()
 
 
 def test_full_files_make_room_for_new_lines_by_dropping_the_oldest(dev_gg, log_settings):
@@ -419,15 +432,19 @@ def test_full_files_make_room_for_new_lines_by_dropping_the_oldest(dev_gg, log_s
                 since_changes += 1
                 last_since = status["since"]
         # The requests come faster than the flash takes their lines: the files leave lines out then and say so.
-        # Once it is quiet again, a line is written.
-        time.sleep(3)
+        # Lines still wait when the files are switched off now: all logged up to here are written all the same.
         provoke(dev_gg, "rotation-last-" + padding)
-        time.sleep(12)  # written after 10 s at the latest
-        log_settings(level=INFO, file_level=0)  # what is in the block still is written
-        time.sleep(12)
+        log_settings(level=INFO, file_level=0)
+        files_settle(dev_gg)
         status = dev_gg.get(STATUS)["file"]
         download = dev_gg.request("GET", FILE)
         text = download.text
+        # Lines left out at the very end were told with the last line, not with the next one that is written
+        log_settings(level=DEBUG, file_level=DEBUG)
+        provoke(dev_gg, "rotation-after-")
+        log_settings(level=INFO, file_level=0)
+        files_settle(dev_gg)
+        later = dev_gg.request("GET", FILE).text.splitlines()
     finally:
         log_settings(file_level=0)
         time.sleep(1)
@@ -441,6 +458,29 @@ def test_full_files_make_room_for_new_lines_by_dropping_the_oldest(dev_gg, log_s
     assert "rotation-last-" in text, "the newest line is kept"
     wrong = [line for line in lines if not FILE_LINE.match(line)]
     assert not wrong, "lines in another format: %s" % wrong[:3]
+    assert lines[-1] in later and [line for line in later if "rotation-after-" in line]
+    added = later[len(later) - later[::-1].index(lines[-1]):]
+    assert [line for line in added if "rotation-after-" in line], "the line written after the pause follows"
+    assert not [line for line in added if MISSING_NOTE in line], "lines left out at the end of the flood are told late"
+
+
+def test_files_deleted_right_after_they_are_switched_off_stay_deleted(dev_gg, log_settings):
+    """Lines that still wait when the files are switched off are written - but not into a new file once the
+    files were deleted."""
+    if dev_gg.get(STATUS)["file"]["files"]:
+        pytest.skip("Dev-GG holds log files and this test deletes all of them - delete them yourself "
+                    "(System > Log) to have it run")
+    try:
+        log_settings(level=VERBOSE, file_level=VERBOSE)
+        for number in range(150):
+            provoke(dev_gg, "deleted-%03d-%s" % (number, "x" * 120))
+    finally:
+        log_settings(level=INFO, file_level=0)
+        assert dev_gg.request("DELETE", FILE).status_code == 200
+    time.sleep(15)  # a block is written after 10 s at the latest
+    after = dev_gg.get(STATUS)["file"]
+    assert (after["files"], after["bytes"], after["dropped"]) == (0, 0, 0)
+    assert dev_gg.request("GET", FILE).text == ""
 
 
 # --- syslog -------------------------------------------------------------------------------------------------

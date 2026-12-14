@@ -68,7 +68,7 @@ flowchart LR
 | Output | How | When it cannot keep up |
 | --- | --- | --- |
 | Serial port | Writes what the port takes at once, the rest in the next pass | Waits at its cursor; with no reader for long, the ring overwrites what it did not print (reported in the output) |
-| Files | Formats the lines into a block of 8 KB in RAM; the [writer task](persistence.md) appends the block to the newest file when it is half full, or after 10 s. The files read the ring with a cursor of their own | Waits at its cursor while the block is full - the writer task takes it when it gets to it. A line the ring is about to give up while there is still no room is left out; the file gets a line that says how many are missing there, and the status counts them |
+| Files | Formats the lines into a block of 8 KB in RAM; the [writer task](persistence.md) appends the block to the newest file when it is half full, or after 10 s. The files read the ring with a cursor of their own | Waits at its cursor while the block is full - the writer task takes it when it gets to it. A line the ring is about to give up while there is still no room is left out; the file gets a line that says how many are missing there, and the status counts them. When the files are switched off, the lines logged up to then are still written - unless the files are deleted first |
 | Syslog | One UDP datagram per line, sent without waiting | A datagram the network does not take is left out (counted) |
 | Web interface | Up to 40 lines per event, sent like every event | A client that does not take an event within a second is disconnected, as with every event |
 
