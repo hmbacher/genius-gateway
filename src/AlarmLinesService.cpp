@@ -248,6 +248,7 @@ void AlarmLinesService::begin()
     }
 
     ESP_LOGI(TAG, "TX task created (%p).", _txTaskHandle);
+    _sveltekit->addLoopFunction([this]() { _watchTxTask(); });
 
     // Configure ESP timer for accurate transmission intervals
     const esp_timer_create_args_t timer_args = {
@@ -328,6 +329,80 @@ static inline uint16_t remTxFromRemainingUs(uint32_t remainingUs)
     return (uint16_t)(((uint64_t)remainingUs * ALARMLINES_REMTX_TICK_HZ) / 1000000ULL);
 }
 
+void AlarmLinesService::_enterTxStep(TxStep step)
+{
+    // The time first: whoever sees the new step sees its time
+    _txStepSince = millis();
+    _txStep = (uint8_t)step;
+    _txStepCount++;
+}
+
+const char *AlarmLinesService::_txStepName(TxStep step)
+{
+    switch (step)
+    {
+    case TxStep::Waiting:
+        return "waiting for an order";
+    case TxStep::IndicatorOn:
+        return "radio indicator to transmitting";
+    case TxStep::RxMonitoringOff:
+        return "RX monitoring off";
+    case TxStep::RxFifoFlush:
+        return "RX FIFO flush";
+    case TxStep::Burst:
+        return "burst";
+    case TxStep::IndicatorOff:
+        return "radio indicator to receiving";
+    case TxStep::FinishedEvent:
+        return "event action finished";
+    case TxStep::FinishedMqtt:
+        return "MQTT transmission state";
+    case TxStep::ReceiveState:
+        return "radio back to RX";
+    case TxStep::RxMonitoringOn:
+        return "RX monitoring on";
+    case TxStep::FinishedLog:
+        return "log line at the end";
+    }
+    return "unknown";
+}
+
+void AlarmLinesService::_watchTxTask()
+{
+    // The count first: a step entered after it was read has a later time, never an earlier one
+    const uint32_t count = _txStepCount;
+    const TxStep step = (TxStep)_txStep.load();
+    const uint32_t since = _txStepSince;
+
+    if (_txStuckReported && count != _txStuckCount)
+    {
+        ESP_LOGW(TAG, "Transmitter task went on after %lu s in step '%s'.", (unsigned long)((since - _txStuckSince) / 1000),
+                 _txStepName(_txStuckStep));
+        _txStuckReported = false;
+    }
+
+    if (!_txStuckReported && step != TxStep::Waiting && millis() - since >= ALARMLINES_TX_STEP_STUCK_MS)
+    {
+        ESP_LOGE(TAG, "Transmitter task stuck in step '%s' for %lu s: nothing can be sent until it goes on.",
+                 _txStepName(step), (unsigned long)((millis() - since) / 1000));
+        _txStuckReported = true;
+        _txStuckCount = count;
+        _txStuckSince = since;
+        _txStuckStep = step;
+    }
+}
+
+void AlarmLinesService::_logTxHandoverFailed(const char *what)
+{
+    const TxStep step = (TxStep)_txStep.load();
+    const unsigned long forMs = millis() - _txStepSince;
+    if (step == TxStep::Waiting)
+        ESP_LOGE(TAG, "%s not handed over to the transmitter task: an order handed over before is not taken yet (task waiting for %lu ms).",
+                 what, forMs);
+    else
+        ESP_LOGE(TAG, "%s not handed over to the transmitter task: it is in step '%s' for %lu ms.", what, _txStepName(step), forMs);
+}
+
 void AlarmLinesService::_txLoop()
 {
     ESP_LOGI(pcTaskGetName(0), "Started.");
@@ -335,13 +410,16 @@ void AlarmLinesService::_txLoop()
     while (1)
     {
         // Wait for transmission request via semaphore
+        _enterTxStep(TxStep::Waiting);
         if (xSemaphoreTake(_txSemaphore, portMAX_DELAY) == pdTRUE)
         {
             _isTransmitting = true;
             const bool probeSweep = _txIsProbeSweep;
+            _enterTxStep(TxStep::IndicatorOn);
             _cc1101Ctrl->setTransmitting(true); // surface TX state to the Web UI radio indicator
 
             // Temporarily disable RX monitoring to avoid interference
+            _enterTxStep(TxStep::RxMonitoringOff);
             _cc1101Ctrl->disableRXMonitoring();
 
             // Drop the radio to IDLE before the first packet. The sweep starts from RX, and strobing
@@ -351,9 +429,11 @@ void AlarmLinesService::_txLoop()
             // "GDO0 timeout: line did not go high". From IDLE, STX is an unconditional IDLE->TX;
             // packets 2..N transition FSTXON->TX and were never affected. SFRX also clears any
             // RX-FIFO overflow accumulated while listening on the busy channel.
+            _enterTxStep(TxStep::RxFifoFlush);
             cc1101_flush_rx_fifo();
 
             // Initialize transmission monitoring
+            _enterTxStep(TxStep::Burst);
             bool timedOut = false;
             _transmissionTimeElapsed = 0;
             _lastTXLoop = millis();
@@ -433,20 +513,27 @@ void AlarmLinesService::_txLoop()
             }
 
             _isTransmitting = false;
+            _enterTxStep(TxStep::IndicatorOff);
             _cc1101Ctrl->setTransmitting(false); // back to listening - update the radio indicator
 
             // Notify clients of transmission completion. A Signal Probe sweep is no alarm line
             // action: nothing was announced as started, and the MQTT state of the last action
             // must not be published again.
             if (!probeSweep)
+            {
+                _enterTxStep(TxStep::FinishedEvent);
                 _emitActionFinishedEvent(timedOut);
+            }
 
             // Restore RF controller to receive state
+            _enterTxStep(TxStep::ReceiveState);
             cc1101_set_rx_state();
 
             // Re-enable RX monitoring after transmission completion
+            _enterTxStep(TxStep::RxMonitoringOn);
             _cc1101Ctrl->enableRXMonitoring();
 
+            _enterTxStep(TxStep::FinishedLog);
             ESP_LOGI(pcTaskGetName(0), "Transmission finished.");
         }
         else
@@ -710,7 +797,8 @@ void AlarmLinesService::_emitActionFinishedEvent(bool timedOut)
     jsonRoot["timedOut"] = timedOut;
     _eventSocket->emitEvent(ALARMLINES_EVENT_ACTION_FINISHED, jsonRoot);
 
-    // Publish MQTT state for the last action
+    // Publish MQTT state for the last action (called by the transmission task only)
+    _enterTxStep(TxStep::FinishedMqtt);
     _publishLastActionState(timedOut);
 }
 
@@ -743,7 +831,8 @@ esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const Stri
 
     if (_isTransmitting)
     {
-        ESP_LOGW(TAG, "Previous action is still performed. Wait until it finishes to start another action.");
+        ESP_LOGW(TAG, "Previous action is still performed (step '%s' for %lu ms). Wait until it finishes to start another action.",
+                 _txStepName((TxStep)_txStep.load()), (unsigned long)(millis() - _txStepSince));
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -887,7 +976,7 @@ esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const Stri
     // Notify the pending TX task to start the transmission
     if (xSemaphoreGive(_txSemaphore) != pdTRUE)
     {
-        ESP_LOGE(TAG, "Failed to give semaphore.");
+        _logTxHandoverFailed(action.c_str());
         return ESP_FAIL;
     }
 
@@ -906,7 +995,8 @@ esp_err_t AlarmLinesService::transmitConfigCheckProbe()
 
     if (_isTransmitting)
     {
-        ESP_LOGW(TAG, "TX already in progress; ConfigCheckProbe sweep rejected.");
+        ESP_LOGW(TAG, "TX already in progress (step '%s' for %lu ms); ConfigCheckProbe sweep rejected.",
+                 _txStepName((TxStep)_txStep.load()), (unsigned long)(millis() - _txStepSince));
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -925,7 +1015,7 @@ esp_err_t AlarmLinesService::transmitConfigCheckProbe()
 
     if (xSemaphoreGive(_txSemaphore) != pdTRUE)
     {
-        ESP_LOGE(TAG, "Failed to give semaphore for ConfigCheckProbe.");
+        _logTxHandoverFailed("ConfigCheckProbe sweep");
         return ESP_FAIL;
     }
     return ESP_OK;

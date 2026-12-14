@@ -73,6 +73,10 @@
 #define ALARMLINES_TX_TASK_CORE_AFFINITY 1                    ///< CPU core affinity for transmission task (0 or 1)
 #define ALARMLINES_TX_PERIOD_TIMER_NAME "alarmlines-tx-timer" ///< Timer name for transmission period timing
 #define ALARMLINES_TX_TIMEOUT_MS 10000LU                      ///< Transmission timeout in milliseconds (10 seconds)
+/// A step of the transmission task that takes longer is logged as stuck: the burst is 3.1 s, its own
+/// stall watchdog ends it after ALARMLINES_TX_TIMEOUT_MS without progress, every other step takes
+/// milliseconds
+#define ALARMLINES_TX_STEP_STUCK_MS 30000LU
 
 /// Task notification array index for transmission task (must be < CONFIG_FREERTOS_TASK_NOTIFICATION_ARRAY_ENTRIES)
 #define ALARMLINES_TX_TASK_NOTIFICATION_INDEX 0
@@ -110,6 +114,23 @@ enum class TxTimingMode : uint8_t
 {
     ConstantPeriod = 0, ///< Fixed safe period (ALARMLINES_TX_PERIOD_US), frame-length independent (default)
     Realistic = 1,      ///< Airtime-paced like the RMs: back-to-back send + a one-tick (1 ms) safety yield
+};
+
+/// What the transmission task is doing - for the log when an order cannot be handed over or a step
+/// takes too long (a gateway whose task hung after a transmission sent nothing any more)
+enum class TxStep : uint8_t
+{
+    Waiting = 0,     ///< Waits for the next order
+    IndicatorOn,     ///< Radio indicator of the web interface to "transmitting"
+    RxMonitoringOff, ///< RX monitoring off
+    RxFifoFlush,     ///< RX FIFO flushed, radio to IDLE
+    Burst,           ///< The copies go out
+    IndicatorOff,    ///< Radio indicator back to "receiving"
+    FinishedEvent,   ///< Event "action finished" to the web interfaces
+    FinishedMqtt,    ///< Transmission state of the line to Home Assistant
+    ReceiveState,    ///< Radio back to RX
+    RxMonitoringOn,  ///< RX monitoring on
+    FinishedLog,     ///< Log line at the end
 };
 
 #define ALARMLINES_EVENT_NEW_LINE "new-alarm-line"                    ///< WebSocket event for new alarm line discovery
@@ -533,6 +554,16 @@ private:
     volatile uint32_t _transmissionTimeElapsed; ///< Elapsed transmission time
     volatile uint32_t _lastTXLoop;              ///< Last transmission loop timestamp
 
+    // Step of the transmission task (written by it only, read by the watch and the handover)
+    std::atomic<uint8_t> _txStep{(uint8_t)TxStep::Waiting}; ///< TxStep the task is in
+    std::atomic<uint32_t> _txStepSince{0};                  ///< millis() when it entered the step
+    std::atomic<uint32_t> _txStepCount{0};                  ///< Steps entered so far - tells one stay in a step from the next
+    // Kept by _watchTxTask() only
+    bool _txStuckReported = false;                    ///< The current stay was logged as stuck
+    uint32_t _txStuckCount = 0;                       ///< _txStepCount of the stay logged as stuck
+    uint32_t _txStuckSince = 0;                       ///< _txStepSince of the stay logged as stuck
+    TxStep _txStuckStep = TxStep::Waiting;            ///< Step of the stay logged as stuck
+
     // Transmission configuration
     uint8_t _txBuffer[CC1101_MAX_PACKET_LEN]; ///< Transmission buffer
     size_t _txDataLength;                     ///< Current transmission data length
@@ -571,6 +602,19 @@ private:
     {
         static_cast<AlarmLinesService *>(_this)->_txLoop();
     }
+
+    /// The transmission task enters a step (called by that task only)
+    void _enterTxStep(TxStep step);
+
+    /// Name of a step for the log
+    static const char *_txStepName(TxStep step);
+
+    /// Loop function: logs once when the transmission task stays in a step longer than
+    /// ALARMLINES_TX_STEP_STUCK_MS, and when it goes on afterwards
+    void _watchTxTask();
+
+    /// Logs why an order (`what`) could not be handed over to the transmission task
+    void _logTxHandoverFailed(const char *what);
 
     /// Timer callback for transmission timing control
     void _onTimer();
