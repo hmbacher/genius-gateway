@@ -511,7 +511,7 @@ public:
             for (const RadioSurveyLink &link : links)
                 linked = linked || link.hearer == module.sn || link.heard == module.sn;
             if (!linked)
-                changed |= forget(module.sn);
+                changed |= _drop(module.sn); // the run of the line stays: it is the test that just ended
         }
         return changed;
     }
@@ -574,8 +574,33 @@ public:
         return true;
     }
 
-    /// Forget one module and every link it is part of. Its place on the map goes as well.
+    /// Forget one module and every link it is part of. Its place on the map goes as well. With the last
+    /// module of an alarm line the line test of that line goes: nothing it found is left.
     bool forget(uint32_t sn)
+    {
+        const RadioSurveyModule *module = find(sn);
+        const uint32_t lineId = module != nullptr ? module->lineId : 0;
+        bool changed = _drop(sn);
+        if (!isLine(lineId))
+            return changed;
+        for (const RadioSurveyModule &other : modules)
+            if (other.lineId == lineId)
+                return changed;
+        for (size_t i = 0; i < runs.size(); i++)
+        {
+            if (runs[i].lineId == lineId)
+            {
+                runs.erase(runs.begin() + i);
+                changed = true;
+                break;
+            }
+        }
+        return changed;
+    }
+
+private:
+    /// Take one module out: the module, every link it is part of and its place on the map
+    bool _drop(uint32_t sn)
     {
         bool changed = false;
         for (size_t i = 0; i < modules.size(); i++)
@@ -607,7 +632,6 @@ public:
         return changed;
     }
 
-private:
     /// Seen so shortly before (by the uptime) that it is the same observation. What was read from
     /// flash has no uptime: the first observation after a start always counts as a new one.
     static bool _recent(uint32_t beforeUp, uint32_t nowUp)

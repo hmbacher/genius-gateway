@@ -516,3 +516,19 @@ def test_forgotten_module_is_gone_with_its_links(dev_gg, discovered):
     assert hears(modules[sim.module_of(LATER)]) == [sim.module_of(TWO)]
     assert misses(modules[sim.module_of(LATER)]) == [sim.module_of(UNKNOWN)]
     assert changed is not None
+
+
+def test_line_test_goes_with_the_last_module_of_its_line(dev_gg, discovered):
+    """The last case of the module: it forgets every module of the line."""
+    def of_line():
+        answer = dev_gg.get(SURVEY)
+        return ([module["sn"] for module in answer["modules"] if module.get("line") == LINE],
+                [run for run in answer["runs"] if run["line"] == LINE])
+
+    serials, runs = of_line()
+    assert len(serials) >= 2 and runs
+    for serial in serials[:-1]:
+        assert dev_gg.post(FORGET, {"sn": serial}) == {"success": True}
+    assert of_line() == (serials[-1:], runs), "kept as long as a module of the line is left"
+    assert dev_gg.post(FORGET, {"sn": serials[-1]}) == {"success": True}
+    assert of_line() == ([], [])

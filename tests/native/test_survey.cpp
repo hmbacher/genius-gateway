@@ -211,6 +211,44 @@ static void test_forget()
     CHECK(!map.forget(A));
 }
 
+static void test_forgetting_the_last_module_of_a_line_takes_its_line_test()
+{
+    RadioSurveyMap map;
+    const uint16_t run = 3;
+    map.gatewayHeard(A, -70, at(0), -1, run);
+    map.gatewayHeard(B, -72, at(0), -1, run);
+    map.gatewayHeard(C, -74, at(0), -1, run);
+    map.learnLine(A, LINE);
+    map.learnLine(B, LINE);
+    map.learnLine(C, LINE + 1);
+    map.noteRun(LINE, T0, run);
+    map.noteRun(LINE + 1, T0, run);
+    map.noteRun(LINE + 2, T0, run); // a line test that heard no module
+    CHECK(map.runs.size() == 3);
+
+    CHECK(map.forget(A));
+    CHECK(map.runs.size() == 3); // B is still of the line
+    CHECK(map.forget(B));
+    CHECK(map.runs.size() == 2 && map.runs[0].lineId == LINE + 1 && map.runs[1].lineId == LINE + 2);
+    CHECK(!map.forget(B));
+    CHECK(map.runs.size() == 2);
+
+    // A module that named no line takes no line test with it
+    const uint32_t noLine = 70900304u;
+    map.gatewayHeard(noLine, -70, at(0), -1, run);
+    CHECK(map.forget(noLine));
+    CHECK(map.runs.size() == 2);
+
+    // A line test that ends without one of the modules heard before keeps its own entry
+    RadioSurveyMap again;
+    again.gatewayHeard(A, -70, at(0), -1, 1);
+    again.learnLine(A, LINE);
+    again.noteRun(LINE, T0, 2);
+    CHECK(again.replaceLine(LINE, 2, 0, [](uint32_t) { return false; }));
+    CHECK(again.modules.empty());
+    CHECK(again.runs.size() == 1 && again.runs[0].lineId == LINE && again.runs[0].modules == 0);
+}
+
 static void test_what_a_link_is_known_from()
 {
     RadioSurveyMap map;
@@ -417,6 +455,7 @@ int main()
     test_positions();
     test_positions_full();
     test_forget();
+    test_forgetting_the_last_module_of_a_line_takes_its_line_test();
     test_what_a_link_is_known_from();
     test_reported_missing();
     test_requests_are_counted();

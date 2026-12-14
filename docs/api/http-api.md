@@ -817,7 +817,7 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
 #### `/rest/radio-survey/forget`
 - **Method:** POST
 - **Auth:** 🛡️ Admin
-- **Description:** Forget one radio module, with its links and its place on the map. It is taken up again when it is heard again
+- **Description:** Forget one radio module, with its links and its place on the map. With the last radio module of an alarm line the line test of that line is forgotten as well. The module is taken up again when it is heard again
 
 **Request:**
 ```json
