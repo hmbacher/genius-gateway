@@ -516,6 +516,15 @@ public:
         return changed;
     }
 
+    /// Whether the module (or the gateway) has a place on the map
+    bool hasPosition(uint32_t sn) const
+    {
+        for (const RadioSurveyPosition &position : positions)
+            if (position.sn == sn)
+                return true;
+        return false;
+    }
+
     /// Set the place of a module (or of the gateway) on the map
     bool setPosition(uint32_t sn, int16_t x, int16_t y)
     {

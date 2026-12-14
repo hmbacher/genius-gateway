@@ -184,6 +184,19 @@ static void test_positions()
     CHECK(!map.clearPositions());
 }
 
+static void test_positions_full()
+{
+    RadioSurveyMap map;
+    for (uint32_t i = 0; i < RADIO_SURVEY_MAX_POSITIONS; i++)
+        CHECK(map.setPosition(1000 + i, (int16_t)i, 0));
+    CHECK(map.positions.size() == RADIO_SURVEY_MAX_POSITIONS);
+    CHECK(!map.setPosition(1000, 0, 0)); // there already and not moved: nothing to do
+    CHECK(map.hasPosition(1000) && !map.leftOut);
+    CHECK(map.setPosition(1000, 1, 0)); // there already: it moves
+    CHECK(!map.setPosition(5000, 1, 1)); // no room for another one
+    CHECK(!map.hasPosition(5000) && map.leftOut);
+}
+
 static void test_forget()
 {
     RadioSurveyMap map;
@@ -402,6 +415,7 @@ int main()
     test_guided_run();
     test_line_of_a_module();
     test_positions();
+    test_positions_full();
     test_forget();
     test_what_a_link_is_known_from();
     test_reported_missing();

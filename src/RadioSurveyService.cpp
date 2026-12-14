@@ -906,10 +906,11 @@ esp_err_t RadioSurveyService::_handlePositions(PsychicRequest *request, JsonVari
                        continue;
                    const int x = constrain(entry["x"].as<int>(), INT16_MIN, INT16_MAX);
                    const int y = constrain(entry["y"].as<int>(), INT16_MIN, INT16_MAX);
-                   const size_t before = map.positions.size();
-                   const bool set = map.setPosition(entry["sn"].as<uint32_t>(), (int16_t)x, (int16_t)y);
+                   const uint32_t sn = entry["sn"].as<uint32_t>();
+                   const bool set = map.setPosition(sn, (int16_t)x, (int16_t)y);
                    changed |= set;
-                   if (!set && before >= RADIO_SURVEY_MAX_POSITIONS)
+                   // A place that is there already and did not move needs no room
+                   if (!set && !map.hasPosition(sn) && map.positions.size() >= RADIO_SURVEY_MAX_POSITIONS)
                        full = true;
                }
                return changed ? StateUpdateResult::CHANGED : StateUpdateResult::UNCHANGED; },

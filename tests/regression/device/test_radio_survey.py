@@ -198,6 +198,29 @@ def test_more_places_than_the_survey_holds_are_refused_in_one_request(dev_gg, fo
     assert places(dev_gg) == before, "nothing of the request is stored"
 
 
+def test_place_that_did_not_move_is_accepted_when_every_place_is_taken(dev_gg, found):
+    """The page sends a place again when its copy differs from the gateway's - another browser moved it, for
+    example. With every place taken that is no new place; the limits test of 2026-12-14 found it refused as
+    one (507)."""
+    taken = places(dev_gg)
+    free = [sn for sn in range(70900200, 70900500) if sn not in taken]
+    fill = [{"sn": sn, "x": n, "y": -n} for n, sn in enumerate(free[:MAX_PLACES - len(taken)])]
+    try:
+        for i in range(0, len(fill), 40):
+            dev_gg.post(POSITIONS, {"positions": fill[i:i + 40]})
+        assert len(places(dev_gg)) == MAX_PLACES
+        assert dev_gg.request("POST", POSITIONS, json={"positions": fill[:40]}).status_code == 200
+        moved = dict(fill[0], x=fill[0]["x"] + 1)
+        assert dev_gg.request("POST", POSITIONS, json={"positions": [moved]}).status_code == 200
+        assert places(dev_gg)[moved["sn"]] == (moved["x"], moved["y"])
+        another = free[len(fill)]
+        r = dev_gg.request("POST", POSITIONS, json={"positions": [{"sn": another, "x": 1, "y": 1}]})
+        assert r.status_code == 507, "no room for a new place"
+        assert another not in places(dev_gg)
+    finally:
+        put_back(dev_gg, found)
+
+
 def test_lock_is_stored_on_its_own(dev_gg, found):
     dev_gg.post(POSITIONS, {"positions": [{"sn": A, "x": 11, "y": 12}]})
     for locked in (True, False, True):
