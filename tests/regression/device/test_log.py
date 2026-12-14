@@ -5,9 +5,9 @@ From there the lines are read over HTTP (GET /rest/log) and as events ("log" for
 for the others), written to files and sent to a syslog server. The level of the firmware and the levels of the
 outputs are settings of the running gateway (/rest/logSettings, administrators).
 
-The tests change the log settings of Dev-GG and put them back as found. The files test writes log files and
-deletes them again; it does not run if Dev-GG holds log files already. The syslog server is a UDP socket of
-this PC.
+The tests change the log settings of Dev-GG and put them back as found. The tests of the files write log files
+and delete them again; they do not run if Dev-GG holds log files already. The syslog server is a UDP socket of
+this PC; a server that is not found is a name under .invalid, which never resolves.
 
 Lines of the libraries are provoked with HTTP requests: at debug level the HTTP server logs how it reads a
 request, the address of it included.
@@ -381,37 +381,103 @@ def test_lines_in_the_files_are_counted_also_after_a_restart(dev_gg, log_setting
     assert (gone["lines"], gone["errors"], gone["warnings"], gone["since"], gone["rotating"]) == (0, 0, 0, "", False)
 
 
+FILES_MOST, FILE_BYTES, BLOCK_BYTES, KEEP_FREE = 8, 64 * 1024, 8192, 192 * 1024
+
+
+def test_full_files_make_room_for_new_lines_by_dropping_the_oldest(dev_gg, log_settings):
+    """The files hold 512 KB at most, in files of 64 KB, and leave 192 KB of the file system free. Once they are
+    full, the oldest file goes for each new one: the newest lines are kept. The counts, the time of the oldest
+    line and the download follow."""
+    if dev_gg.get(STATUS)["file"]["files"]:
+        pytest.skip("Dev-GG holds log files and this test deletes all of them - delete them yourself "
+                    "(System > Log) to have it run")
+    padding = "x" * 120  # longer lines: the files fill sooner
+    written = 0
+    system = dev_gg.system_status()
+    free_before = system["fs_total"] - system["fs_used"]
+    try:
+        log_settings(level=VERBOSE, file_level=VERBOSE)
+        provoke(dev_gg, "rotation-first-" + padding)
+        assert wait_for(lambda: dev_gg.get(STATUS)["file"]["bytes"] > 0, timeout=30), "nothing written"
+        first_since = dev_gg.get(STATUS)["file"]["since"]
+        since_changes = 0
+        last_since = first_since
+        end = time.time() + 900
+        while since_changes < 2:  # two files dropped
+            assert time.time() < end, "the files did not fill within 15 minutes: %s" % dev_gg.get(STATUS)["file"]
+            for _ in range(10):
+                provoke(dev_gg, "rotation-%05d-%s" % (written, padding))
+                written += 1
+            status = dev_gg.get(STATUS)["file"]
+            system = dev_gg.system_status()
+            assert status["files"] <= FILES_MOST, status
+            assert status["bytes"] <= FILES_MOST * (FILE_BYTES + BLOCK_BYTES), status
+            # Checked when a file is begun: the file that is written may use up to one file of it
+            free = system["fs_total"] - system["fs_used"]
+            assert free >= min(free_before, KEEP_FREE) - FILE_BYTES - BLOCK_BYTES, (free_before, free)
+            if status["since"] != last_since:
+                since_changes += 1
+                last_since = status["since"]
+        log_settings(level=INFO, file_level=0)  # what is not written yet still is
+        time.sleep(12)
+        status = dev_gg.get(STATUS)["file"]
+        download = dev_gg.request("GET", FILE)
+        text = download.text
+    finally:
+        log_settings(file_level=0)
+        time.sleep(1)
+        assert dev_gg.request("DELETE", FILE).status_code == 200
+    assert status["rotating"] is True
+    assert status["bytes"] == len(download.content), "the status counts what the download has"
+    assert (status["lines"], status["errors"], status["warnings"]) == counted(text), "counts of dropped files are gone"
+    lines = text.splitlines()
+    assert lines[0].startswith("%s (%s) " % (lines[0][0], status["since"])), "the oldest line is the first one"
+    assert "rotation-first-" not in text, "the oldest lines went"
+    assert "rotation-%05d-" % (written - 1) in text, "the newest line is kept"
+    wrong = [line for line in lines if not FILE_LINE.match(line)]
+    assert not wrong, "lines in another format: %s" % wrong[:3]
+
+
 # --- syslog -------------------------------------------------------------------------------------------------
 
-def test_lines_are_sent_to_a_syslog_server(dev_gg, log_settings):
-    gateway_host = urlsplit(dev_gg.base).hostname
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    probe.connect((gateway_host, 9))
-    own_address = probe.getsockname()[0]
-    probe.close()
+class SyslogServer:
+    """A UDP socket of this PC that takes the lines of the gateway."""
 
-    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    server.bind((own_address, 0))
-    server.settimeout(1)
-    port = server.getsockname()[1]
-    received = []
+    def __init__(self, gateway):
+        self.gateway_host = urlsplit(gateway.base).hostname
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.connect((self.gateway_host, 9))
+        self.address = probe.getsockname()[0]
+        probe.close()
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind((self.address, 0))
+        self.socket.settimeout(1)
+        self.port = self.socket.getsockname()[1]
+        self.received = []
 
-    def receive(seconds):
+    def receive(self, seconds):
         end = time.time() + seconds
         while time.time() < end:
             try:
-                data, sender = server.recvfrom(2048)
+                data, sender = self.socket.recvfrom(2048)
             except socket.timeout:
                 continue
-            if sender[0] == gateway_host:
-                received.append(data.decode("utf-8"))
+            if sender[0] == self.gateway_host:
+                self.received.append(data.decode("utf-8"))
 
+    def close(self):
+        self.socket.close()
+
+
+def test_lines_are_sent_to_a_syslog_server(dev_gg, log_settings):
+    server = SyslogServer(dev_gg)
+    own_address, port, received = server.address, server.port, server.received
     try:
         sent_before = dev_gg.get(STATUS)["syslog"]["sent"]
         log_settings(level=DEBUG, syslog_level=DEBUG, syslog_host=own_address, syslog_port=port)
-        receive(3)
+        server.receive(3)
         provoke(dev_gg, "to-syslog")
-        receive(5)
+        server.receive(5)
         status = dev_gg.get(STATUS)["syslog"]
     finally:
         log_settings(syslog_level=0)
@@ -427,6 +493,48 @@ def test_lines_are_sent_to_a_syslog_server(dev_gg, log_settings):
     assert not wrong, "not in the syslog format: %s" % wrong[:3]
     assert {int(form.match(m).group(1)) - 128 for m in received} <= {3, 4, 6, 7}
     assert [m for m in received if "to-syslog" in m and m.startswith("<135>")], "the debug line did not arrive"
+
+
+def test_a_syslog_server_that_is_not_found_holds_up_nothing(dev_gg, log_settings):
+    """A server name that does not resolve: its lines are counted as dropped, while the gateway answers as before
+    and the other outputs go on - also when the name is looked up again after 30 s. A server that is set then
+    gets the lines at once."""
+    server = SyslogServer(dev_gg)
+    try:
+        before = dev_gg.get(STATUS)["syslog"]
+        log_settings(level=DEBUG, syslog_level=DEBUG, syslog_host="gg-test-no-such-server.invalid", syslog_port=514)
+        slowest, sent = 0.0, []
+        with EventStream(dev_gg, "log") as stream:
+            time.sleep(1)
+            end = time.time() + 40  # the name is looked up again after 30 s
+            while time.time() < end:
+                marker = "no-server-%03d-" % len(sent)
+                t = time.time()
+                provoke(dev_gg, marker)
+                slowest = max(slowest, time.time() - t)
+                sent.append(marker)
+                time.sleep(1)
+            wait_for(lambda: any(sent[-1] in line[3] for line in lines_of(stream, "log")), timeout=10)
+            texts = [line[3] for line in lines_of(stream, "log")]
+        status = dev_gg.get(STATUS)["syslog"]
+        assert status["address"] == "", "a name that does not resolve has no address"
+        assert status["sent"] == before["sent"], "nothing was sent"
+        assert status["dropped"] > before["dropped"], "the lines for the server are counted as dropped"
+        assert slowest < 2, "a request took %.1f s" % slowest
+        missing = [marker for marker in sent if not any(marker in text for text in texts)]
+        assert not missing, "lines missing in the events: %s" % missing[:5]
+
+        log_settings(syslog_host=server.address, syslog_port=server.port)
+        provoke(dev_gg, "server-found")
+        server.receive(5)
+        assert dev_gg.get(STATUS)["syslog"]["address"] == server.address
+        if not server.received:
+            pytest.skip("the gateway sent lines but none arrived - does a firewall of this PC block UDP port %d?"
+                        % server.port)
+        assert [m for m in server.received if "server-found" in m], "the server set afterwards got no line"
+    finally:
+        log_settings(syslog_level=0)
+        server.close()
 
 
 # --- lines about connections --------------------------------------------------------------------------------

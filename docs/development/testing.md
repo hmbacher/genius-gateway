@@ -104,7 +104,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_event_stream_reconnect.py` | A client of the event stream breaks off and the next one connects at the same moment, 200 times: every new connection is kept |
 | `test_half_closed_client.py` | A client that ends its side of a WebSocket first and keeps listening does not stop the web server |
 | `test_ha_leftovers.py` | Retained topics of a smoke detector and an alarm line the gateway does not have are cleared after a full publish - not those of another gateway, and nothing with an empty list |
-| `test_log.py` | The log: its settings are for administrators and refuse wrong values; the level applies at once, to the libraries too; access tokens never reach it; guests read up to their level; new lines come as events; files and syslog server get their lines |
+| `test_log.py` | The log: its settings are for administrators and refuse wrong values; the level applies at once, to the libraries too; access tokens never reach it; guests read up to their level; new lines come as events; files and syslog server get their lines; full files drop the oldest, within their limits; a syslog server that is not found holds up nothing |
 | `test_token_end.py` | A new password ends the tokens of that user and closes its connections; a user created again does not inherit tokens |
 | `test_settings.py` | Settings over REST are checked by the firmware, not only by the page: MQTT topics, report settings, visualizer and logger settings |
 | `test_system_endpoints.py` | Status endpoints say what is true: system status, features, the release check and why it fails, WiFi, time, migrations, radio pins |
@@ -180,6 +180,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_mount_event.py` | A detector with an old radio module taken off its base and put back |
 | `test_signal_probe.py` | The Signal Probe: answers of made-up modules, how well they heard it, stop, what is stored, modules out of range |
 | `test_radio_survey_radio.py` | The radio survey over the air: the discovery with a made-up line - Signal Probe, choice, line test, end, alarm, restart -, which modules belong to the tested line, who hears whom from the answers of made-up modules, a packet that is passed on, the reports of the radio link supervision, forget |
+| `test_radio_survey_aborts.py` | A discovery ended in each of its steps - by the user, an alarm, the radio switched off, a restart -, ended by itself - no choice in time, *Skip line tests*, an alarm until the smoke detectors end the test -, an alarm line deleted while it runs: the end and its reason, the end of the line test on air or left open, and ending a test that was left open |
 | `test_gateway_transmits.py` | The line tests the gateway sends itself, for the line setting of the alarm line |
 | `test_alarm_line_actions.py` | Alarm line actions as other systems see them: events, the transmission sensor, the buttons in Home Assistant |
 | `test_radio_off_radio.py` | A radio that is switched off: frames do not reach the gateway, it sends nothing |
