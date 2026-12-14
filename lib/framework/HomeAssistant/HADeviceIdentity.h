@@ -43,6 +43,7 @@ public:
     String swVersion;        ///< Optional
     String hwVersion;        ///< Optional
     String configurationUrl; ///< Optional - typically "http://<ip>/"
+    String configurationPath; ///< Optional - page of the device in the web interface, e.g. "/settings"; with the IP address of the moment it is the link while configurationUrl is empty
     String serialNumber;     ///< Optional - shown in HA device info panel
     String viaDevice;        ///< Optional - identifier of bridge/parent device
     String suggestedArea;    ///< Optional - HA room/area suggestion (e.g., "Living Room")

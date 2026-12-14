@@ -1037,9 +1037,8 @@ void AlarmLinesService::_addAlarmLineSubDevice(uint32_t lineId, const String &li
     identity.name = "Alarm Line '" + lineName + "'";
     identity.manufacturer = "Genius Gateway Project";
     identity.model = "Genius Plus X Alarm Line";
-    IPAddress localIP = WiFi.localIP();
-    if (IPUtils::isSet(localIP))
-        identity.configurationUrl = "http://" + localIP.toString() + "/gateway/alarm-lines";
+    // The page, not a link: the lines are read before the network is up
+    identity.configurationPath = "/gateway/alarm-lines";
 
     auto dev = std::make_unique<HADevice>(_haService, std::move(identity));
 

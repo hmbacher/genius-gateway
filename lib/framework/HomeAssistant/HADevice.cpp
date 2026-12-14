@@ -149,12 +149,15 @@ bool HADevice::publishConfig(const String &component,
         config["device"]["identifiers"][0] = discoveryId;
 
         // If configurationUrl wasn't set explicitly, fall back to current IP
-        // so the device links to the gateway's web UI.
+        // so the device links to the gateway's web UI - to the page the identity names,
+        // if it names one. A device that is created before the network is up has no
+        // address to build a link from; here it is known.
         if (_identity.configurationUrl.isEmpty())
         {
             IPAddress localIP = WiFi.localIP();
             if (IPUtils::isSet(localIP))
-                config["device"]["configuration_url"] = "http://" + localIP.toString() + "/";
+                config["device"]["configuration_url"] = "http://" + localIP.toString() +
+                                                        (_identity.configurationPath.isEmpty() ? String("/") : _identity.configurationPath);
         }
     }
 
