@@ -152,7 +152,8 @@
 			{/if}
 			{#if !module.known}<span class="badge badge-sm badge-soft">not registered</span>{/if}
 		</div>
-		<div class="relative z-10 flex shrink-0 items-center gap-1.5" data-testid="survey-details-actions">
+		<!-- moved down to the top of the letters beside them -->
+		<div class="relative z-10 mt-1.5 flex shrink-0 items-center gap-1.5" data-testid="survey-details-actions">
 			{#if !module.known && onAddDevice}
 				{#snippet addIcon()}<Add class="h-6 w-6" />{/snippet}
 				{@render action('Add detector', 'btn-primary', () => onAddDevice(module.id), addIcon)}
@@ -175,9 +176,11 @@
 			{/if}
 		</div>
 	</div>
-	{#snippet level(dbm: number | null, quality: { color: string } | null, tip: string, testid: string)}
+	{#snippet level(dbm: number | null, quality: { color: string } | null, tip: string, testid: string, end: boolean)}
 		<span
 			class="tooltip tooltip-bottom flex shrink-0 items-center font-medium whitespace-nowrap"
+			class:tip-from-start={!end}
+			class:tip-from-end={end}
 			data-tip={tip}
 			data-testid={testid}
 		>
@@ -187,13 +190,13 @@
 	{/snippet}
 	<div class="mt-2 flex items-center gap-2" data-testid="survey-details-link">
 		{#if icons}<img src={icons.gateway} alt="Genius Gateway" width="34" class="shrink-0" />{/if}
-		{@render level(module.rssi, signal, towardsGateway, 'survey-details-gateway-hears')}
+		{@render level(module.rssi, signal, towardsGateway, 'survey-details-gateway-hears', false)}
 		<span class="text-base-content/40 flex min-w-6 grow items-center" aria-hidden="true">
 			<svg width="7" height="10" viewBox="0 0 7 10" class="shrink-0"><path d="M7 0 L0 5 L7 10 Z" fill="currentColor" /></svg>
 			<span class="grow {signal || back ? 'h-0.5 bg-current' : 'h-0 border-t-2 border-dashed border-current'}"></span>
 			<svg width="7" height="10" viewBox="0 0 7 10" class="shrink-0"><path d="M0 0 L7 5 L0 10 Z" fill="currentColor" /></svg>
 		</span>
-		{@render level(module.gwRssi, back, fromGateway, 'survey-details-it-hears')}
+		{@render level(module.gwRssi, back, fromGateway, 'survey-details-it-hears', true)}
 		{#if icons && palette}
 			<span class="relative flex shrink-0">
 				{#if module.known}
@@ -260,6 +263,19 @@
 		height: 9px;
 		border-radius: 50%;
 		margin-right: 5px;
+	}
+	/* The tips of the two values open towards the middle of the link. Centred under a value they reached past
+	   the edge of the details, which then scrolled sideways - even while the tips were hidden. */
+	.tip-from-start::before {
+		left: 0;
+		transform: translateY(var(--tt-pos, -0.25rem));
+		max-width: 16rem;
+	}
+	.tip-from-end::before {
+		left: auto;
+		right: 0;
+		transform: translateY(var(--tt-pos, -0.25rem));
+		max-width: 16rem;
 	}
 	/* Not "ring": that is a class of the style library */
 	img.disc {
