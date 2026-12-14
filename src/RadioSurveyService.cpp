@@ -1293,14 +1293,20 @@ RadioSurveyService::Step RadioSurveyService::_testLine(size_t index, const char 
         const int64_t testEndUs = startedUs + (int64_t)RADIO_SURVEY_LINE_TEST_MS * 1000;
         _setStep(Step::AlarmWait, (uint32_t)((testEndUs - esp_timer_get_time()) / 1000), WHY_ALARM);
         ESP_LOGW(TAG, "Line test of alarm line %lu stopped by an alarm; it is ended after the alarm.", (unsigned long)lineId);
-        for (int ticks = 1; _hooks.alarming() && !_cancelRequested.load() && esp_timer_get_time() < testEndUs; ticks++)
+        // A radio that is off or not ready hears no end of the alarm and sends no end of the test: not waited for
+        auto radioStop = [&]() -> const char *
+        { return _cc1101Ctrl->isRadioOff() ? WHY_RADIO_OFF : _cc1101Ctrl->getRadioState() != CC1101_RADIO_OK ? WHY_RADIO : nullptr; };
+        for (int ticks = 1; _hooks.alarming() && !_cancelRequested.load() && esp_timer_get_time() < testEndUs && radioStop() == nullptr; ticks++)
         {
             vTaskDelay(pdMS_TO_TICKS(1000));
             if (ticks % 5 == 0)
                 _emitDiscovery();
         }
         over = esp_timer_get_time() >= testEndUs;
-        if (!over && !_hooks.alarming() && !_cancelRequested.load() && !_cc1101Ctrl->isRadioOff())
+        const char *radio = over ? nullptr : radioStop(); // a test that is over is left to the smoke detectors
+        if (radio != nullptr)
+            why = radio;
+        if (radio == nullptr && !over && !_hooks.alarming() && !_cancelRequested.load())
             endSent = _sendEnd(lineId, lineCode, 30, true);
     }
     else if (why != WHY_RADIO_OFF && why != WHY_RADIO)

@@ -96,7 +96,7 @@ The details of a smoke detector on the map offer the same with the buttons at th
 
 An alarm stops the discovery. The line test that runs cannot be ended during the alarm; the bar says so, and the gateway ends the test once the alarm is over, if the smoke detectors are still in it.
 
-If the gateway could not end a line test - it restarted during the test, for example - the bar and the result say so and offer **End the test now**. Otherwise the smoke detectors end it by themselves after about 15 minutes; [Stop Line Test](alarm-lines-management.md#stop-line-test) ends it as well.
+If the gateway could not end a line test - it restarted during the test, or its radio was switched off - the bar and the result say so and offer **End the test now**. Otherwise the smoke detectors end it by themselves after about 15 minutes; [Stop Line Test](alarm-lines-management.md#stop-line-test) ends it as well.
 
 Above the map the page names the alarm lines that had no line test yet.
 
