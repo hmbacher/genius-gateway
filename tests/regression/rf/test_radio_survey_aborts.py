@@ -2,8 +2,9 @@
 
 Ended - by the user, by an alarm, by the radio switched off, by a restart - in the Signal Probe, while it waits for
 the choice of the alarm lines, in the pause between two line tests, during a line test and while it waits for the
-end of an alarm. Ended by itself: no choice in time, an empty choice ("Skip line tests"), an alarm that lasts until
-the smoke detectors end the test. And an alarm line that is deleted while the discovery runs.
+end of an alarm - where the radio cannot be switched off. Ended by itself: no choice in time, an empty choice ("Skip
+line tests"), an alarm that lasts until the smoke detectors end the test. And an alarm line that is deleted while the
+discovery runs.
 
 Each case checks what the user sees afterwards and what is left behind: the end and its reason, whether the end of
 the line test went on air, a line test left open and that it can be ended. Each case starts a discovery of its
@@ -33,7 +34,7 @@ RADIO, RADIO_STATUS = "/rest/cc1101/radio", "/rest/cc1101/status"
 ALARMING = 900248   # registered, of LINE: its alarm stops the discovery
 LINE = testdata.TEST_LINE + 0x19
 CODE = testdata.line_code("D", 3)
-OTHER_LINE = testdata.TEST_LINE + 0x1A  # registered, without smoke detectors
+OTHER_LINE = testdata.TEST_LINE + 0x1A  # registered, without smoke detectors: its line setting is set by hand
 OTHER_CODE = testdata.line_code("E", 5)
 RUNNING = ("probe", "choose", "lines", "alarm-wait")
 SENDING_S = 3.1  # the transmission window of a line test action
@@ -85,8 +86,18 @@ def alarm(dev_gg, simulator, on):
 
 def radio(dev_gg, on):
     answer = dev_gg.post(RADIO, {"on": True} if on else {"on": False, "seconds": OFF_S})
-    assert answer["mode"] == ("rx" if on else "off"), answer
+    assert (answer["mode"] != "off") if on else (answer["mode"] == "off"), answer  # on: listening or sending
     return time.time()
+
+
+def radio_mode(dev_gg):
+    """rx, off - or tx while a frame is on air: waited for until it is out."""
+    mode = dev_gg.get(RADIO_STATUS)["mode"]
+    end = time.time() + 15
+    while mode == "tx" and time.time() < end:
+        time.sleep(0.5)
+        mode = dev_gg.get(RADIO_STATUS)["mode"]
+    return mode
 
 
 def end(dev_gg, simulator, how):
@@ -117,13 +128,17 @@ def end_open_test(dev_gg, line_id):
     assert next(x for x in answer["discovery"]["lines"] if x["line"] == line_id)["endSent"] is True
 
 
+def other_line():
+    return testdata.alarm_line("Regression Aborts Other", OTHER_LINE, source=testdata.LINE_BY_HAND, code=OTHER_CODE)
+
+
 @pytest.fixture(scope="module")
 def lines(dev_gg, made_up):
     """Two made-up alarm lines: LINE with a registered made-up smoke detector, OTHER_LINE without."""
     assert made_up_in_survey(dev_gg) == [], "made-up radio modules left in the survey by an earlier test"
     made_up(testdata.detector(ALARMING, "Regression Aborts", line_id=LINE))
     dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression Aborts", LINE, code=CODE),
-                                       testdata.alarm_line("Regression Aborts Other", OTHER_LINE, code=OTHER_CODE)])
+                                       other_line()])
     time.sleep(2)
     yield
     forget_made_up_modules(dev_gg)
@@ -134,7 +149,7 @@ def case(dev_gg, simulator, lines):
     """One case: nothing runs before it. Afterwards the radio is on, the alarm is over, a test left open is ended
     and the result is put away - whatever the case did not get to."""
     assert survey(dev_gg)["discovery"]["step"] not in RUNNING, "a discovery runs before the case"
-    assert dev_gg.get(RADIO_STATUS)["mode"] == "rx", "the radio is on before the case"
+    assert radio_mode(dev_gg) == "rx", "the radio is on before the case"
     assert dev_gg.device(ALARMING)["isAlarming"] is False, "no alarm before the case"
     with EventStream(dev_gg, "radio-survey", "config-check-probe") as events:
         time.sleep(1)  # the subscription is in before the discovery starts
@@ -142,7 +157,7 @@ def case(dev_gg, simulator, lines):
     if survey(dev_gg)["discovery"]["step"] in RUNNING:
         dev_gg.post(CANCEL)
         wait_for(lambda: survey(dev_gg)["discovery"]["step"] not in RUNNING, timeout=60)
-    if dev_gg.get(RADIO_STATUS)["mode"] != "rx":
+    if radio_mode(dev_gg) == "off":
         radio(dev_gg, True)
     if dev_gg.device(ALARMING)["isAlarming"]:
         alarm(dev_gg, simulator, False)
@@ -307,8 +322,7 @@ def test_line_deleted_during_the_discovery_is_tested_with_its_line_setting(dev_g
         assert "openTest" not in survey(dev_gg)
     finally:
         if not any(line["id"] == OTHER_LINE for line in dev_gg.lines()):
-            dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression Aborts Other", OTHER_LINE,
-                                                                   code=OTHER_CODE)])
+            dev_gg.set_lines(dev_gg.lines() + [other_line()])
 
 
 # -- Waiting for the end of an alarm --------------------------------------------------------------------------------
@@ -343,24 +357,23 @@ def test_cancel_while_waiting_for_the_end_of_an_alarm_leaves_the_test_open(dev_g
     end_open_test(dev_gg, LINE)
 
 
-def test_radio_switched_off_while_waiting_for_the_end_of_an_alarm_ends_the_wait(dev_gg, simulator, case):
-    """A radio that is off hears no end of the alarm and sends no end of the test: the wait ends at once, the test
-    stays open and names the radio."""
+def test_radio_is_not_switched_off_while_waiting_for_the_end_of_an_alarm(dev_gg, simulator, case):
+    """During an alarm the radio stays on: the gateway would not hear the end of the alarm. The discovery goes on
+    waiting, and the end of the test follows the alarm."""
     events = case
     t, _ = alarm_waits(dev_gg, simulator, events)
-    at = radio(dev_gg, False)
-    last = final(events, since=t, timeout=10)
-    assert last is not None and last.time - at < 4, "it stops waiting at once"
+    refused = dev_gg.request("POST", RADIO, json={"on": False, "seconds": OFF_S})
+    assert refused.status_code == 409 and refused.json()["reason"] == "A smoke detector is alarming."
+    assert radio_mode(dev_gg) == "rx"
+    time.sleep(2)
+    assert survey(dev_gg)["discovery"]["step"] == "alarm-wait", "it goes on waiting"
+    over_at = alarm(dev_gg, simulator, False)
+    last = final(events, since=t, timeout=30)
+    assert last is not None and SENDING_S - 0.5 < last.time - over_at < 15, "the end is on air once the alarm is over"
     d = last.data["discovery"]
-    assert (d["step"], d["reason"]) == ENDING["radio-off"]
-    ended = d["lines"][0]
-    assert ended["step"] == "failed" and ended["reason"] == "The radio was switched off."
-    assert ended["endSent"] is False
-    assert survey(dev_gg)["openTest"]["line"] == LINE
-
-    radio(dev_gg, True)
-    alarm(dev_gg, simulator, False)
-    end_open_test(dev_gg, LINE)
+    assert (d["step"], d["reason"]) == ENDING["alarm"]
+    assert d["lines"][0]["endSent"] is True
+    assert "openTest" not in survey(dev_gg)
 
 
 def test_restart_while_waiting_for_the_end_of_an_alarm_leaves_the_test_open(dev_gg, simulator, case):
