@@ -64,10 +64,12 @@ See **[Radio Survey](https://hmbacher.github.io/genius-gateway/features/radio-su
 
 ## Documentation
 - **Line test and network test: the collective bit**: only a network test carries it, and only if DIP 3 (*Send Collective Alarm*) of the module that starts it is on; a line test is always sent without it and stays in its own line. The protocol analysis said since v1.7.0 that the bit does not depend on the kind of test
+- **Icons shown as text**: three icons of the published documentation - *cloud-check*, *cloud-off* and *plug-connected* - appeared as their code because their pictures were missing
 
 ## Development
 - **Dev server no longer reloads on the first visit of a page**: the dependencies it found one by one are named up front
 - **Regression suite**: the firmware under test downloads v1.7.0 from GitHub (`--github-update-to`)
+- **`src/LingerClose.cpp`**: with SO_LINGER, lwIP can free a connection without waking the web server that waits in its close - when the client has ended its side first and acknowledges the last data and the FIN of the gateway in two packets. The web server then stopped for good; a proxy such as the dev server ends every WebSocket that way. The file wraps `tcp_close_ext` (`-Wl,--wrap`) so that the FIN of such a connection waits until the data is acknowledged, and the build stops if the flags for it are missing
 - **Cytoscape.js** (MIT) draws the map of the Radio Survey. Like pdfmake it is not part of the bundle every page loads: the build copies it to `static/cytoscape/`, and the page fetches it when the map is opened
 - **`CORE_DEBUG_LEVEL` and `USE_ESP_IDF_LOG`**: the log level is a setting of the running gateway now, and the firmware is built with every log line (`CORE_DEBUG_LEVEL=5`). A firmware built with a lower value offers and uses the levels up to it. `USE_ESP_IDF_LOG` has to stay - a build without it stops with an error that says why: every line would be printed past the log by the task that logs it
 - **`esp32-s3-devkitc-1` (no PSRAM) with the library options of the other environments**: the log lines of the libraries up to debug, 24 sockets, the web server waiting for its last answer at close, the MQTT queue drained at once, a refused WebSocket answered with `403`. Before, it used the libraries as the Arduino core ships them. The environment is built, but not tested on a device
