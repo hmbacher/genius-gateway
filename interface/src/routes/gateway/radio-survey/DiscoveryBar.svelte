@@ -8,7 +8,6 @@
 	} from '$lib/genius/radioSurvey';
 	import { alarmLineName, clockText, outcomeText, stepElapsedMs } from '$lib/genius/discovery';
 	import type { AlarmLine } from '$lib/types/models';
-	import Stop from '~icons/tabler/hand-stop';
 	import ListCheck from '~icons/tabler/list-check';
 	import ListDetails from '~icons/tabler/list-details';
 	import Close from '~icons/tabler/x';
@@ -94,7 +93,7 @@
 			{/if}
 			{#if d.step !== 'alarm-wait'}
 				<button class="btn btn-sm" disabled={busy} onclick={onCancel} data-testid="discovery-cancel">
-					<Stop class="h-4 w-4" /> End
+					<Close class="h-4 w-4" /> End
 				</button>
 			{/if}
 		</div>
@@ -117,7 +116,7 @@
 		</span>
 		{#if open}
 			<button class="btn btn-sm" disabled={busy || radioOff} onclick={() => onEndTest(open.line)}>
-				<Stop class="h-4 w-4" /> End the test now
+				<Close class="h-4 w-4" /> End the test now
 			</button>
 		{/if}
 		<button class="btn btn-sm btn-primary" onclick={onShowResult}>

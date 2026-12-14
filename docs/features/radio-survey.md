@@ -49,7 +49,7 @@ It works in two stages:
 
 Between the two, the choice of the alarm lines opens by itself, see [below](#choosing-the-alarm-lines). At the end the result opens by itself, see [below](#the-result).
 
-A bar above the map shows the step, the time left and what was heard so far; the map fills in meanwhile. :tabler-hand-stop: **End** stops the discovery at any step: a line test that runs is ended, and what was heard is kept.
+A bar above the map shows the step, the time left and what was heard so far; the map fills in meanwhile. :tabler-x: **End** stops the discovery at any step: a line test that runs is ended, and what was heard is kept.
 
 ![The Discovery During a Line Test](../assets/images/software/gg-radio-survey-discovery.png)
 
@@ -98,7 +98,7 @@ An alarm stops the discovery. The line test that runs cannot be ended during the
 
 If the gateway could not end a line test - it restarted during the test, for example - the bar and the result say so and offer **End the test now**. Otherwise the smoke detectors end it by themselves after about 15 minutes; [Stop Line Test](alarm-lines-management.md#stop-line-test) ends it as well.
 
-Below the controls the page names the last line test of the chosen alarm line, and the alarm lines that had none yet.
+Below the controls the page names the alarm lines that had no line test yet.
 
 ## The Map
 

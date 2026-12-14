@@ -23,8 +23,6 @@
 		discoveryRunning,
 		GATEWAY_NODE,
 		GATEWAY_SN,
-		seenText,
-		statsText,
 		type Discovery,
 		type RadioSurveyData,
 		type RadioSurveyEvent,
@@ -655,13 +653,6 @@
 						</Collapsible>
 					</div>
 
-					{#if shownLine?.lastRun}
-						<div class="text-base-content/60 text-xs" data-testid="survey-last-run">
-							Last line test of "{shownLine.name}": {seenText(shownLine.lastRun.time)} ·
-							{shownLine.lastRun.modules} detector{shownLine.lastRun.modules === 1 ? '' : 's'}
-							heard
-						</div>
-					{/if}
 					{#if notSurveyed.length}
 						<div class="text-base-content/60 text-xs" data-testid="survey-not-surveyed">
 							No line test yet for {notSurveyed.map((l) => `"${l.name}"`).join(', ')}: which of
@@ -735,13 +726,6 @@
 									/>
 								{:else}
 									<RadioMatrix {view} {selected} onSelect={(id) => (selected = id)} />
-								{/if}
-							</div>
-							<div class="border-base-content/15 text-base-content/60 border-t px-3 py-2 text-xs" data-testid="survey-stats">
-								{statsText(view)}
-								{#if model.withoutModule}
-									· {model.withoutModule} detector{model.withoutModule === 1 ? '' : 's'} without a
-									radio module not shown
 								{/if}
 							</div>
 						{#if selected && view.byId[selected]}

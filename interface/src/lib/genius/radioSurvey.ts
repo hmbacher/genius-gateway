@@ -199,7 +199,6 @@ export type SurveyLine = {
 	registered: boolean;
 	/** The radio modules of the line have been seen probing each other. */
 	surveyed: boolean;
-	lastRun?: { time: number; modules: number; links: number };
 };
 
 export type SurveyModel = {
@@ -211,8 +210,6 @@ export type SurveyModel = {
 	places: Record<string, { x: number; y: number }>;
 	/** Weak spots: node id -> why. */
 	weak: Record<string, string>;
-	/** Registered smoke detectors that cannot be shown: the serial of their radio module is not known. */
-	withoutModule: number;
 };
 
 export type SurveyFilter = {
@@ -311,14 +308,11 @@ export function buildModel(
 	const surveyed = new Map(data.modules.map((m) => [m.sn >>> 0, m]));
 	const modules: SurveyModule[] = [];
 	const byId: Record<string, SurveyModule> = {};
-	let withoutModule = 0;
 
 	for (const device of devices) {
 		const sn = (device.radioModule?.sn ?? 0) >>> 0;
-		if (sn === 0 || byId[String(sn)]) {
-			if (sn === 0) withoutModule++;
-			continue;
-		}
+		// a smoke detector whose radio module is not known cannot be placed
+		if (sn === 0 || byId[String(sn)]) continue;
 		const heard = surveyed.get(sn);
 		// The newest measurement counts: the survey's, or the Signal Probe's kept with the detector -
 		// which also knows "asked, no answer" (0).
@@ -457,7 +451,6 @@ export function buildModel(
 	}
 	for (const line of lines) {
 		const run = data.runs.find((r) => r.line >>> 0 === line.id);
-		if (run) line.lastRun = { time: run.time, modules: run.modules, links: run.links };
 		// A line counts as surveyed once its modules asked each other. A passed-on packet or a report
 		// of the supervision tells about one pair only - too little to judge a whole line by.
 		line.surveyed =
@@ -476,7 +469,7 @@ export function buildModel(
 		places[sn === GATEWAY_SN ? GATEWAY_NODE : String(sn)] = { x: place.x, y: place.y };
 	}
 
-	const model: SurveyModel = { modules, links, lines, byId, places, weak: {}, withoutModule };
+	const model: SurveyModel = { modules, links, lines, byId, places, weak: {} };
 	model.weak = weakSpots(model);
 	return model;
 }
@@ -718,23 +711,4 @@ export function linkTip(view: SurveyView, link: SurveyLink, nowMs: number = Date
 		parts.push(`${hears}${other} - seen ${seenText(link.seen, nowMs)}`);
 	}
 	return parts.join(' - ');
-}
-
-/** One line of numbers under the map. */
-export function statsText(view: SurveyView): string {
-	const own = view.modules.filter((m) => m.known).length;
-	const unknown = view.modules.length - own;
-	const heard = view.modules.filter((m) => m.rssi !== null).length;
-	const linked = view.all.filter((l) => l.ab || l.ba);
-	const oneWay = linked.filter((l) => !l.both).length;
-	const missing = view.all.filter((l) => l.missing).length;
-	const marked = Object.keys(view.flagged).length;
-	return (
-		`${own} detector${own === 1 ? '' : 's'}` +
-		(unknown ? ` + ${unknown} unknown` : '') +
-		` · the gateway hears ${heard} · ${linked.length} link${linked.length === 1 ? '' : 's'} between them` +
-		(linked.length ? ` (${oneWay} in one direction only)` : '') +
-		(missing ? ` · ${missing} reported missing` : '') +
-		(marked ? ` · ${marked} weak spot${marked === 1 ? '' : 's'}` : '')
-	);
 }

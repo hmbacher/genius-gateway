@@ -15,7 +15,6 @@
 	import Close from '~icons/tabler/x';
 	import Add from '~icons/tabler/circle-plus';
 	import Again from '~icons/tabler/reload';
-	import Stop from '~icons/tabler/hand-stop';
 	import Warning from '~icons/tabler/alert-triangle';
 
 	interface Props extends ModalProps {
@@ -185,7 +184,7 @@
 									disabled={busy || ctx.radioOff}
 									onclick={() => act(() => onEndTest(line.line))}
 								>
-									<Stop class="h-4 w-4" /> End the test now
+									<Close class="h-4 w-4" /> End the test now
 								</button>
 							</div>
 						{/if}

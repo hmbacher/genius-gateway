@@ -159,7 +159,8 @@ def test_map_shows_the_gateway_and_every_registered_smoke_detector(webui, page, 
         assert location in labels
     box = page.locator(MAP).bounding_box()
     assert box["height"] > 400 and box["width"] > 400, "the map has room"
-    assert "detector" in page.locator(STATS).inner_text()
+    assert page.locator(STATS).count() == 0, "no line of numbers under the map"
+    assert page.get_by_text("Last line test of").count() == 0, "nor about the last line test above it"
     assert webui.errors == []
 
 
@@ -573,7 +574,6 @@ def test_reported_missing_link_is_drawn_and_named(webui, page, dev_gg, own_surve
     assert "Regression Survey Hall reported Regression Survey Attic as missing" in link["tip"]
     assert "Regression Survey Attic hears Regression Survey Hall" in link["tip"]
     assert page.evaluate(CY + ".edges('[?missing]')[0].style('line-style')") == "dashed"
-    assert "1 reported missing" in page.locator(STATS).inner_text()
     hall = select(page, HALL)
     assert "REPORTED AS MISSING (1)" in hall.upper() and "IS HEARD ONLY BY (1)" in hall.upper()
     assert "REPORTED MISSING BY (1)" in select(page, ATTIC).upper()
@@ -591,7 +591,7 @@ def test_link_that_was_only_ever_reported_missing(webui, page, dev_gg, own_surve
                                       {"sn": int(ATTIC), "seen": 0, "hears": []}])
     link = edge(page)
     assert link and link["missing"] and "time not known" in link["tip"]
-    assert "0 links between them" in page.locator(STATS).inner_text()
+    assert "hears" not in link["tip"], "a report is no link"
 
 
 def test_present_answer_is_a_link(webui, page, dev_gg, own_survey):
@@ -621,7 +621,6 @@ def test_links_do_not_go_old(webui, page, dev_gg, own_survey):
     assert page.evaluate(CY + ".edges().filter(e => Number(e.style('opacity')) < 1).length") == 0
     assert flagged(page) == []
     assert page.locator("label", has_text="Old links").count() == 0
-    assert "old" not in page.locator(STATS).inner_text()
     page.locator("button[aria-label='About the radio survey']").click()
     page.wait_for_timeout(300)
     assert page.get_by_text("30 days").count() == 0
