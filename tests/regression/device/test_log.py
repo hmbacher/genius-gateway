@@ -418,7 +418,12 @@ def test_full_files_make_room_for_new_lines_by_dropping_the_oldest(dev_gg, log_s
             if status["since"] != last_since:
                 since_changes += 1
                 last_since = status["since"]
-        log_settings(level=INFO, file_level=0)  # what is not written yet still is
+        # The requests come faster than the flash takes their lines: the files leave lines out then and say so.
+        # Once it is quiet again, a line is written.
+        time.sleep(3)
+        provoke(dev_gg, "rotation-last-" + padding)
+        time.sleep(12)  # written after 10 s at the latest
+        log_settings(level=INFO, file_level=0)  # what is in the block still is written
         time.sleep(12)
         status = dev_gg.get(STATUS)["file"]
         download = dev_gg.request("GET", FILE)
@@ -433,7 +438,7 @@ def test_full_files_make_room_for_new_lines_by_dropping_the_oldest(dev_gg, log_s
     lines = text.splitlines()
     assert lines[0].startswith("%s (%s) " % (lines[0][0], status["since"])), "the oldest line is the first one"
     assert "rotation-first-" not in text, "the oldest lines went"
-    assert "rotation-%05d-" % (written - 1) in text, "the newest line is kept"
+    assert "rotation-last-" in text, "the newest line is kept"
     wrong = [line for line in lines if not FILE_LINE.match(line)]
     assert not wrong, "lines in another format: %s" % wrong[:3]
 
