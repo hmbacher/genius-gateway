@@ -5,7 +5,7 @@
 	import {
 		lineOf,
 		lineText,
-		otherWayKnown,
+		passesAlarms,
 		rssiClass,
 		seenText,
 		stateText,
@@ -74,42 +74,26 @@
 	/** Its alarm line is known, but not one of the gateway */
 	const newLine = $derived(module && module.lineId !== 0 && line && !line.registered ? line : undefined);
 
-	type Item = { name: string; note: string };
-
-	/** The links of the selected detector, by direction */
+	/** The links of the selected detector; a report of the supervision says who missed whom */
 	const groups = $derived.by(() => {
-		const both: Item[] = [];
-		const hearsOnly: Item[] = [];
-		const heardOnly: Item[] = [];
-		const misses: Item[] = [];
-		const missedBy: Item[] = [];
+		const linked: string[] = [];
+		const misses: string[] = [];
+		const missedBy: string[] = [];
 		if (module) {
 			for (const link of view.all) {
 				if (link.a !== module.id && link.b !== module.id) continue;
 				const isA = link.a === module.id;
 				const name = view.byId[isA ? link.b : link.a].name;
-				const mine = isA ? link.ab : link.ba;
-				const theirs = isA ? link.ba : link.ab;
 				const myReport = isA ? link.abMissing : link.baMissing;
 				const theirReport = isA ? link.baMissing : link.abMissing;
-				if (myReport !== null) misses.push({ name, note: '' });
-				if (theirReport !== null) missedBy.push({ name, note: '' });
-				if (link.both) both.push({ name, note: '' });
-				else if (mine || theirs) {
-					// the other direction is not known unless the two asked each other or one reported the other
-					const open = !link.missing && !otherWayKnown(link);
-					(mine ? hearsOnly : heardOnly).push({
-						name,
-						note: open ? 'other direction not known' : ''
-					});
-				}
+				if (myReport !== null) misses.push(name);
+				if (theirReport !== null) missedBy.push(name);
+				if (passesAlarms(link)) linked.push(name);
 			}
 		}
-		const byName = (p: Item, q: Item) => p.name.localeCompare(q.name);
+		const byName = (p: string, q: string) => p.localeCompare(q);
 		return [
-			{ title: 'Hear each other', items: both.sort(byName), always: true },
-			{ title: 'Hears only', items: hearsOnly.sort(byName), always: true },
-			{ title: 'Is heard only by', items: heardOnly.sort(byName), always: true },
+			{ title: 'Radio links', items: linked.sort(byName), always: true },
 			{ title: 'Reported as missing', items: misses.sort(byName), always: false },
 			{ title: 'Reported missing by', items: missedBy.sort(byName), always: false }
 		].filter((group) => group.always || group.items.length);
@@ -245,11 +229,9 @@
 		</button>
 		{#if open}
 			<ul class="list-disc pl-4" transition:slide|local={{ duration: 300, easing: cubicOut }}>
-				{#each group.items as item (item.name)}
-					<li>
-						{item.name}
-						{#if item.note}<span class="text-base-content/60">({item.note})</span>{/if}
-					</li>
+				<!-- two detectors may carry the same location -->
+				{#each group.items as name, i (i)}
+					<li>{name}</li>
 				{/each}
 			</ul>
 		{/if}

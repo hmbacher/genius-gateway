@@ -2,7 +2,7 @@
 	import {
 		gatewayLink,
 		ordered,
-		otherWayKnown,
+		passesAlarms,
 		rssiClass,
 		seenText,
 		type SurveyLink,
@@ -20,13 +20,14 @@
 
 	const list = $derived(ordered(view));
 
-	/** hears[row][column]: the link if the module of the row hears the module of the column */
-	const hears = $derived.by(() => {
+	/** linked[row][column]: the radio link between the two modules - the same in both fields */
+	const linked = $derived.by(() => {
 		const table: Record<string, Record<string, SurveyLink>> = {};
 		list.forEach((m) => (table[m.id] = {}));
 		for (const link of view.links) {
-			if (link.ab) table[link.a][link.b] = link;
-			if (link.ba) table[link.b][link.a] = link;
+			if (!passesAlarms(link)) continue;
+			table[link.a][link.b] = link;
+			table[link.b][link.a] = link;
 		}
 		return table;
 	});
@@ -95,7 +96,7 @@
 							{#if column.id === row.id}
 								<td class="self"></td>
 							{:else}
-								{@const link = hears[row.id][column.id]}
+								{@const link = linked[row.id][column.id]}
 								{@const missed = misses[row.id][column.id]}
 								{#if missed !== undefined}
 									<td
@@ -106,18 +107,9 @@
 								{:else}
 									<td
 										class:yes={!!link}
-										class:one={link && !link.both}
 										title={link
-											? `${row.name} hears ${column.name}` +
-												(link.both
-													? ' and is heard by it'
-													: link.missing
-														? ''
-														: otherWayKnown(link)
-															? ', but is not heard by it'
-															: '; the other direction is not known') +
-												` - seen ${seenText(link.seen)}`
-											: `${row.name} is not known to hear ${column.name}`}
+											? `Radio link between ${row.name} and ${column.name} - seen ${seenText(link.seen)}`
+											: `No radio link known between ${row.name} and ${column.name}`}
 									></td>
 								{/if}
 							{/if}
@@ -127,8 +119,8 @@
 			</tbody>
 		</table>
 		<p class="text-base-content/60 mt-3 text-xs">
-			A row reads: this detector hears the detectors of the filled columns. Framed light
-			field: heard in this direction only. Red cross: it reported that detector as missing.
+			A filled field: the detectors of its row and its column have a radio link. Red cross: the
+			detector of the row reported the one of the column as missing.
 		</p>
 	{/if}
 </div>
@@ -184,10 +176,6 @@
 	}
 	table.matrix td.yes {
 		background: var(--cell);
-	}
-	table.matrix td.yes.one {
-		background: color-mix(in oklab, var(--cell) 35%, transparent);
-		box-shadow: inset 0 0 0 2px var(--cell);
 	}
 	table.matrix td.missing {
 		background: color-mix(in oklab, var(--color-error) 18%, transparent);

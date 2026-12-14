@@ -177,7 +177,11 @@ export type SurveyLink = {
 	ab: boolean;
 	/** b hears a */
 	ba: boolean;
-	both: boolean;
+	/**
+	 * A radio link: heard in one direction at least. Radio carries both ways alike, and a direction
+	 * that was not heard is mostly one whose answer got lost - so the page does not tell them apart.
+	 */
+	linked: boolean;
 	/** What "a hears b" / "b hears a" is known from (BY_* bits, 0: not known) */
 	abHow: number;
 	baHow: number;
@@ -186,7 +190,7 @@ export type SurveyLink = {
 	baMissing: number | null;
 	/** One of the two reported the other as missing */
 	missing: boolean;
-	/** When it was last confirmed (the older direction of a two-way link); 0: time not known. */
+	/** When it was last heard, in either direction; 0: time not known. */
 	seen: number;
 };
 
@@ -381,7 +385,7 @@ export function buildModel(
 				b,
 				ab: false,
 				ba: false,
-				both: false,
+				linked: false,
 				abHow: 0,
 				baHow: 0,
 				abMissing: null,
@@ -421,10 +425,10 @@ export function buildModel(
 	}
 	const links: SurveyLink[] = [...pairs.values()].map(({ times, ...link }) => {
 		const known = times.filter((t) => t > 0);
-		const seen = known.length === times.length && known.length ? Math.min(...known) : 0;
+		const seen = known.length ? Math.max(...known) : 0;
 		return {
 			...link,
-			both: link.ab && link.ba,
+			linked: link.ab || link.ba,
 			missing: link.abMissing !== null || link.baMissing !== null,
 			seen
 		};
@@ -474,11 +478,16 @@ export function buildModel(
 	return model;
 }
 
+/** A radio link an alarm can take: heard, and not reported missing. */
+export function passesAlarms(link: SurveyLink): boolean {
+	return link.linked && !link.missing;
+}
+
 /**
  * Weak spots of the alarm lines.
  *
- * A line passes an alarm on from module to module, so only links in both directions between
- * modules of the same line count. Marked is a smoke detector
+ * A line passes an alarm on from module to module, so only the radio links between modules of the
+ * same line count - not one that was reported missing. Marked is a smoke detector
  * - whose alarm reaches no module the gateway hears,
  * - that has no link to its line,
  * - without which its line falls apart, or
@@ -491,7 +500,7 @@ export function weakSpots(model: SurveyModel): Record<string, string> {
 	const near: Record<string, string[]> = {};
 	modules.forEach((m) => (near[m.id] = []));
 	for (const link of links) {
-		if (link.both && sameLine(byId[link.a], byId[link.b])) {
+		if (passesAlarms(link) && sameLine(byId[link.a], byId[link.b])) {
 			near[link.a].push(link.b);
 			near[link.b].push(link.a);
 		}
@@ -579,15 +588,15 @@ export function ordered(view: SurveyView): SurveyModule[] {
 /**
  * The standard arrangement: rings by distance to the gateway.
  *
- * Ring 1: heard by the gateway. Ring 2: a module of the same alarm line that hears a module of
- * ring 1 and is heard by it - the way an alarm takes, passed on inside its line. And so on;
+ * Ring 1: heard by the gateway. Ring 2: a module of the same alarm line with a radio link to a
+ * module of ring 1 - the way an alarm takes, passed on inside its line. And so on;
  * what has no way to the gateway comes last.
  */
 export function ringPositions(view: SurveyView): Record<string, { x: number; y: number }> {
 	const near: Record<string, string[]> = {};
 	view.modules.forEach((m) => (near[m.id] = []));
 	for (const link of view.all) {
-		if (link.both && sameLine(view.byId[link.a], view.byId[link.b])) {
+		if (passesAlarms(link) && sameLine(view.byId[link.a], view.byId[link.b])) {
 			near[link.a].push(link.b);
 			near[link.b].push(link.a);
 		}
@@ -681,34 +690,21 @@ export function nodeTip(view: SurveyView, id: string): string {
 	);
 }
 
-/**
- * What is known about the direction nobody reported for a link heard one way only.
- *
- * After the modules asked each other, a missing direction means "does not hear". A packet passed
- * on or a confirmation of the radio link supervision tells about its own direction only.
- */
-export function otherWayKnown(link: SurveyLink): boolean {
-	return ((link.ab ? link.abHow : link.baHow) & BY_PROBE) !== 0;
-}
-
 export function linkTip(view: SurveyView, link: SurveyLink, nowMs: number = Date.now()): string {
 	const a = view.byId[link.a].name;
 	const b = view.byId[link.b].name;
-	if (link.both) return `${a} and ${b} hear each other - seen ${seenText(link.seen, nowMs)}`;
+	if (!link.missing) return `Radio link between ${a} and ${b} - seen ${seenText(link.seen, nowMs)}`;
 
+	// A report of the radio link supervision is about one direction: who missed whom, and whether
+	// the other one still hears it
 	const parts: string[] = [];
 	if (link.abMissing !== null)
 		parts.push(`${a} reported ${b} as missing (${seenText(link.abMissing, nowMs)})`);
 	if (link.baMissing !== null)
 		parts.push(`${b} reported ${a} as missing (${seenText(link.baMissing, nowMs)})`);
-	if (link.ab || link.ba) {
-		const hears = link.ab ? `${a} hears ${b}` : `${b} hears ${a}`;
-		const other = link.missing
-			? ''
-			: otherWayKnown(link)
-				? ', not the other way round'
-				: '; the other direction is not known';
-		parts.push(`${hears}${other} - seen ${seenText(link.seen, nowMs)}`);
+	if (link.linked) {
+		const hears = link.ab ? `${a} still hears ${b}` : `${b} still hears ${a}`;
+		parts.push(`${hears} - seen ${seenText(link.seen, nowMs)}`);
 	}
 	return parts.join(' - ');
 }

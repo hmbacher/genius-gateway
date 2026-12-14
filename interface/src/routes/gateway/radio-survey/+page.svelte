@@ -51,11 +51,14 @@
 	import Clear from '~icons/tabler/trash';
 	import Fit from '~icons/tabler/arrows-maximize';
 	import Rings from '~icons/tabler/restore';
-	import Move from '~icons/tabler/arrows-move';
-	import Lock from '~icons/tabler/lock-filled';
+	import Matrix from '~icons/tabler/table';
+	import Unknown from '~icons/tabler/circle-dashed';
+	import Links from '~icons/tabler/line';
+	import WeakSpots from '~icons/tabler/alert-triangle';
+	import Locked from '~icons/tabler/lock';
+	import Unlocked from '~icons/tabler/lock-open';
 	import Cancel from '~icons/tabler/x';
 	import Check from '~icons/tabler/check';
-	import IconSettings from '~icons/tabler/adjustments';
 	import IconLegend from '~icons/tabler/list-details';
 	import Eye from '~icons/tabler/eye';
 
@@ -71,7 +74,8 @@
 	let mode = $state<'map' | 'matrix'>('map');
 	let selected = $state<string | null>(null);
 	let fitRequest = $state(0);
-	let settingsOpen = $state(false);
+	/** The buttons on the map: the details keep clear of them */
+	let toolbar = $state<HTMLElement>();
 
 	// The details of the selected smoke detector float on the map, where they cover least of it
 	let highlight = $state<MapHighlight | null>(null);
@@ -112,6 +116,14 @@
 		}
 		const size = { width: element.offsetWidth, height: element.offsetHeight };
 		const id = selected;
+		const bar = toolbar
+			? {
+					x1: toolbar.offsetLeft,
+					y1: toolbar.offsetTop,
+					x2: toolbar.offsetLeft + toolbar.offsetWidth,
+					y2: toolbar.offsetTop + toolbar.offsetHeight
+				}
+			: undefined;
 		untrack(() => {
 			let next: Placement | null = null;
 			if (manual) {
@@ -120,7 +132,7 @@
 				if (manual.id !== id && next.cost > 0) next = manual = null;
 				else manual.id = id;
 			}
-			next ??= placeDetails(shapes, size, place?.key);
+			next ??= placeDetails(shapes, size, place?.key, bar);
 			if (!place || place.key !== next.key || place.x !== next.x || place.y !== next.y) place = next;
 			// The first place is taken at once; from then on the details glide to a better one
 			if (!placeMoves) requestAnimationFrame(() => (placeMoves = !!place));
@@ -155,10 +167,32 @@
 		return `${line.name} (${line.setting ? `${line.setting}, ` : ''}${detectors})`;
 	}
 	const busy = $derived(discoveryRunning(discovery));
+	/** The map is drawn: its buttons float on it */
+	const onMap = $derived(mode === 'map' && !!view && view.modules.length > 0);
 
-	const shownLine = $derived(
-		model && filter.line !== 'all' ? model.lines.find((l) => l.id === filter.line) : undefined
-	);
+	/** Half the width of the longest tooltip of the buttons on the map */
+	const TIP_ROOM = 120;
+	/** A tooltip of a button near a side of the map opens away from it: the map cuts off what is outside */
+	function tipInside(node: HTMLElement) {
+		const place = () => {
+			const stage = node.closest('.stage')?.getBoundingClientRect();
+			if (!stage) return;
+			const box = node.getBoundingClientRect();
+			const middle = box.left + box.width / 2;
+			const fromStart = middle - stage.left < TIP_ROOM;
+			node.classList.toggle('tip-from-start', fromStart);
+			node.classList.toggle('tip-from-end', !fromStart && stage.right - middle < TIP_ROOM);
+		};
+		node.addEventListener('pointerenter', place);
+		node.addEventListener('focusin', place);
+		return {
+			destroy() {
+				node.removeEventListener('pointerenter', place);
+				node.removeEventListener('focusin', place);
+			}
+		};
+	}
+
 	/** Alarm lines on screen whose smoke detectors were never seen probing each other */
 	const notSurveyed = $derived(
 		model
@@ -575,88 +609,10 @@
 						onEndTest={endTestFromBar}
 					/>
 
-					<div data-testid="survey-settings">
-						<Collapsible bind:open={settingsOpen} class="max-w-none! overflow-visible! shadow-lg">
-							{#snippet icon()}
-								<IconSettings class="h-6 w-6" />
-							{/snippet}
-							{#snippet title()}
-								<span class="flex flex-wrap items-baseline gap-x-3">
-									<span>Settings</span>
-									{#if !settingsOpen}
-										<span class="text-base-content/60 text-sm font-normal" data-testid="survey-settings-summary">
-											{mode === 'map' ? 'Map' : 'Matrix'} · {shownLine ? shownLine.name : 'All alarm lines'}
-										</span>
-									{/if}
-								</span>
-							{/snippet}
-							<!-- "fieldset" as in the other forms: it sets the size of the labels -->
-							<div class="fieldset grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 px-4 sm:grid-cols-2">
-								<div>
-									<label class="label" for="surveyView">View</label>
-									<select class="select select-bordered w-full pl-3" id="surveyView" bind:value={mode} aria-label="View">
-										<option value="map">Map</option>
-										<option value="matrix">Matrix</option>
-									</select>
-								</div>
-								<div>
-									<label class="label" for="surveyLine">Alarm line</label>
-									<select
-										class="select select-bordered w-full pl-3"
-										id="surveyLine"
-										bind:value={filter.line}
-										aria-label="Alarm line"
-									>
-										<option value="all">All alarm lines</option>
-										{#each model.lines as line (line.id)}
-											<option value={line.id}>{lineOption(line)}</option>
-										{/each}
-									</select>
-								</div>
-								<label class="label cursor-pointer items-center justify-start gap-2">
-									<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.unknown} />
-									<span>Show unknown detectors{unknownCount ? ` (${unknownCount})` : ''}</span>
-								</label>
-								<label class="label cursor-pointer items-center justify-start gap-2">
-									<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.links} />
-									<span>Show links between detectors</span>
-								</label>
-								<!-- The info icon stays out of the label: a click on it is not a click on the switch -->
-								<div class="flex items-center gap-1">
-									<label class="label cursor-pointer items-center justify-start gap-2">
-										<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={filter.mark} />
-										<span>Mark weak spots</span>
-									</label>
-									<InfoPopover label="About marking weak spots">
-										<p>
-											Marks where an alarm has no second radio path. Only alarm lines with a line test are judged.
-										</p>
-									</InfoPopover>
-								</div>
-								{#if mode === 'map'}
-									<div class="flex items-center gap-1">
-										<label class="label cursor-pointer items-center justify-start gap-2">
-											<input
-												type="checkbox"
-												class="toggle toggle-primary shrink-0"
-												checked={survey.locked}
-												onchange={(event) => setLocked(event.currentTarget.checked)}
-											/>
-											<span>Lock the arrangement</span>
-										</label>
-										<InfoPopover label="About locking the arrangement">
-											<p>The detectors can no longer be dragged on the map by mistake.</p>
-										</InfoPopover>
-									</div>
-								{/if}
-							</div>
-						</Collapsible>
-					</div>
-
 					{#if notSurveyed.length}
 						<div class="text-base-content/60 text-xs" data-testid="survey-not-surveyed">
-							No line test yet for {notSurveyed.map((l) => `"${l.name}"`).join(', ')}: which of
-							{notSurveyed.length === 1 ? 'its' : 'their'} detectors hear each other is not known.
+							No line test yet for {notSurveyed.map((l) => `"${l.name}"`).join(', ')}: the radio links
+							between {notSurveyed.length === 1 ? 'its' : 'their'} detectors are not known.
 						</div>
 					{/if}
 					{#if survey.full}
@@ -666,7 +622,126 @@
 					{/if}
 
 					<div class="border-base-content/15 rounded-box relative overflow-hidden border">
-							<div class="stage bg-base-200 relative" data-testid="survey-stage">
+						<div class="stage bg-base-200 relative flex flex-col" data-testid="survey-stage">
+							<!-- On the map the buttons float in its upper left corner; above a matrix or a note they take a row -->
+							<div
+								bind:this={toolbar}
+								class="flex flex-wrap items-center gap-1 {onMap
+									? 'absolute top-2 left-2 z-10 max-w-[calc(100%-1rem)]'
+									: 'p-2'}"
+								data-testid="survey-toolbar"
+							>
+								{#if onMap}
+									<div class="tooltip tooltip-bottom" use:tipInside data-tip="Fit the map into the window">
+										<button class="btn btn-sm btn-square bg-base-100 shadow-sm" aria-label="Fit" onclick={() => fitRequest++}>
+											<Fit class="h-4 w-4" />
+										</button>
+									</div>
+									<div class="tooltip tooltip-bottom" use:tipInside data-tip="Back to the rings">
+										<button
+											class="btn btn-sm btn-square bg-base-100 shadow-sm"
+											aria-label="Back to the rings"
+											disabled={survey.positions.length === 0}
+											onclick={confirmBackToRings}
+										>
+											<Rings class="h-4 w-4" />
+										</button>
+									</div>
+									<span class="w-1"></span>
+								{/if}
+								<div class="tooltip tooltip-bottom" use:tipInside data-tip="Map">
+									<button
+										class="btn btn-sm btn-square shadow-sm {mode === 'map' ? 'btn-primary' : 'bg-base-100'}"
+										aria-label="Map"
+										aria-pressed={mode === 'map'}
+										onclick={() => (mode = 'map')}
+									>
+										<SurveyIcon class="h-4 w-4" />
+									</button>
+								</div>
+								<div class="tooltip tooltip-bottom" use:tipInside data-tip="Matrix">
+									<button
+										class="btn btn-sm btn-square shadow-sm {mode === 'matrix' ? 'btn-primary' : 'bg-base-100'}"
+										aria-label="Matrix"
+										aria-pressed={mode === 'matrix'}
+										onclick={() => (mode = 'matrix')}
+									>
+										<Matrix class="h-4 w-4" />
+									</button>
+								</div>
+								<select
+									class="select select-sm bg-base-100 w-auto max-w-36 shadow-sm sm:max-w-64"
+									bind:value={filter.line}
+									aria-label="Alarm line"
+								>
+									<option value="all">All alarm lines</option>
+									{#each model.lines as line (line.id)}
+										<option value={line.id}>{lineOption(line)}</option>
+									{/each}
+								</select>
+								<span class="w-1"></span>
+								<div
+									class="tooltip tooltip-bottom"
+									use:tipInside
+									data-tip={filter.unknown
+										? 'Hide unknown detectors'
+										: `Show unknown detectors${unknownCount ? ` (${unknownCount})` : ''}`}
+								>
+									<button
+										class="btn btn-sm btn-square relative shadow-sm {filter.unknown ? 'btn-primary' : 'bg-base-100'}"
+										aria-label="Unknown detectors"
+										aria-pressed={filter.unknown}
+										onclick={() => (filter.unknown = !filter.unknown)}
+									>
+										<Unknown class="h-4 w-4" />
+										{#if unknownCount}
+											<span class="badge badge-xs badge-neutral absolute -top-1.5 -right-1.5 px-1" data-testid="survey-unknown-count"
+												>{unknownCount}</span
+											>
+										{/if}
+									</button>
+								</div>
+								{#if mode === 'map'}
+									<div class="tooltip tooltip-bottom" use:tipInside data-tip={filter.links ? 'Hide the radio links' : 'Show the radio links'}>
+										<button
+											class="btn btn-sm btn-square shadow-sm {filter.links ? 'btn-primary' : 'bg-base-100'}"
+											aria-label="Radio links"
+											aria-pressed={filter.links}
+											onclick={() => (filter.links = !filter.links)}
+										>
+											<Links class="h-4 w-4" />
+										</button>
+									</div>
+								{/if}
+								<div class="tooltip tooltip-bottom" use:tipInside data-tip={filter.mark ? 'Do not mark weak spots' : 'Mark weak spots'}>
+									<button
+										class="btn btn-sm btn-square shadow-sm {filter.mark ? 'btn-primary' : 'bg-base-100'}"
+										aria-label="Weak spots"
+										aria-pressed={filter.mark}
+										onclick={() => (filter.mark = !filter.mark)}
+									>
+										<WeakSpots class="h-4 w-4" />
+									</button>
+								</div>
+								{#if mode === 'map'}
+									<div
+										class="tooltip tooltip-bottom"
+										use:tipInside
+										data-tip={survey.locked ? 'Unlock the arrangement' : 'Lock the arrangement'}
+									>
+										<button
+											class="btn btn-sm btn-square shadow-sm {survey.locked ? 'btn-primary' : 'bg-base-100'}"
+											aria-label="Lock the arrangement"
+											aria-pressed={survey.locked}
+											onclick={() => setLocked(!survey?.locked)}
+										>
+											{#if survey.locked}<Locked class="h-4 w-4" />{:else}<Unlocked class="h-4 w-4" />{/if}
+										</button>
+									</div>
+								{/if}
+							</div>
+							<!-- The map takes the colour of its surface from here -->
+							<div class="bg-base-200 relative min-h-0 grow">
 								{#if view.modules.length === 0 && hiddenUnknown > 0}
 									<div class="text-base-content/60 flex flex-col items-start gap-3 p-6" data-testid="survey-hidden-unknown">
 										<p>
@@ -682,39 +757,6 @@
 										with "Find smoke detectors".
 									</p>
 								{:else if mode === 'map'}
-									<div class="absolute top-2 left-2 z-10 flex gap-1">
-										<div class="tooltip tooltip-right" data-tip="Fit the map into the window">
-											<button class="btn btn-sm btn-square bg-base-100 shadow-sm" aria-label="Fit" onclick={() => fitRequest++}>
-												<Fit class="h-4 w-4" />
-											</button>
-										</div>
-										<div class="tooltip tooltip-right" data-tip="Back to the rings">
-											<button
-												class="btn btn-sm btn-square bg-base-100 shadow-sm"
-												aria-label="Back to the rings"
-												disabled={survey.positions.length === 0}
-												onclick={confirmBackToRings}
-											>
-												<Rings class="h-4 w-4" />
-											</button>
-										</div>
-										{#if survey.locked}
-											<!-- No button, and not drawn like one: it says that dragging is switched off; the switch is in the settings -->
-											<div class="tooltip tooltip-right" data-tip="The arrangement is locked">
-												<span
-													class="text-base-content/60 relative ml-1 flex h-8 w-6 items-center justify-center"
-													role="img"
-													aria-label="The arrangement is locked"
-													data-testid="survey-locked"
-												>
-													<Move class="h-5 w-5" />
-													<span class="bg-base-200 text-base-content absolute -right-0.5 bottom-0.5 flex rounded-full p-px">
-														<Lock class="h-2.5 w-2.5" />
-													</span>
-												</span>
-											</div>
-										{/if}
-									</div>
 									<RadioMap
 										{view}
 										{selected}
@@ -728,6 +770,7 @@
 									<RadioMatrix {view} {selected} onSelect={(id) => (selected = id)} />
 								{/if}
 							</div>
+						</div>
 						{#if selected && view.byId[selected]}
 							<!-- On the map the details float in its corner; below a matrix or on a narrow screen they follow it -->
 							<aside
@@ -763,17 +806,20 @@
 						{/if}
 					</div>
 
-					<div data-testid="survey-legend">
-						<Collapsible open={true} class="max-w-none! overflow-visible! shadow-lg">
-							{#snippet icon()}
-								<IconLegend class="h-6 w-6" />
-							{/snippet}
-							{#snippet title()}
-								<span>Legend</span>
-							{/snippet}
-							<div class="px-4"><SurveyLegend marks={filter.mark} /></div>
-						</Collapsible>
-					</div>
+					<!-- It names the signs of the map; the matrix explains itself below it -->
+					{#if onMap}
+						<div data-testid="survey-legend">
+							<Collapsible open={true} class="max-w-none! overflow-visible! shadow-lg">
+								{#snippet icon()}
+									<IconLegend class="h-6 w-6" />
+								{/snippet}
+								{#snippet title()}
+									<span>Legend</span>
+								{/snippet}
+								<div class="px-4"><SurveyLegend {view} /></div>
+							</Collapsible>
+						</div>
+					{/if}
 				</div>
 			{/if}
 		</SettingsCard>
@@ -783,6 +829,15 @@
 <style>
 	.stage {
 		height: max(520px, calc(100vh - 24rem));
+	}
+	.stage :global(.tooltip.tip-from-start::before) {
+		left: 0;
+		transform: translateY(var(--tt-pos, -0.25rem));
+	}
+	.stage :global(.tooltip.tip-from-end::before) {
+		left: auto;
+		right: 0;
+		transform: translateY(var(--tt-pos, -0.25rem));
 	}
 	/* The handle the floating details are moved by: across their top, left of the close button */
 	.grip {

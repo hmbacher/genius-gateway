@@ -263,22 +263,12 @@ export function mapStyle(palette: MapPalette, icons: MapIcons): StylesheetJson {
 		{ selector: 'node[?flag][?fault]', style: withSigns(icons.detector, icons.fault, icons.weak) },
 		{ selector: 'node[?flag][?alarm]', style: withSigns(icons.alarm, icons.flame, icons.weak) },
 		{ selector: 'edge', style: { 'curve-style': 'straight', width: 1.5, 'line-color': palette.link } },
-		{
-			selector: 'edge[?oneWay]',
-			style: {
-				'line-style': 'dashed',
-				'target-arrow-shape': 'triangle',
-				'target-arrow-color': palette.link,
-				'arrow-scale': 0.9
-			}
-		},
 		// reported missing by the radio link supervision: the link is gone, a cross sits on it
 		{
 			selector: 'edge[?missing]',
 			style: {
 				'line-style': 'dashed',
 				'line-color': palette.red,
-				'target-arrow-shape': 'none',
 				width: 2,
 				label: '\u2715',
 				'font-size': 13,
@@ -365,17 +355,13 @@ export function mapElements(
 		});
 	}
 	for (const link of view.links) {
-		// the arrow points to the module that hears
-		const source = link.both || link.ab ? link.b : link.a;
-		const target = source === link.a ? link.b : link.a;
 		elements.push({
 			group: 'edges',
 			data: {
 				id: `${link.a}-${link.b}`,
-				source,
-				target,
+				source: link.a,
+				target: link.b,
 				kind: 'mm',
-				oneWay: !link.both,
 				missing: link.missing,
 				tip: linkTip(view, link, nowMs)
 			}

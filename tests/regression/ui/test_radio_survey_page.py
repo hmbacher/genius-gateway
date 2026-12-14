@@ -1,5 +1,6 @@
 """The Radio Survey page (Gateway > Radio Survey): map and matrix of the smoke detectors, a smoke detector
-dragged to its place, the lock, back to the rings, the settings and the legend that fold away, the guided
+dragged to its place, the lock, back to the rings, the buttons on the map, the legend that names what the map
+shows and folds away, the guided
 discovery ("Find smoke detectors") and what it offers to add, and that the page is for administrators.
 
 Three made-up smoke detectors on two made-up alarm lines. Nothing is transmitted and nothing found is
@@ -28,11 +29,9 @@ SURVEY = "/rest/radio-survey"
 POSITIONS = SURVEY + "/positions"
 STAGE, STATS, DETAILS = "[data-testid=survey-stage]", "[data-testid=survey-stats]", "[data-testid=survey-details]"
 MAP = "[aria-label='Radio map']"
-SETTINGS, LEGEND = "[data-testid=survey-settings]", "[data-testid=survey-legend]"
+LEGEND, TOOLBAR = "[data-testid=survey-legend]", "[data-testid=survey-toolbar]"
 FOLD = " button.btn-circle.btn-sm"  # folds a section; the info icons in it are smaller buttons
 INFO_TEXT = "[role=dialog]"
-LOCKED = "[data-testid=survey-locked]"
-VIEW = "select[aria-label='View']"
 CY = "document.querySelector(\"[aria-label='Radio map']\")._cyreg.cy"
 LINE_A, LINE_B = testdata.TEST_LINE + 0x15, testdata.TEST_LINE + 0x16
 DETECTORS = [(900261, "Regression Survey Hall", LINE_A), (900262, "Regression Survey Attic", LINE_A),
@@ -87,22 +86,25 @@ def page(webui, admin_credentials, detectors):
     return webui.sign_in(*admin_credentials, width=1500, height=1100)
 
 
-def open_settings(page):
-    """The settings are folded away when the page opens."""
-    if page.locator(VIEW).count() == 0:
-        page.locator(SETTINGS + FOLD).click()
-        page.wait_for_selector(VIEW, timeout=5000)
-        page.wait_for_timeout(500)
-
-
-def open_map(webui, page, settings=True):
+def open_map(webui, page):
     webui.goto(page, PAGE, STAGE, settle=500)
     page.wait_for_function("() => { const el = document.querySelector(\"[aria-label='Radio map']\");"
                            " return el && el._cyreg && el._cyreg.cy && el._cyreg.cy.nodes().length > 0; }",
                            timeout=30000)
     page.wait_for_timeout(1000)
-    if settings:
-        open_settings(page)
+
+
+def tool(page, label):
+    """A button on the map."""
+    return page.locator(TOOLBAR + " button[aria-label='%s']" % label)
+
+
+def switch(page, label, on):
+    """Switch a button on the map on or off; it is in colour while it is on."""
+    button = tool(page, label)
+    if (button.get_attribute("aria-pressed") == "true") != on:
+        button.click()
+        page.wait_for_timeout(800)
 
 
 # Playwright copies the result of page.evaluate with every object it reaches. A cytoscape element reaches all of
@@ -164,24 +166,50 @@ def test_map_shows_the_gateway_and_every_registered_smoke_detector(webui, page, 
     assert webui.errors == []
 
 
-def test_settings_are_folded_away_until_asked_for(webui, page):
-    open_map(webui, page, settings=False)
-    assert page.locator(VIEW).count() == 0 and page.locator(SETTINGS + " input").count() == 0
-    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map · All alarm lines"
-    open_settings(page)
-    assert page.locator(SETTINGS + " select").count() == 2
-    assert page.locator(SETTINGS + " input.toggle").count() == 4, "switches, as on the other pages"
-    assert page.locator(SETTINGS + " input.checkbox").count() == 0
-    assert page.locator("[data-testid=survey-settings-summary]").count() == 0
+TOOLS = ["Fit", "Back to the rings", "Map", "Matrix", "Unknown detectors", "Radio links", "Weak spots",
+         "Lock the arrangement"]
+ICON_ONLY = """els => els.map(e => !!e.querySelector('svg')
+    && ![...e.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim()))"""
+
+
+def tip(button):
+    """The tooltip of a button on the map: it is on the element around it."""
+    return button.locator("xpath=..").get_attribute("data-tip")
+
+
+def test_buttons_on_the_map_choose_what_it_shows(webui, page):
+    """Icons in the upper left corner of the map, each with a tooltip; one that is on is in colour."""
+    open_map(webui, page)
+    bar, buttons = page.locator(TOOLBAR), page.locator(TOOLBAR + " button")
+    assert buttons.evaluate_all("els => els.map(e => e.getAttribute('aria-label'))") == TOOLS
+    assert buttons.evaluate_all(ICON_ONLY) == [True] * len(TOOLS), "icons, no words"
+    assert all(tip(buttons.nth(i)) for i in range(len(TOOLS)))
+    assert page.locator(STAGE + " input").count() == 0, "no switches, nothing folded away"
+    assert page.locator("[data-testid=survey-settings]").count() == 0
+    box, area = bar.bounding_box(), page.locator(MAP).bounding_box()
+    assert 0 <= box["x"] - area["x"] < 20 and 0 <= box["y"] - area["y"] < 20, (box, area)
+    assert box["y"] + box["height"] < area["y"] + 60, "one row on a wide screen"
+
+    pressed = buttons.evaluate_all("els => els.map(e => e.getAttribute('aria-pressed'))")
+    assert pressed == [None, None, "true", "false", "false", "true", "true", "false"], pressed
+    for i, state in enumerate(pressed):
+        if state is not None:
+            assert ("btn-primary" in buttons.nth(i).get_attribute("class")) == (state == "true"), TOOLS[i]
+
+    weak = tool(page, "Weak spots")
+    assert tip(weak) == "Do not mark weak spots"
+    switch(page, "Weak spots", False)
+    assert tip(weak) == "Mark weak spots" and "btn-primary" not in weak.get_attribute("class")
+    switch(page, "Weak spots", True)
+
     page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_B))
-    page.locator(SETTINGS + FOLD).click()
-    page.wait_for_timeout(600)
-    assert page.locator("[data-testid=survey-settings-summary]").inner_text() == "Map · Regression Survey Annex"
-    assert page.evaluate(CY + ".nodes('[kind = \"own\"]').length") == 1, "the choice holds while they are folded away"
+    page.wait_for_timeout(1000)
+    assert page.evaluate(CY + ".nodes('[kind = \"own\"]').length") == 1
+    assert webui.errors == []
 
 
 def test_legend_is_below_the_map_and_folds_away(webui, page):
-    open_map(webui, page, settings=False)
+    open_map(webui, page)
     legend, stage = page.locator(LEGEND), page.locator(STAGE)
     assert "Registered" in legend.inner_text(), "open at first"
     assert legend.bounding_box()["y"] >= stage.bounding_box()["y"] + stage.bounding_box()["height"]
@@ -200,45 +228,52 @@ def info(page, section, label):
     return page.locator(section + " " + INFO_TEXT).inner_text()
 
 
-def test_legend_labels_are_short_and_the_rest_is_behind_info_icons(webui, page):
-    open_map(webui, page, settings=False)
+def legend_labels(page):
+    return [line.strip() for line in page.locator(LEGEND).inner_text().splitlines() if line.strip()]
+
+
+def test_legend_names_only_what_the_map_shows(webui, page, dev_gg, own_survey):
+    """Labels are a few words, the rest is behind info icons; what is not on the map is not in the legend."""
+    with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_PROBE)], rssi=-60, rssiTime=SEEN, asked=2),
+                                      module(ATTIC, [(HALL, SEEN, BY_PROBE)], rssi=-85, rssiTime=SEEN, asked=5)],
+                line_test=True)
     legend = page.locator(LEGEND)
-    labels = [line.strip() for line in legend.inner_text().splitlines() if line.strip()]
-    assert labels == ["Legend", "Genius Gateway", "Registered detector", "Unknown detector",
-                      "Detector in alarm", "Detector with a fault", "Weak spot",
-                      "Good connection", "Fair connection", "Weak connection",
-                      "Hear each other", "Heard in this direction only", "Reported missing"]
-    assert legend.bounding_box()["height"] < 240, "no label takes more than a line on a wide screen"
-    assert "not registered" in info(page, LEGEND, "About unknown detectors")
-    assert "falls apart" in info(page, LEGEND, "About weak spots")
-    assert "does not hear" in info(page, LEGEND, "About links reported missing")
-    page.keyboard.press("Escape")
-    assert page.locator(INFO_TEXT).count() == 0
-    # the ring of an unknown smoke detector is dashed, on the map and in the legend
-    assert legend.locator("svg.dashes circle").get_attribute("stroke-dasharray")
+    assert legend_labels(page) == ["Legend", "Genius Gateway", "Registered detector", "Weak spot",
+                                   "Good connection", "Weak connection", "Radio link"]
     # the signal strength behind a quality is a tooltip
     tips = legend.locator("[data-tip]").evaluate_all("els => els.map(e => e.dataset.tip)")
-    assert [("-70 dBm or better" in tips[0]), ("-70 to -80 dBm" in tips[1]), ("below -80 dBm" in tips[2])] == [True] * 3, tips
+    assert len(tips) == 2 and "-70 dBm or better" in tips[0] and "below -80 dBm" in tips[1], tips
     # no line around a symbol but its own (a class named like one of the style library drew one)
     shadows = legend.locator("img.disc").evaluate_all("els => els.map(e => getComputedStyle(e).boxShadow)")
     assert sum(1 for shadow in shadows if shadow != "none") == 1, shadows  # the weak spot has its amber ring
-
-
-def test_settings_look_like_the_other_forms(webui, page):
-    """Labels in the size of a fieldset, and an info icon only where a switch needs a word."""
-    open_map(webui, page)
-    settings = page.locator(SETTINGS)
-    assert settings.locator(".fieldset").count() == 1
-    sizes = settings.locator("label.label").evaluate_all("els => [...new Set(els.map(e => getComputedStyle(e).fontSize))]")
-    assert sizes == ["12px"], sizes
-    assert settings.locator("button[aria-label^='About']").count() == 2
-    assert "line test" in info(page, SETTINGS, "About marking weak spots")
-    assert "dragged" in info(page, SETTINGS, "About locking the arrangement")
-    # the icon is not part of the switch
-    lock = page.get_by_label("Lock the arrangement", exact=True)
-    assert not lock.is_checked()
+    assert "falls apart" in info(page, LEGEND, "About weak spots")
     page.keyboard.press("Escape")
-    assert not lock.is_checked() and page.locator(INFO_TEXT).count() == 0
+    assert page.locator(INFO_TEXT).count() == 0
+
+    switch(page, "Weak spots", False)
+    switch(page, "Radio links", False)
+    assert legend_labels(page) == ["Legend", "Genius Gateway", "Registered detector",
+                                   "Good connection", "Weak connection"]
+    switch(page, "Radio links", True)
+    switch(page, "Weak spots", True)
+
+    # an unknown smoke detector, and a link reported missing: that is no radio link any more
+    with_survey(webui, page, dev_gg, [module(HALL, misses=[[int(ATTIC), SEEN]], rssi=-60, rssiTime=SEEN),
+                                      module(ATTIC, [(HALL, SEEN, BY_PROBE)]),
+                                      module(FOUND, rssi=-75, rssiTime=SEEN)], line_test=True)
+    labels = legend_labels(page)
+    assert "Unknown detector" not in labels, "hidden unless asked for"
+    switch(page, "Unknown detectors", True)
+    labels = legend_labels(page)
+    assert {"Unknown detector", "Fair connection", "Reported missing"} <= set(labels), labels
+    assert "Radio link" not in labels and "Weak connection" not in labels, labels
+    assert legend.bounding_box()["height"] < 240, "no label takes more than a line on a wide screen"
+    assert "not registered" in info(page, LEGEND, "About unknown detectors")
+    assert "does not hear" in info(page, LEGEND, "About links reported missing")
+    page.keyboard.press("Escape")
+    # the ring of an unknown smoke detector is dashed, on the map and in the legend
+    assert legend.locator("svg.dashes circle").get_attribute("stroke-dasharray")
+    assert "-70 to -80 dBm" in " ".join(legend.locator("[data-tip]").evaluate_all("els => els.map(e => e.dataset.tip)"))
 
 
 def test_alarm_lines_without_a_line_test_are_named(webui, page):
@@ -271,8 +306,13 @@ def test_selecting_a_smoke_detector_shows_its_details(webui, page):
     assert page.locator(DETAILS).count() == 0
 
 
+def overlaps(a, b):
+    return (min(a["x"] + a["width"], b["x"] + b["width"]) > max(a["x"], b["x"])
+            and min(a["y"] + a["height"], b["y"] + b["height"]) > max(a["y"], b["y"]))
+
+
 def test_details_float_on_the_map(webui, page):
-    open_map(webui, page, settings=False)
+    open_map(webui, page)
     stage = page.locator(STAGE).bounding_box()
     assert stage["width"] > 950, "the map has the whole width"
     tap(page, HALL)
@@ -281,6 +321,7 @@ def test_details_float_on_the_map(webui, page):
     assert page.locator(STAGE).bounding_box() == stage, "the map keeps its size"
     assert stage["y"] <= box["y"] and box["y"] + box["height"] <= stage["y"] + stage["height"], "on the map"
     assert stage["x"] <= box["x"] and box["x"] + box["width"] <= stage["x"] + stage["width"]
+    assert not overlaps(box, page.locator(TOOLBAR).bounding_box()), "not on the buttons"
     assert page.locator(DETAILS).get_attribute("data-place") is not None
     assert 250 < box["width"] < 350
     page.get_by_role("button", name="Close the details").click()
@@ -310,22 +351,24 @@ def test_dragged_smoke_detector_keeps_its_place(webui, page, dev_gg):
 
 def test_locked_arrangement_cannot_be_dragged(webui, page, dev_gg):
     open_map(webui, page)
-    assert page.locator(LOCKED).count() == 0
-    page.get_by_label("Lock the arrangement").check()
+    lock = tool(page, "Lock the arrangement")
+    assert lock.get_attribute("aria-pressed") == "false" and tip(lock) == "Lock the arrangement"
+    lock.click()
     page.wait_for_timeout(1000)
     assert dev_gg.get(SURVEY)["locked"] is True
-    assert page.locator(LOCKED).is_visible(), "the map says that dragging is switched off"
+    assert lock.get_attribute("aria-pressed") == "true" and "btn-primary" in lock.get_attribute("class"), \
+        "the button shows that dragging is switched off"
+    assert tip(lock) == "Unlock the arrangement"
     before = place_of(page, ATTIC)
     drag(page, ATTIC, 80, 50)
     assert place_of(page, ATTIC) == before
 
     open_map(webui, page)
-    assert page.get_by_label("Lock the arrangement").is_checked(), "the lock is the gateway's, not the browser's"
-    assert page.locator(LOCKED).is_visible(), "also after the page was opened again"
-    page.get_by_label("Lock the arrangement").uncheck()
+    assert lock.get_attribute("aria-pressed") == "true", "the lock is the gateway's, not the browser's"
+    lock.click()
     page.wait_for_timeout(1000)
     assert dev_gg.get(SURVEY)["locked"] is False
-    assert page.locator(LOCKED).count() == 0
+    assert lock.get_attribute("aria-pressed") == "false"
     drag(page, ATTIC, 80, 50)
     assert place_of(page, ATTIC) != before
 
@@ -366,7 +409,7 @@ def test_details_keep_clear_of_what_the_selection_highlights(webui, page, dev_gg
     dev_gg.post(POSITIONS, {"positions": [{"sn": int(HALL), "x": 500, "y": -300},
                                           {"sn": int(ATTIC), "x": -500, "y": 300}]})
     try:
-        open_map(webui, page, settings=False)
+        open_map(webui, page)
         tap(page, HALL)
         page.wait_for_timeout(800)
         assert page.locator(DETAILS).get_attribute("data-place") not in (None, "top-right")
@@ -374,9 +417,11 @@ def test_details_keep_clear_of_what_the_selection_highlights(webui, page, dev_gg
         stage, box = page.locator(STAGE).bounding_box(), page.locator(DETAILS).bounding_box()
         assert stage["x"] <= box["x"] and box["x"] + box["width"] <= stage["x"] + stage["width"]
         assert stage["y"] <= box["y"] and box["y"] + box["height"] <= stage["y"] + stage["height"], "inside the map"
+        assert not overlaps(box, page.locator(TOOLBAR).bounding_box()), "not on the buttons"
         tap(page, ATTIC)
         page.wait_for_timeout(900)
         assert page.evaluate(COVERED) == []
+        assert not overlaps(page.locator(DETAILS).bounding_box(), page.locator(TOOLBAR).bounding_box())
     finally:
         dev_gg.post(POSITIONS, {"reset": True, "locked": False})
         time.sleep(1)
@@ -394,7 +439,7 @@ def drag_details(page, dx, dy):
 
 
 def test_details_can_be_moved_by_hand(webui, page):
-    open_map(webui, page, settings=False)
+    open_map(webui, page)
     tap(page, HALL)
     page.wait_for_timeout(800)
     details, stage = page.locator(DETAILS), page.locator(STAGE).bounding_box()
@@ -441,7 +486,7 @@ def test_page_follows_the_window_in_both_directions(webui, page):
         return (page.locator(STAGE).bounding_box()["width"],
                 page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"))
 
-    open_map(webui, page, settings=False)
+    open_map(webui, page)
     try:
         page.set_viewport_size({"width": 1300, "height": 1100})
         narrow, _ = state()
@@ -468,28 +513,41 @@ def test_page_follows_the_window_in_both_directions(webui, page):
         page.wait_for_timeout(800)
 
 
+def show_matrix(page):
+    tool(page, "Matrix").click()
+    page.wait_for_selector("table.matrix", timeout=5000)
+    page.wait_for_timeout(500)
+
+
 def test_matrix_has_a_row_per_smoke_detector(webui, page):
     open_map(webui, page)
-    page.locator("select[aria-label='View']").select_option("matrix")
-    page.wait_for_timeout(800)
+    show_matrix(page)
+    assert tool(page, "Matrix").get_attribute("aria-pressed") == "true"
+    assert tool(page, "Map").get_attribute("aria-pressed") == "false"
     rows = page.locator("table.matrix tbody tr")
     names = " ".join(rows.all_inner_texts())
     for _, location, _ in DETECTORS:
         assert location in names
+    bar, table = page.locator(TOOLBAR).bounding_box(), page.locator("table.matrix").bounding_box()
+    assert bar["y"] + bar["height"] <= table["y"], "the buttons above the table, not on it"
+    buttons = page.locator(TOOLBAR + " button").evaluate_all("els => els.map(e => e.getAttribute('aria-label'))")
+    assert buttons == ["Map", "Matrix", "Unknown detectors", "Weak spots"], "the map's own go with the map"
+    assert page.locator(LEGEND).count() == 0, "the matrix explains itself"
     page.locator("table.matrix tbody tr th button", has_text="Regression Survey Annex").click()
     page.wait_for_timeout(400)
     assert "Regression Survey Annex" in page.locator(DETAILS + " h3").inner_text()
     stage, box = page.locator(STAGE).bounding_box(), page.locator(DETAILS).bounding_box()
     assert box["y"] >= stage["y"] + stage["height"], "below the matrix, not on it"
-    assert page.locator("label", has_text="Lock the arrangement").count() == 0, "the map controls go with the map"
-    assert page.get_by_role("button", name="Fit").count() == 0
-    assert page.get_by_role("button", name="Back to the rings").count() == 0
+    tool(page, "Map").click()
+    page.wait_for_timeout(1500)
+    assert page.locator(MAP).count() == 1 and page.locator(LEGEND).count() == 1
 
 
 # -- what the page makes of a survey (the answer of the gateway is written by the test) --------------
 
 BY_PROBE, BY_FORWARD, BY_PRESENT = 1, 2, 4
 SEEN = int(time.time()) - 600
+RADIO_LINK = "Radio link between Regression Survey "
 
 
 def module(sn, hears=(), **more):
@@ -534,8 +592,8 @@ def test_two_smoke_detectors_that_hear_each_other(webui, page, dev_gg, own_surve
     with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_PROBE)], rssi=-60, rssiTime=SEEN, asked=1),
                                       module(ATTIC, [(HALL, SEEN, BY_PROBE)], asked=1)], line_test=True)
     link = edge(page)
-    assert link and not link["oneWay"] and not link["missing"]
-    assert "hear each other" in link["tip"]
+    assert link and not link["missing"]
+    assert RADIO_LINK in link["tip"] and "seen" in link["tip"]
     assert flagged(page) == []
     details = select(page, HALL)
     assert "Asked" not in details, "asking once is what every detector does"
@@ -544,25 +602,28 @@ def test_two_smoke_detectors_that_hear_each_other(webui, page, dev_gg, own_surve
     assert webui.errors == []
 
 
-def test_passed_on_packet_tells_one_direction_only(webui, page, dev_gg, own_survey):
-    """Hall passed a packet of Attic on: it hears Attic. Nobody asked the other way, and the line was not surveyed."""
+def test_passed_on_packet_is_a_radio_link(webui, page, dev_gg, own_survey):
+    """Hall passed a packet of Attic on. Radio carries both ways alike: the page does not tell directions apart."""
     with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_FORWARD)], rssi=-60, rssiTime=SEEN),
                                       module(ATTIC)])
     link = edge(page)
-    assert link and link["oneWay"] and not link["missing"]
-    assert "Regression Survey Hall hears Regression Survey Attic" in link["tip"]
-    assert "the other direction is not known" in link["tip"] and "not the other way round" not in link["tip"]
-    assert "other direction not known" in select(page, HALL)
-    assert flagged(page) == [], "one packet says too little to judge a line by"
+    assert link and not link["missing"] and "oneWay" not in link
+    assert RADIO_LINK in link["tip"]
+    for word in ("hears", "direction", "other way"):
+        assert word not in link["tip"], word
+    details = select(page, HALL)
+    assert "RADIO LINKS (1)" in details.upper() and "direction" not in details
+    assert page.evaluate(CY + ".edges('[kind = \"mm\"]')[0].style('target-arrow-shape')") == "none", "no arrow"
+    assert flagged(page) == [], "the line was not surveyed"
     assert "Regression Survey House" in page.locator("[data-testid=survey-not-surveyed]").inner_text()
 
 
-def test_question_without_an_answer_is_one_direction_for_sure(webui, page, dev_gg, own_survey):
+def test_question_without_an_answer_is_a_radio_link(webui, page, dev_gg, own_survey):
+    """Attic did not answer: its answer may just have been lost. The link counts for the weak spots."""
     with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_PROBE)], rssi=-60, rssiTime=SEEN),
                                       module(ATTIC)], line_test=True)
-    assert "not the other way round" in edge(page)["tip"]
-    assert sorted(flagged(page)) == ["Regression Survey Attic", "Regression Survey Hall"], \
-        "an alarm is passed on over links in both directions only"
+    assert RADIO_LINK in edge(page)["tip"]
+    assert flagged(page) == []
 
 
 def test_reported_missing_link_is_drawn_and_named(webui, page, dev_gg, own_survey):
@@ -572,15 +633,18 @@ def test_reported_missing_link_is_drawn_and_named(webui, page, dev_gg, own_surve
     link = edge(page)
     assert link and link["missing"]
     assert "Regression Survey Hall reported Regression Survey Attic as missing" in link["tip"]
-    assert "Regression Survey Attic hears Regression Survey Hall" in link["tip"]
+    assert "Regression Survey Attic still hears Regression Survey Hall" in link["tip"]
+    assert RADIO_LINK not in link["tip"]
     assert page.evaluate(CY + ".edges('[?missing]')[0].style('line-style')") == "dashed"
-    hall = select(page, HALL)
-    assert "REPORTED AS MISSING (1)" in hall.upper() and "IS HEARD ONLY BY (1)" in hall.upper()
-    assert "REPORTED MISSING BY (1)" in select(page, ATTIC).upper()
+    hall = select(page, HALL).upper()
+    assert "RADIO LINKS (0)" in hall and "REPORTED AS MISSING (1)" in hall, "a link reported missing is none"
+    first = page.locator(DETAILS + " [data-testid=survey-details-section]").first
+    assert first.is_disabled() and first.get_attribute("aria-expanded") == "false", "nothing to show"
+    attic = select(page, ATTIC).upper()
+    assert "REPORTED MISSING BY (1)" in attic and "RADIO LINKS (0)" in attic
     assert sorted(flagged(page)) == ["Regression Survey Attic", "Regression Survey Hall"]
 
-    page.locator("select[aria-label='View']").select_option("matrix")
-    page.wait_for_timeout(800)
+    show_matrix(page)
     cells = page.locator("table.matrix td.missing")
     assert cells.count() == 1 and "reported Regression Survey Attic as missing" in cells.first.get_attribute("title")
 
@@ -598,7 +662,7 @@ def test_present_answer_is_a_link(webui, page, dev_gg, own_survey):
     with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_PRESENT)], rssi=-60, rssiTime=SEEN),
                                       module(ATTIC, [(HALL, SEEN, BY_FORWARD | BY_PROBE)])])
     link = edge(page)
-    assert link and not link["oneWay"] and "hear each other" in link["tip"]
+    assert link and not link["missing"] and RADIO_LINK in link["tip"]
 
 
 def test_smoke_detector_that_asked_again_and_again_is_a_weak_spot(webui, page, dev_gg, own_survey):
@@ -617,7 +681,7 @@ def test_links_do_not_go_old(webui, page, dev_gg, own_survey):
     with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, long_ago, BY_PROBE)], rssi=-60, rssiTime=long_ago),
                                       module(ATTIC, [(HALL, long_ago, BY_PROBE)])], line_test=True)
     link = edge(page)
-    assert link and not link["oneWay"] and "old" not in link
+    assert link and RADIO_LINK in link["tip"] and "old" not in link
     assert page.evaluate(CY + ".edges().filter(e => Number(e.style('opacity')) < 1).length") == 0
     assert flagged(page) == []
     assert page.locator("label", has_text="Old links").count() == 0
@@ -655,10 +719,9 @@ def test_details_offer_to_add_what_is_not_registered(webui, page, dev_gg, own_su
     """A radio module of an alarm line Dev-GG does not have: both can be added from its details. Nothing is saved."""
     with_survey(webui, page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN),
                                       module(FOUND, line=NEW_LINE, rssi=-70, rssiTime=SEEN)])
-    open_settings(page)
     page.locator("select[aria-label='Alarm line']").select_option(value="all")
-    page.locator("label", has_text="Show unknown detectors").locator("input").check()
-    page.wait_for_timeout(1000)
+    switch(page, "Unknown detectors", True)
+    page.wait_for_timeout(500)
     details = select(page, str(FOUND))
     assert details.count("Radio module %d" % FOUND) == 1, "the name is not repeated below it"
     badges = page.locator(DETAILS + " .badge").all_inner_texts()
@@ -703,14 +766,14 @@ def test_detail_sections_fold_away_and_empty_ones_stay_shut(webui, page, dev_gg,
                                       module(ATTIC, [(HALL, SEEN, BY_PROBE)])], line_test=True)
     select(page, HALL)
     sections = page.locator(DETAILS + " [data-testid=survey-details-section]")
-    both, hears_only = sections.nth(0), sections.nth(1)
-    assert both.inner_text().upper().startswith("HEAR EACH OTHER (1)")
-    assert both.get_attribute("aria-expanded") == "true" and both.is_enabled()
+    links = sections.nth(0)
+    assert links.inner_text().upper().startswith("RADIO LINKS (1)")
+    assert links.get_attribute("aria-expanded") == "true" and links.is_enabled()
+    assert sections.count() == 1, "nothing reported missing: no section for it"
     assert "Regression Survey Attic" in page.locator(DETAILS).inner_text()
-    assert hears_only.is_disabled() and hears_only.get_attribute("aria-expanded") == "false", "nothing to show"
-    both.click()
+    links.click()
     page.wait_for_timeout(600)
-    assert both.get_attribute("aria-expanded") == "false"
+    assert links.get_attribute("aria-expanded") == "false"
     assert "Regression Survey Attic" not in page.locator(DETAILS).inner_text()
     select(page, ATTIC)
     assert sections.nth(0).get_attribute("aria-expanded") == "false", "folded for the next one as well"
@@ -743,7 +806,7 @@ def test_map_says_that_only_unknown_smoke_detectors_are_hidden(webui, page, dev_
                            " return el && el._cyreg && el._cyreg.cy && el._cyreg.cy.nodes().length > 1; }",
                            timeout=10000)
     assert page.evaluate("(id) => %s.getElementById(id).length" % CY, str(FOUND)) == 1
-    assert page.locator("label", has_text="Show unknown detectors").locator("input").is_checked()
+    assert tool(page, "Unknown detectors").get_attribute("aria-pressed") == "true", "the button follows"
     assert page.locator("[data-testid=survey-hidden-unknown]").count() == 0
 
 
@@ -788,7 +851,7 @@ def with_discovery(webui, page, dev_gg, state, modules=None, reply=None):
     page.route("**/rest/radio-survey", lambda route: route.fulfill(json=answer)
                if route.request.method == "GET" else route.continue_())
     page.route(DISCOVERY_ROUTE, requested)
-    open_map(webui, page, settings=False)
+    open_map(webui, page)
     page.wait_for_timeout(500)
     return answer, sent
 
@@ -966,20 +1029,31 @@ def test_explanation_is_behind_the_info_icon(webui, page):
     page.keyboard.press("Escape")
 
 
-def test_page_fits_a_phone(webui, admin_credentials, detectors):
+def test_page_fits_a_phone(webui, admin_credentials, dev_gg, detectors):
     phone = webui.sign_in(*admin_credentials, width=390, height=844)
-    open_map(webui, phone)
+    # a link reported missing and a weak spot: the legend has its info icons
+    with_survey(webui, phone, dev_gg, [module(HALL, misses=[[int(ATTIC), SEEN]], rssi=-60, rssiTime=SEEN),
+                                       module(ATTIC, [(HALL, SEEN, BY_PROBE)])], line_test=True)
     phone.wait_for_timeout(5000)  # the notification about the connection is gone
     overflow = phone.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
     assert overflow <= 1, "the page scrolls sideways by %d px" % overflow
     box = phone.locator(MAP).bounding_box()
     assert box["width"] > 250 and box["height"] > 300
+    bar = phone.locator(TOOLBAR).bounding_box()
+    assert bar["x"] >= box["x"] and bar["x"] + bar["width"] <= box["x"] + box["width"] + 1, "the buttons wrap"
+    assert bar["height"] < box["height"] / 3, "and leave the map room"
+    # the tooltip of a button at the side of the map opens away from it: the map cuts off what is outside
+    unknown = tool(phone, "Unknown detectors")
+    unknown.hover()
+    phone.wait_for_timeout(300)
+    assert "tip-from-start" in unknown.locator("xpath=..").get_attribute("class")
+    phone.mouse.move(5, 5)
     tap(phone, HALL)
     phone.wait_for_timeout(500)
     stage, details = phone.locator(STAGE).bounding_box(), phone.locator(DETAILS).bounding_box()
     assert details["y"] >= stage["y"] + stage["height"], "on a phone the details follow the map"
     # an info text opens to the side that has room
-    for section, label in ((SETTINGS, "About locking the arrangement"), (LEGEND, "About links reported missing")):
+    for section, label in ((LEGEND, "About weak spots"), (LEGEND, "About links reported missing")):
         info(phone, section, label)
         box = phone.locator(INFO_TEXT).bounding_box()
         assert box["x"] >= 0 and box["x"] + box["width"] <= 390, "%s: %r" % (label, box)

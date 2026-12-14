@@ -28,10 +28,10 @@ The same exchange takes place during the commissioning of an alarm line and duri
 
 A line test asks every smoke detector of the line, so only a line test gives the whole picture. The other two sources add to it over time, one pair of smoke detectors at a time:
 
-- **Packets that are passed on.** Every status change, alarm or test a smoke detector sends is passed on by the smoke detectors of its line. The ones that received it from the sender itself say so in the packet, and the gateway takes from each of them that it hears the sender. This tells nothing about the other direction.
+- **Packets that are passed on.** Every status change, alarm or test a smoke detector sends is passed on by the smoke detectors of its line. The ones that received it from the sender itself say so in the packet, and the gateway takes from each of them that it hears the sender.
 - **Radio link supervision.** FM Pro X modules with [radio link supervision](device-management.md#radio-link-supervision) switched on check each other once a day. A smoke detector that misses another one reports it, and the link between the two is shown as [reported missing](#reported-missing). A smoke detector that still hears the missing one says so as well, which is a link like any other.
 
-A link stays in the survey once it was heard - a survey does not have to be repeated to keep it. The tooltip of a link on the map tells when it was last confirmed.
+A line test shows the links that came through; another line test can add more. A link stays in the survey once it was heard - a survey does not have to be repeated to keep it. The tooltip of a link on the map tells when it was last heard.
 
 !!! note "Old FM Basis / FM Pro modules"
     These modules do not answer a Signal Probe. How well the gateway hears them shows after a line test.
@@ -98,17 +98,18 @@ An alarm stops the discovery. The line test that runs cannot be ended during the
 
 If the gateway could not end a line test - it restarted during the test, for example - the bar and the result say so and offer **End the test now**. Otherwise the smoke detectors end it by themselves after about 15 minutes; [Stop Line Test](alarm-lines-management.md#stop-line-test) ends it as well.
 
-Below the controls the page names the alarm lines that had no line test yet.
+Above the map the page names the alarm lines that had no line test yet.
 
 ## The Map
 
 The gateway is in the centre. In the first arrangement the smoke detectors it hears form a ring around it. A smoke detector the gateway does not hear follows in the next ring, beside the smoke detector of its alarm line that passes its alarm on - the rings show how many steps an alarm takes to the gateway. Smoke detectors without a way to the gateway come last.
 
+The legend below the map names the signs that are on it:
+
 | Sign | Meaning |
 |------|---------|
 | Coloured line to the gateway | The gateway hears the smoke detector: green - well (-70 dBm or better), amber - fair (-70 to -80 dBm), red - weak (below -80 dBm). The value is written on the line. When the smoke detector told in a Signal Probe how well it hears the gateway, colour and value are those of the weaker direction; the tooltip names both |
-| Grey line | Two smoke detectors hear each other |
-| Dashed grey line with an arrow | Heard in this direction only: the smoke detector at the start of the arrow is heard by the one at its tip |
+| Grey line | Radio link between two smoke detectors |
 | Dashed red line with a cross | [Reported missing](#reported-missing): one of the two smoke detectors does not hear the other one any more |
 | Blue symbol | Registered detector |
 | Grey symbol | Unknown detector: a radio module in range that is not registered - of a neighbouring installation, for example |
@@ -116,33 +117,36 @@ The gateway is in the centre. In the first arrangement the smoke detectors it he
 | Red ring, exclamation mark | Detector with a fault (battery, smoke chamber, radio link...) |
 | Amber ring, warning triangle | [Weak spot](#weak-spots) |
 
-Move the pointer over a smoke detector or a line for its details. Click a smoke detector to select it: the rest of the map is dimmed, and the panel beside the map lists the smoke detectors it hears and is heard by. Each list folds away with a click on its title.
-
-A link heard in one direction only means two different things, and the details tell which. After a line test both smoke detectors have asked, so the missing direction is a "does not hear". A link taken from a packet that was passed on says nothing about the other direction: the details add *other direction not known*.
+Move the pointer over a smoke detector or a line for its details. Click a smoke detector to select it: the rest of the map is dimmed, and the panel beside the map lists the smoke detectors it has a radio link with. Each list folds away with a click on its title.
 
 ![A Selected Smoke Detector](../assets/images/software/gg-radio-survey-selected.png)
 
+### The Buttons on the Map
+
+The buttons in the upper left corner of the map choose what it shows. A button in colour is switched on; a tooltip names each one.
+
+| Button | |
+|--------|-|
+| :tabler-arrows-maximize: **Fit** | Show the whole map |
+| :tabler-restore: **Back to the rings** | Discard the places set by hand |
+| :tabler-chart-dots-3: **Map**, :tabler-table: **Matrix** | The view, see [The Matrix](#the-matrix) |
+| **Alarm line** | One alarm line or all of them. Each names its number of smoke detectors, unknown ones included |
+| :tabler-circle-dashed: **Unknown detectors** | Also show the radio modules that are not registered; the number on the button counts them |
+| :tabler-line: **Radio links** | Hide the links between smoke detectors to see the links of the gateway alone |
+| :tabler-alert-triangle: **Weak spots** | Mark the [weak spots](#weak-spots) |
+| :tabler-lock: **Lock** | Nothing can be dragged by mistake |
+
+To forget an unknown smoke detector, select it and click :tabler-trash: **Remove from the survey**; it comes back when it is heard again. When the map is empty only because the unknown smoke detectors are hidden, it says so and offers to show them.
+
 ### Arranging the Map
 
-Drag a smoke detector to where it belongs - by floor or by room, for example. The arrangement is stored in the gateway, so it is the same in every browser.
-
-- **Lock the arrangement** - nothing can be dragged by mistake
-- :tabler-arrows-maximize: **Fit** - show the whole map
-- :tabler-restore: **Back to the rings** - discard the places set by hand
-- Mouse wheel or pinch to zoom, drag the background to move the map
-
-### What Is Shown
-
-- **Alarm line** - one alarm line or all of them. Each names its number of smoke detectors, unknown ones included
-- **Unknown detectors** - also show the radio modules that are not registered. Select one and click :tabler-trash: **Remove from the survey** to forget it; it comes back when it is heard again. When the map is empty only because they are hidden, it says so and offers to show them
-- **Links between detectors** - hide them to see the links of the gateway alone
-- **Weak spots** - mark them
+Drag a smoke detector to where it belongs - by floor or by room, for example. The arrangement is stored in the gateway, so it is the same in every browser. Zoom with the mouse wheel or by pinching, and drag the background to move the map.
 
 ### Reported Missing { #reported-missing }
 
 With radio link supervision a smoke detector that does not receive the daily sign of life of another one reports it as missing. The map shows that report on the link between the two - a dashed red line with a cross - and the details of both smoke detectors name it: *Reported as missing* for the one that sent the report, *Reported missing by* for the other. The smoke detector that is missed shows the fault *Reported missing* as well, as in the [list of smoke detectors](device-management.md#radio-link-supervision).
 
-The report is about one direction of one link. The missing smoke detector may still be heard by others, and the map keeps those links.
+The report is about the link between these two. The missing smoke detector may still be heard by others, and the map keeps those links.
 
 The mark goes when a packet tells that the smoke detector is heard again by the one that reported it: an answer in a line test, a packet it passed on, or its confirmation in the supervision. After the cause is removed, a line test of the alarm line brings the map up to date.
 
@@ -157,7 +161,7 @@ An alarm is passed on from smoke detector to smoke detector within its alarm lin
 
 A weak spot is not a fault: as long as every smoke detector works, so does the line. It tells where a second path is missing - a smoke detector placed in between, or a better place for the gateway, removes it.
 
-Only links in both directions count - a link that is reported missing does not - and only alarm lines that were surveyed by a line test are judged: without one the gateway does not know which smoke detectors hear each other.
+A link that is reported missing does not count, and only alarm lines that were surveyed by a line test are judged: without one the gateway does not know which smoke detectors hear each other.
 
 ### How Often a Smoke Detector Asked
 
@@ -167,7 +171,7 @@ The number is known only for smoke detectors the gateway hears itself, and it is
 
 ## The Matrix
 
-**View > Matrix** shows the same data as a table: a row reads "this smoke detector hears the smoke detectors of the filled columns". The first column is the gateway with the signal strength. A framed light field is a link heard in this direction only, a red cross a smoke detector that the one of the row [reported missing](#reported-missing).
+:tabler-table: **Matrix** shows the same data as a table: a filled field is a radio link between the smoke detectors of its row and its column. The first column is the gateway with the signal strength. A red cross: the smoke detector of the row [reported](#reported-missing) the one of the column as missing.
 
 ![Matrix of the Radio Survey](../assets/images/software/gg-radio-survey-matrix.png)
 
