@@ -44,10 +44,10 @@ FOUND = module_of(900268)  # a made-up radio module of no smoke detector
 
 @pytest.fixture(autouse=True)
 def no_endless_wait():
-    """Now and then the page loses its browser process without a word, and a call to it waits for ever
-    (seen at the tests that write the survey themselves). After five minutes in one test the run says where
-    it waits (reports/hang-radio-survey-page.txt: the output of the run is captured) and ends - what it made
-    up on Dev-GG is removed by the next run."""
+    """A call to the page that does not return would wait for ever (page.evaluate has no time limit; it
+    happened while the map's elements were returned, see TAP). After five minutes in one test the run says
+    where it waits (reports/hang-radio-survey-page.txt: the output of the run is captured) and ends - what it
+    made up on Dev-GG is removed by the next run."""
     reports = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reports")
     os.makedirs(reports, exist_ok=True)
     with open(os.path.join(reports, "hang-radio-survey-page.txt"), "a") as note:
@@ -103,6 +103,18 @@ def open_map(webui, page, settings=True):
     page.wait_for_timeout(1000)
     if settings:
         open_settings(page)
+
+
+# Playwright copies the result of page.evaluate with every object it reaches. A cytoscape element reaches all of
+# the graph library, whose caches are arrays indexed by hash values: a few entries, but up to two billion long.
+# Copying one kept the page busy for seconds, now and then for good - so the calls on the map return plain
+# values only, and a tap returns nothing.
+TAP = "(id) => { const cy = %s; (id === null ? cy : cy.getElementById(id)).emit('tap'); }" % CY
+
+
+def tap(page, node=None):
+    """Click a smoke detector of the map (None: the background)."""
+    page.evaluate(TAP, node)
 
 
 def place_of(page, node):
@@ -248,12 +260,12 @@ def test_one_alarm_line_shows_its_smoke_detectors_only(webui, page):
 def test_selecting_a_smoke_detector_shows_its_details(webui, page):
     open_map(webui, page)
     assert page.locator(DETAILS).count() == 0, "nothing selected, nothing in the way"
-    page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
+    tap(page, HALL)
     page.wait_for_timeout(500)
     details = page.locator(DETAILS).inner_text()
     assert "Regression Survey Hall" in details and HALL in details
     assert page.evaluate(CY + ".nodes('.sel').length") == 1
-    page.evaluate(CY + ".emit('tap')")  # a click on the background
+    tap(page)  # a click on the background
     page.wait_for_timeout(400)
     assert page.locator(DETAILS).count() == 0
 
@@ -262,7 +274,7 @@ def test_details_float_on_the_map(webui, page):
     open_map(webui, page, settings=False)
     stage = page.locator(STAGE).bounding_box()
     assert stage["width"] > 950, "the map has the whole width"
-    page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
+    tap(page, HALL)
     page.wait_for_timeout(500)
     box = page.locator(DETAILS).bounding_box()
     assert page.locator(STAGE).bounding_box() == stage, "the map keeps its size"
@@ -354,14 +366,14 @@ def test_details_keep_clear_of_what_the_selection_highlights(webui, page, dev_gg
                                           {"sn": int(ATTIC), "x": -500, "y": 300}]})
     try:
         open_map(webui, page, settings=False)
-        page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
+        tap(page, HALL)
         page.wait_for_timeout(800)
         assert page.locator(DETAILS).get_attribute("data-place") not in (None, "top-right")
         assert page.evaluate(COVERED) == []
         stage, box = page.locator(STAGE).bounding_box(), page.locator(DETAILS).bounding_box()
         assert stage["x"] <= box["x"] and box["x"] + box["width"] <= stage["x"] + stage["width"]
         assert stage["y"] <= box["y"] and box["y"] + box["height"] <= stage["y"] + stage["height"], "inside the map"
-        page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, ATTIC)
+        tap(page, ATTIC)
         page.wait_for_timeout(900)
         assert page.evaluate(COVERED) == []
     finally:
@@ -382,7 +394,7 @@ def drag_details(page, dx, dy):
 
 def test_details_can_be_moved_by_hand(webui, page):
     open_map(webui, page, settings=False)
-    page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
+    tap(page, HALL)
     page.wait_for_timeout(800)
     details, stage = page.locator(DETAILS), page.locator(STAGE).bounding_box()
     before = details.bounding_box()
@@ -409,7 +421,7 @@ def test_details_can_be_moved_by_hand(webui, page):
     # closed and opened again: placed by the page
     page.get_by_role("button", name="Close the details").click()
     page.wait_for_timeout(400)
-    page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
+    tap(page, HALL)
     page.wait_for_timeout(800)
     assert details.get_attribute("data-place") not in (None, "manual")
 
@@ -512,7 +524,7 @@ def flagged(page):
 
 
 def select(page, node):
-    page.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, node)
+    tap(page, node)
     page.wait_for_timeout(500)
     return page.locator(DETAILS).inner_text()
 
@@ -963,7 +975,7 @@ def test_page_fits_a_phone(webui, admin_credentials, detectors):
     assert overflow <= 1, "the page scrolls sideways by %d px" % overflow
     box = phone.locator(MAP).bounding_box()
     assert box["width"] > 250 and box["height"] > 300
-    phone.evaluate("(id) => %s.getElementById(id).emit('tap')" % CY, HALL)
+    tap(phone, HALL)
     phone.wait_for_timeout(500)
     stage, details = phone.locator(STAGE).bounding_box(), phone.locator(DETAILS).bounding_box()
     assert details["y"] >= stage["y"] + stage["height"], "on a phone the details follow the map"
