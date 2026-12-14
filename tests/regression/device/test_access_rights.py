@@ -25,7 +25,7 @@ SIGNED_IN = [
 ADMIN = [
     "/rest/cc1101-pins", "/rest/cc1101/statistics", "/rest/cc1101/valid-pins", "/rest/gateway-devices/unreadable",
     "/rest/gateway-settings",
-    "/rest/haSettings",
+    "/rest/haConflicts", "/rest/haSettings",
     "/rest/listNetworks", "/rest/log/status", "/rest/logSettings", "/rest/ntpSettings", "/rest/packet-visualizer",
     "/rest/radio-survey", "/rest/wslogger/clients",
 ]

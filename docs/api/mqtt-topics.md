@@ -56,6 +56,22 @@ The broker notices a gateway that disappeared - no power, no WiFi - after one an
 
 The gateway supports [Home Assistant's MQTT Discovery protocol :material-open-in-new:](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery){ target=_blank } for automatic device integration.
 
+### Several Gateways: Separate Devices {#separate-devices}
+
+Smoke detectors and alarm lines are announced under their own ID - `genius-{device_id}` and `genius-alarmline-{line_id}` - as the sections below show them. Two gateways that have the same one announce it on the same discovery topics, with the same `unique_id` and device identifier, and Home Assistant follows the one that published last.
+
+With the option [*Separate devices for this gateway*](../setup/connections.md#several-gateways) a gateway adds its MAC address to what Home Assistant tells devices apart by:
+
+| | Shared (default) | Separate devices |
+|---|---|---|
+| Discovery topic | `{discovery_prefix}{component}/genius-{device_id}/{object_id}/config` | `{discovery_prefix}{component}/genius-{device_id}-{mac}/{object_id}/config` |
+| `unique_id` | `genius-{device_id}_{object_id}` | `genius-{device_id}-{mac}_{object_id}` |
+| `device.identifiers` | `["genius-{device_id}"]` | `["genius-{device_id}-{mac}"]` |
+| `default_entity_id` | only with *Update entity IDs when a detector's location changes* | always, starting with the Device Name of the gateway |
+| State and command topics (`~`) | `{main_base_topic}/genius-{device_id}` | the same |
+
+The same holds for `genius-alarmline-{line_id}`. `{mac}` is the MAC address of the gateway in twelve lower-case hex digits, as in its own device ID.
+
 ### Availability {#availability}
 
 Every discovery config - of the gateway, the smoke detectors and the alarm lines - refers to the [device status topic](#device-status-topic-lwt). While it says `offline`, Home Assistant shows the entity as *unavailable* instead of its last state. The config examples below do not repeat this block:

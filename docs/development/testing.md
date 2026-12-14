@@ -121,6 +121,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_value_tree.py` | The MQTT value tree: every value on a topic of its own, cleared when a detector goes, moved with its root |
 | `test_wslogger_clients.py` | The WebSocket logger lists its connected clients and what it sent them; it admits signed-in users and the logger token only |
 | `test_two_gateways.py` | Two gateways on one broker do not get in each other's way |
+| `test_ha_own_devices.py` | *Separate devices for this gateway*: the entries of the other form are cleared before the new ones are published, states stay on their topics, a restart keeps the form, leftovers of both forms are cleared; another gateway that announces the same smoke detector or alarm line is reported, the report is confirmed; Home Assistant has a device of the gateway and the entity IDs of before afterwards |
 | `test_ha_availability.py` | Home Assistant shows everything as unavailable while the gateway is offline, and as before once it is back |
 | `test_ha_controls.py` | The switches and the restart button of the gateway in Home Assistant |
 | `test_ha_settings_change.py` | Integration off and on, another discovery prefix, another device name - nothing of the old one stays behind |

@@ -6,8 +6,9 @@ import time
 
 from . import testdata
 
-_DEVICE = re.compile(r"/genius-(\d+)/")
-_LINE = re.compile(r"/genius-alarmline-(\d+)/")
+# In a discovery topic the id may carry the gateway ("Separate devices for this gateway"): genius-<id>-<mac>
+_DEVICE = re.compile(r"/genius-(\d+)(?:-[0-9a-f]{12})?/")
+_LINE = re.compile(r"/genius-alarmline-(\d+)(?:-[0-9a-f]{12})?/")
 
 
 def remove_test_data(dev_gg, ha, locations=(), pause=0.5):

@@ -3,6 +3,8 @@
 Smoke detectors and alarm lines are announced as genius-<id>, without the gateway: a detector both gateways
 have is one Home Assistant device, and it follows whichever gateway published last (seen on 2026-11-29 -
 Dev-GG had copies of Prod-GG's detectors, and the productive ones in Home Assistant read Dev-GG's states).
+A gateway with the option "Separate devices for this gateway" announces them as genius-<id>-<its MAC>: those
+are its own (test_ha_own_devices.py switches the option).
 """
 import json
 import re
@@ -13,7 +15,7 @@ from bench.cleanup import is_made_up
 
 pytestmark = pytest.mark.device
 
-SUB_DEVICE = re.compile(r"^homeassistant/[^/]+/(genius-(?:alarmline-)?\d+)/[^/]+/config$")
+SUB_DEVICE = re.compile(r"^homeassistant/[^/]+/(genius-(?:alarmline-)?\d+(?:-([0-9a-f]{12}))?)/[^/]+/config$")
 
 
 @pytest.fixture(scope="module")
@@ -37,7 +39,8 @@ def owner(config):
 
 @pytest.fixture(scope="module")
 def sub_devices(configs):
-    """genius-<id> / genius-alarmline-<id> -> MACs of the gateways that announce it."""
+    """genius-<id> / genius-alarmline-<id>, with -<mac> where a gateway announces it as its own -> MACs of the
+    gateways that announce it."""
     found = {}
     for topic, config in configs.items():
         m = SUB_DEVICE.match(topic)
@@ -48,6 +51,8 @@ def sub_devices(configs):
 
 @pytest.mark.bench
 def test_dev_gg_has_no_detector_or_line_of_prod_gg(dev_gg, prod_mac, sub_devices):
+    if dev_gg.get("/rest/haSettings").get("own_devices"):
+        pytest.skip("Dev-GG announces its detectors and lines as its own")
     ids = {"genius-%d" % d["id"] for d in dev_gg.devices()} | {"genius-alarmline-%d" % l["id"] for l in dev_gg.lines()}
     of_prod = sorted(i for i, owners in sub_devices.items() if prod_mac in owners)
     assert not ids & set(of_prod), "Dev-GG would take these over in Home Assistant - remove them from Dev-GG " \
@@ -57,6 +62,15 @@ def test_dev_gg_has_no_detector_or_line_of_prod_gg(dev_gg, prod_mac, sub_devices
 def test_every_sub_device_is_announced_by_one_gateway(sub_devices):
     shared = sorted(i for i, owners in sub_devices.items() if len(owners) > 1)
     assert shared == []
+
+
+def test_an_id_with_a_gateway_in_it_is_announced_by_that_gateway(configs):
+    for topic, config in configs.items():
+        named = SUB_DEVICE.match(topic)
+        if named and named.group(2):
+            assert owner(config) == named.group(2), topic
+            assert config["unique_id"].startswith(named.group(1) + "_"), topic
+            assert config["device"]["identifiers"] == [named.group(1)], topic
 
 
 def test_config_names_the_gateway_it_reads_from(configs):

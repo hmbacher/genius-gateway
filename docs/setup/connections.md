@@ -195,6 +195,28 @@ The option needs Home Assistant 2025.10 or newer, which introduced `default_enti
     - **Home Assistant does not confirm the rename.** MQTT discovery has no acknowledgement, so the gateway knows that the new IDs were sent, not that they were applied. The progress dialog therefore ends with *Sent to Home Assistant*.
     - **Home Assistant must be running.** The gateway can only tell whether the MQTT broker is reachable, not whether Home Assistant is listening. If a rename is sent while the broker is up but Home Assistant is down, Home Assistant misses the removal, finds the entities still registered when it starts again and keeps the old IDs. The gateway does not repeat the rename in this case. Use *Recreate entity IDs* on the device page in Home Assistant, or change the location once more.
 
+#### Several gateways on one Home Assistant {#several-gateways}
+
+A smoke detector or an alarm line is one device in Home Assistant, whichever gateway announces it. Two gateways that both have it registered - one per floor that both receive it, or a second gateway for tests - therefore write to the same Home Assistant device, and it shows what the gateway that announced it last receives. An alarm or a state only the other gateway receives does not arrive in Home Assistant.
+
+**The gateway tells when this happens.** While MQTT is connected, a gateway notices that another one announces one of its smoke detectors or alarm lines. The Home Assistant Integration card then names them and the other gateway, administrators get a notice in the web interface until one of them has confirmed it, and the [log](system.md#log) holds a warning.
+
+**Separate devices for this gateway**
+
+Opt-in, off by default. With the option on, the smoke detectors and alarm lines of this gateway are devices of their own in Home Assistant:
+
+- **A device per gateway.** A smoke detector that two gateways have appears twice, once below each gateway, and each of the two shows what its gateway receives.
+- **The entity IDs start with the Device Name of this gateway**, for example `sensor.genius_gateway_cellar_genius_plus_x_alarm_line` for a gateway named *Genius Gateway Cellar* - or `sensor.genius_gateway_cellar_living_room_alarm_line` with the option *Update entity IDs when a detector's location changes*. Give each gateway a Device Name of its own before switching the option on. The names shown in Home Assistant do not change.
+- **The MQTT topics of the states and commands stay as they are.** Only what the gateway announces to Home Assistant changes (see [Home Assistant Auto-Discovery](../api/mqtt-topics.md#separate-devices)).
+
+Switch it on at one of the gateways - at the one whose devices your automations do not use, a test gateway for example. The other gateway can keep the option off.
+
+!!! warning "Switching the option removes and re-creates the devices"
+    The gateway removes its smoke detectors and alarm lines from Home Assistant and announces them again in the other form. Home Assistant registers them as new entities: areas, names and entity IDs set for them there are lost, and automations, scripts and dashboards that use them must be updated. Switching the option off again brings back the entity IDs of before.
+
+!!! note "Afterwards: let the other gateway announce its devices again"
+    If the gateway you switch was the one Home Assistant followed for a shared smoke detector or alarm line, that device disappears from Home Assistant - the other gateway announced it earlier and does not know that it has to do so again. It does at its next MQTT connect: restart the other gateway, or apply its Home Assistant settings once.
+
 **Applying Changes**
 
 Click **Apply Settings** to save. Changes take effect immediately - if MQTT is connected, updated discovery messages are published automatically. Disabling the integration removes the device from Home Assistant immediately (see warning above).

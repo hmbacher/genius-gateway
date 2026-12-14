@@ -1287,10 +1287,13 @@ void HAService::_watchOnMessage(const char *topic, const char *payload)
             id.assign(start, stop != nullptr ? (size_t)(stop - start) : strlen(start));
         }
         // "~":"{prefix}{other device}/{sub-device}"
-        const char *tilde = strstr(payload, "\"~\":\"");
+        const char *tilde = strstr(payload, "\"~\"");
         if (tilde != nullptr)
+            for (tilde += 3; *tilde == ' ' || *tilde == ':';)
+                tilde++;
+        if (tilde != nullptr && *tilde == '"')
         {
-            tilde += 5;
+            tilde++;
             const char *quote = strchr(tilde, '"');
             std::string value(tilde, quote != nullptr ? (size_t)(quote - tilde) : strlen(tilde));
             const size_t last = value.rfind('/');

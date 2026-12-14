@@ -39,7 +39,8 @@ ADMIN_WRITES = [
 # Administrators only, without a body: harmless should one be wrongly accepted (nothing runs, nothing is open)
 ADMIN_ACTIONS = ["/rest/end-alarmblocking", "/rest/config-check-probe/stop", "/rest/config-check-probe/cancel",
                  "/rest/cc1101/rx", "/rest/migrations/retry", "/rest/gateway-devices/unreadable/acknowledge",
-                 "/rest/radio-survey/discovery/cancel", "/rest/radio-survey/discovery/dismiss"]
+                 "/rest/radio-survey/discovery/cancel", "/rest/radio-survey/discovery/dismiss",
+                 "/rest/haConflicts/acknowledge"]
 # Sent on their own below
 OWN_TESTS = ["/rest/gateway-devices/import/begin", "/rest/restart", "/rest/uploadFirmware"]
 # Never sent: why
