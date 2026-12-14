@@ -58,7 +58,7 @@ Authorization: Bearer <token>
 | `/rest/config-check-probe/stop` | POST | 🛡️ | Finish the running survey now and keep its results |
 | `/rest/config-check-probe/cancel` | POST | 🛡️ | Abort the running survey and discard its results |
 | `/rest/config-check-probe/discovered` | GET | 🔒 | Unregistered radio modules that answered the last survey |
-| `/rest/radio-survey` | GET | 🔒 | Radio survey: who hears whom, signal of the gateway, map |
+| `/rest/radio-survey` | GET | 🛡️ | Radio survey: who hears whom, signal of the gateway, map |
 | `/rest/radio-survey/discovery` | POST | 🛡️ | Start a discovery: Signal Probe, then line tests |
 | `/rest/radio-survey/discovery/lines` | POST | 🛡️ | The alarm lines a discovery tests after its Signal Probe |
 | `/rest/radio-survey/discovery/cancel` | POST | 🛡️ | End the discovery now |
@@ -665,7 +665,7 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
 
 #### `/rest/radio-survey`
 - **Method:** GET
-- **Auth:** 🔒 User
+- **Auth:** 🛡️ Admin
 - **Description:** The survey: radio modules, who hears whom, the arrangement of the map, the last line test of each alarm line and the discovery
 
 **Response:**

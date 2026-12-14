@@ -451,7 +451,7 @@ Progress and result of a [Signal Probe](http-api.md#signal-probe) survey
 ### `radio-survey`
 Progress of a discovery of the [Radio Survey](http-api.md#radio-survey), and changes of the survey
 
-**Trigger:** `phase` tells which:
+**Trigger:** For administrators only, like the HTTP endpoint: the subscription of another user is ignored. `phase` tells which:
 
 - `discovery` - A discovery ([`POST /rest/radio-survey/discovery`](http-api.md#restradio-surveydiscovery)) moved on. Sent at each step, every second during its Signal Probe and its line tests, every ten seconds while it waits for the choice of the alarm lines, and when it ends
 - `changed` - The survey changed - radio modules were heard, a line test of a discovery ended, or the survey was cleared. Sent at most once in two seconds and without further fields; read the survey with [`GET /rest/radio-survey`](http-api.md#restradio-survey). During a discovery only when one of its line tests ended

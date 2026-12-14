@@ -11,6 +11,7 @@ import time
 import pytest
 
 from bench import testdata
+from bench.events import EventStream
 from bench.simulator import is_made_up_module, module_of
 
 pytestmark = pytest.mark.device
@@ -97,9 +98,26 @@ def test_modules_are_well_formed(found):
     assert links <= found["limits"]["links"]
 
 
-def test_every_signed_in_user_reads_it(guest_gg, anonymous_gg):
-    assert guest_gg.request("GET", SURVEY).status_code == 200
+def test_only_an_administrator_reads_it(guest_gg, anonymous_gg):
+    """Like the page."""
+    assert guest_gg.request("GET", SURVEY).status_code in REFUSED
     assert anonymous_gg.request("GET", SURVEY).status_code in REFUSED
+
+
+def test_changes_are_reported_to_administrators_only(dev_gg, guest_gg, found):
+    """A place of a made-up module set and forgotten again: the survey changed, the event follows within
+    about two seconds - for the administrator, not for the other user, whose connection works otherwise."""
+    with EventStream(dev_gg, "radio-survey") as admin, EventStream(guest_gg, "radio-survey", "rssi") as guest:
+        time.sleep(1)  # both subscriptions are taken
+        t = time.time()
+        dev_gg.post(POSITIONS, {"positions": [{"sn": A, "x": 21, "y": 22}]})
+        assert dev_gg.post(FORGET, {"sn": A}) == {"success": True}
+        changed = admin.wait("radio-survey", since=t, timeout=10)
+        assert changed is not None and changed.data == {"phase": "changed"}
+        assert guest.wait("rssi", timeout=5) is not None, "the connection itself works"
+        time.sleep(1)
+        assert not guest.since(t, "radio-survey"), "reported to a user who is no administrator"
+    assert made_up_places(dev_gg) == {}
 
 
 # -- rights -------------------------------------------------------------------------------------------

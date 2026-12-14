@@ -31,7 +31,7 @@ The new page **Gateway > Radio Survey** shows the radio links of the installatio
 - **Weak spots**: a smoke detector other smoke detectors of its alarm line depend on - without it they lose the link to the rest of the line -, one without a link to its line, and one whose alarm does not reach the gateway are marked, for alarm lines that were surveyed by a line test. So is a smoke detector that asked three times or more who hears it during the line test: a radio module asks again until it gets an answer, and the gateway counts the questions
 - **Unknown smoke detectors**: radio modules in range that are not registered - of a neighbouring installation, for example - can be shown and removed. The alarm lines to choose from name their number of smoke detectors, unknown ones included
 - **Arrangement**: drag the smoke detectors to where they belong, by floor or room. The places are stored in the gateway and can be locked
-- The survey holds up to 128 radio modules and 2048 links and is kept over a restart. It is read with `GET /rest/radio-survey`; the discovery is run with `POST /rest/radio-survey/discovery`, and the event `radio-survey` reports its progress
+- The survey holds up to 128 radio modules and 2048 links and is kept over a restart. Like the page, it is for administrators: it is read with `GET /rest/radio-survey`, the discovery is run with `POST /rest/radio-survey/discovery`, and the event `radio-survey` reports its progress
 
 See **[Radio Survey](https://hmbacher.github.io/genius-gateway/features/radio-survey/)**.
 

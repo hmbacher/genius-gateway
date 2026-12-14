@@ -90,7 +90,7 @@ void RadioSurveyService::begin()
 
     _server->on(RADIO_SURVEY_PATH, HTTP_GET,
                 _securityManager->wrapRequest(std::bind(&RadioSurveyService::_handleGet, this, std::placeholders::_1),
-                                              AuthenticationPredicates::IS_AUTHENTICATED));
+                                              AuthenticationPredicates::IS_ADMIN));
     _server->on(RADIO_SURVEY_PATH_DISCOVERY, HTTP_POST,
                 _securityManager->wrapCallback(std::bind(&RadioSurveyService::_handleStartDiscovery, this, std::placeholders::_1, std::placeholders::_2),
                                                AuthenticationPredicates::IS_ADMIN));

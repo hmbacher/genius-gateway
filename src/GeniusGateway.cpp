@@ -130,7 +130,8 @@ void GeniusGateway::begin()
     _eventSocket->registerEvent(GATEWAY_EVENT_ALARM);
     _eventSocket->registerEvent(GATEWAY_EVENT_DEVICE_STATUS);
     _eventSocket->registerEvent(GATEWAY_EVENT_CONFIG_CHECK_PROBE);
-    _eventSocket->registerEvent(RADIO_SURVEY_EVENT);
+    // For administrators, like the survey itself (GET /rest/radio-survey)
+    _eventSocket->registerEvent(RADIO_SURVEY_EVENT, AuthenticationPredicates::IS_ADMIN);
 
     /* ConfigCheckProbe survey: mutex guarding the session state. The response window and
      * finalize run on the dedicated worker task created below. */

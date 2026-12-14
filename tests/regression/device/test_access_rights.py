@@ -17,7 +17,7 @@ SIGNED_IN = [
     "/rest/cc1101/state", "/rest/cc1101/status", "/rest/config-check-probe/discovered",
     "/rest/gateway-devices", "/rest/gateway-devices/runtime", "/rest/github-release", "/rest/log",
     "/rest/log/file", "/rest/migrations",
-    "/rest/mqttStatus", "/rest/ntpStatus", "/rest/radio-survey", "/rest/report-settings", "/rest/systemStatus",
+    "/rest/mqttStatus", "/rest/ntpStatus", "/rest/report-settings", "/rest/systemStatus",
     "/rest/verifyAuthorization", "/rest/wifiStatus", "/rest/wslogger",
 ]
 
@@ -27,7 +27,7 @@ ADMIN = [
     "/rest/gateway-settings",
     "/rest/haSettings",
     "/rest/listNetworks", "/rest/log/status", "/rest/logSettings", "/rest/ntpSettings", "/rest/packet-visualizer",
-    "/rest/wslogger/clients",
+    "/rest/radio-survey", "/rest/wslogger/clients",
 ]
 
 # Administrators only, and never read by the suite as administrator: they hold passwords or memory contents
