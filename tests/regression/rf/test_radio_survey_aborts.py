@@ -385,9 +385,21 @@ def test_restart_while_waiting_for_the_end_of_an_alarm_leaves_the_test_open(dev_
     assert d["step"] == "interrupted"
     assert answer["openTest"]["line"] == LINE and answer["openTest"]["code"] == CODE
     assert d["lines"][0]["started"] is True and d["lines"][0]["endSent"] is False
-    if dev_gg.device(ALARMING)["isAlarming"]:
-        refused = dev_gg.request("POST", END_TEST, json={"lineId": LINE})
-        assert refused.status_code == 409, "not during the alarm"
+
+    # The alarm lasts over the restart - for the gateway as a whole, too (up to 1.7.0 only for the detector)
+    assert dev_gg.device(ALARMING)["isAlarming"] is True, "the detector reports its alarm once: it is kept"
+    for path, body in ((END_TEST, {"lineId": LINE}), (DISCOVERY, {"lines": [LINE]}),
+                       (RADIO, {"on": False, "seconds": OFF_S})):
+        refused = dev_gg.request("POST", path, json=body)
+        assert (refused.status_code, refused.json().get("reason")) == (409, "A smoke detector is alarming."), path
+    boot, after = [], 0
+    for _ in range(100):  # the log is read in pieces
+        piece = dev_gg.get("/rest/log", params={"after": after})
+        boot += [line[3] for line in piece["lines"]]
+        after = piece["next"]
+        if not piece["more"]:
+            break
+    assert [text for text in boot if "were alarming before the restart" in text], "the start says so in the log"
     alarm(dev_gg, simulator, False)
     end_open_test(dev_gg, LINE)
     dev_gg.wait_settled()

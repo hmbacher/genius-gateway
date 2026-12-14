@@ -386,6 +386,13 @@ void GeniusDevicesService::begin()
     _updateStatusSummary();
     _syncRuntimeTable();
 
+    // An alarm that ran before the restart lasts: a smoke detector reports its alarm once, when it starts,
+    // so the gateway cannot hear whether it still runs. It ends with the end the detector reports, or by hand.
+    _updateAlarmingState();
+    if (_numAlarming > 0)
+        ESP_LOGW(GeniusDevices::TAG, "%lu smoke detector(s) were alarming before the restart; the alarm lasts until its end is heard or it is ended by hand.",
+                 (unsigned long)_numAlarming);
+
     /* Update alarming state and status summary after every device update */
     this->addUpdateHandler([&](const String &originId)
                            {
