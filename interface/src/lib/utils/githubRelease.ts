@@ -101,8 +101,19 @@ function escapeHtml(text: string): string {
 
 function inlineHtml(text: string): string {
 	return escapeHtml(text)
-		.replace(/`([^`]+)`/g, '<code>$1</code>')
-		.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+		.split(/(`[^`]+`)/)
+		.map((part) =>
+			part.length > 2 && part.startsWith('`')
+				? '<code>' + part.slice(1, -1) + '</code>'
+				: part
+						.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+						// Emphasis only around whole words, so that a name like sub_device_id stays as it is
+						.replace(
+							/(^|[\s(])([*_])([^\s*_](?:[^*_]*[^\s*_])?)\2(?=$|[\s).,;:!?])/g,
+							'$1<em>$3</em>'
+						)
+		)
+		.join('')
 		.replace(
 			/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
 			'<a class="link" href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
@@ -113,7 +124,7 @@ function inlineHtml(text: string): string {
  * One breaking change for display: its short form and the rest as HTML.
  *
  * Release notes start a breaking change with its short form in bold. The rest is shown with what
- * release notes use: paragraphs, lists, bold, code and links. Everything else stays text - the
+ * release notes use: paragraphs, lists, bold, italics, code and links. Everything else stays text - the
  * notes come from GitHub and are never taken as HTML.
  */
 export function breakingChangeHtml(markdown: string): { title: string; body: string } {

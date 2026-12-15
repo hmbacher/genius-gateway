@@ -21,7 +21,7 @@ SHOWN_IN_FULL = """el => { const b = el.getBoundingClientRect();
             [(b.left+b.right)/2,(b.top+b.bottom)/2]].every(([x,y]) => {
         const hit = document.elementFromPoint(x,y); return !!hit && el.contains(hit); }); }"""
 
-NINE = ("**Setting X was removed.** Use `setting_y` instead, see the "
+NINE = ("**Setting X was removed.** Use `setting_y` *instead* (not sub_device_id or a*b*c), see the "
         "[docs](https://example.org/docs?a=1&b=2).\n\n- first thing to do\n- second thing\n  that goes on")
 EIGHT_A = "**Devices are created anew in Home Assistant.**\nTheir entity IDs may change."
 EIGHT_B = "No short form here, and <img src=x onerror=\"window.hacked=1\"> stays text."
@@ -122,10 +122,12 @@ def test_update_shows_the_breaking_changes_of_the_release_and_of_those_it_skips(
     assert "from v%s to v1.9.0" % INSTALLED in intro
     assert dialog.locator("section[data-release='v1.8.0'] a").first.get_attribute("href").endswith("/v1.8.0")
 
-    # the notes are shown as what they are: bold short form, code, link, list - and never as HTML
+    # the notes are shown as what they are: bold short form, code, italics, link, list - and never as HTML
     nine = dialog.locator("section[data-release='v1.9.0'] [data-testid='breaking-change']")
     assert nine.locator("p.font-semibold").inner_text().strip() == "Setting X was removed."
     assert nine.locator("code").inner_text() == "setting_y"
+    assert nine.locator("em").all_inner_texts() == ["instead"], "italics around whole words only"
+    assert "sub_device_id or a*b*c" in nine.inner_text()
     link = nine.locator("a")
     assert (link.get_attribute("href"), link.get_attribute("target")) == ("https://example.org/docs?a=1&b=2", "_blank")
     assert [" ".join(t.split()) for t in nine.locator("li").all_inner_texts()] == \

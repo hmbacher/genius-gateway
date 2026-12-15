@@ -32,7 +32,7 @@ Breaking changes are GitHub alerts of the kind **CAUTION** in the section `## Up
 - **The first line starts with the short form in bold** - a sentence that says what changes. The dialog shows it as the heading of the block.
 - **CAUTION is used for nothing else.** Advice, hints and changes that break nothing are `[!WARNING]`, `[!IMPORTANT]` or `[!NOTE]`, as before.
 - **Short.** At most 2,000 characters per alert and eight alerts per release are taken over; the details belong in the docs, linked from the alert.
-- **Plain Markdown.** The dialog shows paragraphs, lists, **bold**, `code` and links. Everything else - tables, pictures, HTML - is shown as text.
+- **Plain Markdown.** The dialog shows paragraphs, lists, **bold**, *italics*, `code` and links. Everything else - tables, pictures, HTML - is shown as text.
 - **Not in the release of the next version again.** An update over several versions shows the alerts of all of them, one release after the other.
 
 Release notes that are published are not changed afterwards for this: v1.4.0 carries two such alerts, the other releases up to v1.7.0 none.
