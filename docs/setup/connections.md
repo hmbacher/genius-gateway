@@ -206,6 +206,8 @@ Several gateways can use one MQTT broker and one Home Assistant. Each gateway an
 
 **The gateway tells when this happens.** While MQTT is connected, a gateway notices that another one announces one of its smoke detectors or alarm lines. The Home Assistant Integration card then names them and the other gateway, administrators get a notice in the web interface until one of them has confirmed it, and the [log](system.md#log) holds a warning.
 
+![The Home Assistant Integration card reports another gateway](../assets/images/software/gg-connections-mqtt-ha-conflict.png)
+
 **Separate devices of this gateway**
 
 The report on the Home Assistant Integration card has this button. It gives the smoke detectors and alarm lines of this gateway devices of their own in Home Assistant, as a new gateway has them. Use it on one of the two gateways - on the one whose devices your automations do not use, a test gateway for example. The other gateway stays as it is.
