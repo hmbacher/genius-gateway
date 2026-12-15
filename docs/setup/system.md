@@ -332,6 +332,8 @@ By default only compatible assets are shown. If a release contains incompatible 
 
 Some releases change something that needs your attention: entities that Home Assistant creates anew, a setting that is gone, a step to do by hand. The release notes name each of these as a breaking change, and the gateway shows them before it updates.
 
+![Breaking changes before the update to v1.8.0](../assets/images/software/gg-system-firmware-breaking-dialog.png)
+
 - **In the list**: a release with breaking changes carries the icon :tabler-alert-octagon:{ style="color: #e53935" }. A click on it opens the release notes on GitHub.
 - **Before the update**: instead of the plain question, a dialog lists the breaking changes of the chosen release **and of every release the update skips** - an update from v1.6.2 to v1.9.0 shows those of v1.7.0, v1.8.0 and v1.9.0, oldest first, each with a link to its release notes. **Update** can only be clicked after the switch **I have read the breaking changes** is on.
 - **The update button of the header** asks the same way. If the gateway cannot fetch the release notes at that moment, the question says so - read the release notes on GitHub then.
