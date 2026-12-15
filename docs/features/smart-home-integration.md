@@ -273,6 +273,7 @@ The gateway includes automatic firmware update capability with Home Assistant in
 - **Automatic Version Checking** - Gateway checks for new releases. Until the first check after a start has succeeded, the entity is *unknown* - it does not read "up to date" before GitHub was asked
 - **Update Notification** - Home Assistant shows "Update Available" badge when new version is released. A release without a firmware file for the board of the gateway is not offered - there is nothing to install
 - **Release Notes** - Direct link to GitHub releases for changelog details
+- **Breaking Changes** - Home Assistant installs without a further question. If the update brings [breaking changes](../setup/system.md#breaking-changes) - in the latest release or in one it skips - the release summary of the entity names the versions: read their release notes first
 - **One-Click Installation** - Install updates directly from Home Assistant. The gateway only acts on the install command Home Assistant sends (`INSTALL`); any other message on the install topic and a retained one are ignored
 - **Progress Tracking** - Monitor installation progress via Home Assistant
 - **Automatic Restart** - Gateway restarts automatically after successful installation

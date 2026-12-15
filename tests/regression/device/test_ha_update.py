@@ -54,6 +54,12 @@ def test_update_state_names_firmware_and_latest_release(retained, release, dev_g
     assert state["release_url"].endswith("/releases/latest") and state["release_url"].startswith("https://github.com/")
     if release["name"]:
         assert state["title"] == release["name"], "the name of the release"
+    # Home Assistant installs without a further question: breaking changes are named in the summary
+    numbers = lambda version: tuple(int(n) for n in version.split("-")[0].split(".")[:3])  # noqa: E731
+    if numbers(release["version"]) > numbers(state["installed_version"]):
+        assert state["release_summary"] == "" or state["release_summary"].startswith("Contains breaking changes (v")
+    else:
+        assert state["release_summary"] == "", "no update to install: nothing to warn about"
 
 
 @pytest.mark.ha

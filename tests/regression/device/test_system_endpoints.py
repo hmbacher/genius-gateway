@@ -108,6 +108,23 @@ def test_all_releases_carry_only_firmware_files(dev_gg):
                for rel in releases), "the latest release has a file for this board"
 
 
+def test_all_releases_name_their_breaking_changes(dev_gg):
+    """What the release notes mark as a breaking change (an alert of the kind CAUTION) comes with the list,
+    one text per change, without the quote marks. v1.4.0 named two, v1.5.0 none - release notes that are
+    published stay as they are, so these two can be relied on."""
+    releases = {rel["tag_name"]: rel for rel in github.release(dev_gg, all_releases=True)["releases"]}
+    assert all(isinstance(rel["breaking"], list) and all(isinstance(text, str) and text for text in rel["breaking"])
+               for rel in releases.values()), "a list of texts for every release"
+    assert releases["v1.5.0"]["breaking"] == []
+    first, second = releases["v1.4.0"]["breaking"]
+    assert first.startswith("**The build target has changed from `seeed-xiao-esp32s3` to `gg-v1_0`.**")
+    assert "\n- **Original Genius Gateway hardware**" in first and "- **Fully custom hardware**" in first, \
+        "the list of the block, line by line"
+    assert second.startswith("With this build, the frontend needs to be manually reloaded")
+    assert not any(line.startswith(">") or "[!CAUTION]" in line for text in (first, second) for line in text.split("\n"))
+    assert "Export your smoke detectors" not in first + second, "the WARNING block before them is none"
+
+
 # -- WiFi --------------------------------------------------------------------------------------------------
 
 

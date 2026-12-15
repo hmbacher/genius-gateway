@@ -295,7 +295,7 @@ A persistent icon in the navigation bar shows the current firmware update status
 |------|---------|
 | :tabler-loader-2: | Checking for updates |
 | :tabler-cloud-check: | Firmware is up to date - click to re-check |
-| :tabler-refresh-alert: | Update available - click to install |
+| :tabler-refresh-alert: | Update available - click to install. [Breaking changes](#breaking-changes) are shown first |
 | :tabler-cloud-off:{ style="color: #ff9800" } | The check failed. The tooltip says why: the gateway cannot reach GitHub (check its internet connection), or GitHub's limit of requests is used up (try again at the time named) - click to re-check |
 
 A toast notification appears on a successful re-check only when triggered manually (not during the automatic hourly poll).
@@ -327,6 +327,19 @@ By default only compatible assets are shown. If a release contains incompatible 
     - For a **compatible** asset the dialog uses the standard warning style.
     - For an **incompatible** asset the dialog uses a red/error style and warns that the firmware was not built for this hardware variant.
 3. Click **Update** (or **Update anyway** for incompatible assets) to start the download. The device fetches the binary from GitHub, writes it to flash, and restarts automatically.
+
+#### Breaking Changes {#breaking-changes}
+
+Some releases change something that needs your attention: entities that Home Assistant creates anew, a setting that is gone, a step to do by hand. The release notes name each of these as a breaking change, and the gateway shows them before it updates.
+
+- **In the list**: a release with breaking changes carries the icon :tabler-alert-octagon:{ style="color: #e53935" }. A click on it opens the release notes on GitHub.
+- **Before the update**: instead of the plain question, a dialog lists the breaking changes of the chosen release **and of every release the update skips** - an update from v1.6.2 to v1.9.0 shows those of v1.7.0, v1.8.0 and v1.9.0, oldest first, each with a link to its release notes. **Update** can only be clicked after the switch **I have read the breaking changes** is on.
+- **The update button of the header** asks the same way. If the gateway cannot fetch the release notes at that moment, the question says so - read the release notes on GitHub then.
+- **Going back** to an older release shows no breaking changes; see [Going Back to an Older Firmware](#going-back-to-an-older-firmware).
+- **Home Assistant** installs an update without a further question. The update entity names the versions with breaking changes in its release summary: *Contains breaking changes (v1.8.0) - read the release notes before installing.*
+
+!!! warning "Not for uploaded files"
+    The gateway knows the breaking changes from the release notes on GitHub. For a firmware file that is [uploaded](#upload-firmware) it cannot tell which version the file holds and checks nothing - the confirmation dialog says so. Read the release notes of that version and of every version you skip first.
 
 ### :tabler-file-upload: Upload Firmware
 
@@ -362,7 +375,7 @@ To upload firmware manually:
 
 2. **Upload the firmware binary**:
     - Click **Choose File** and select the `.bin` file
-    - A confirmation dialog appears: "Are you sure you want to overwrite the existing firmware with a new one?"
+    - A confirmation dialog appears: "Are you sure you want to overwrite the existing firmware with a new one?" It also says that [breaking changes](#breaking-changes) are not checked for an uploaded file
     - Click **Upload** to confirm and begin the installation
 
 3. **Firmware Installation**:

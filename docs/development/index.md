@@ -22,6 +22,10 @@ How every log line of the application **and of its libraries** is in the firmwar
 
 How a release is tested: against a **real gateway** with a real broker, a real Home Assistant and a radio simulator, on the ways a user takes - REST, MQTT, the web interface in a browser, frames over the air, real upgrades from old releases. The concept, the stages, the safety rules that keep the tests away from a productive installation, and an overview of what every test file covers.
 
+### :tabler-alert-octagon: [Release Notes](release-notes.md)
+
+How release notes name **breaking changes** - one alert of the kind CAUTION per change - so that the gateway can show them before a firmware update: those of the chosen release and of every release the update skips.
+
 ### :tabler-layers-subtract: [Frontend Bundle Strategy](frontend-bundles.md)
 
 Why the SvelteKit frontend is built as a **single bundle** rather than split per route, and how heavy on-demand dependencies (currently pdfmake, ~1.9 MB) are kept out of that bundle by staging them as static assets and loading them via classic `<script>` tags on demand. The trade-off is concurrency vs. eager-load size - covered in detail with the ESP32-side reasoning.

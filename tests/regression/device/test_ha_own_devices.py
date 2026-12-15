@@ -222,8 +222,10 @@ def test_what_an_older_firmware_announced_goes_at_the_next_start__before_the_new
     announced = [m.time for m in messages if m.topic.endswith("/config") and m.payload
                  and any(node in m.topic for node in new_nodes)]
     assert min(announced) - max(cleared.values()) >= 2.5, "Home Assistant gets time to drop the old entities"
-    assert [m.topic for m in messages if m.topic.endswith("/config") and not m.payload and m.topic not in old] == [], \
-        "nothing else is cleared"
+    # (the gateway also clears topics of its own from before v1.6.0 at every start - not looked at here)
+    assert [m.topic for m in messages if m.topic.endswith("/config") and not m.payload and m.topic not in old
+            and ("/%s" % DETECTOR in m.topic or "/%s" % LINE_SUB in m.topic)] == [], \
+        "nothing else of the detector and the line is cleared - not the new ones, not another gateway's"
     retained = broker.retained(PREFIX + "#", 3)
     assert [t for t in old if retained.get(t)] == [], "nothing of the older firmware is left"
     assert [t for t in foreign if retained.get(t) != foreign[t]] == [], "what another gateway published is left alone"

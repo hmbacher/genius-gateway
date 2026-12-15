@@ -107,7 +107,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_log.py` | The log: its settings are for administrators and refuse wrong values; the level applies at once, to the libraries too; access tokens never reach it; guests read up to their level; new lines come as events; files and syslog server get their lines; full files drop the oldest, within their limits; lines that wait when the files are switched off are written, but not into files deleted meanwhile; a syslog server that is not found holds up nothing |
 | `test_token_end.py` | A new password ends the tokens of that user and closes its connections; a user created again does not inherit tokens |
 | `test_settings.py` | Settings over REST are checked by the firmware, not only by the page: MQTT topics, report settings, visualizer and logger settings |
-| `test_system_endpoints.py` | Status endpoints say what is true: system status, features, the release check and why it fails, WiFi, time, migrations, radio pins |
+| `test_system_endpoints.py` | Status endpoints say what is true: system status, features, the release check and why it fails, the breaking changes the release notes name, WiFi, time, migrations, radio pins |
 | `test_device_fields.py` | What the API keeps of a smoke detector: every field round-trips, odd values are handled, invalid ones refused |
 | `test_import.py` | The chunked import of the smoke detector list: replaces the list, one session at a time, abort, expiry |
 | `test_list_persistence.py` | What is on flash after the list changed - every kind of change, followed by a restart without a pause |
@@ -166,6 +166,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_users.py` | A user added, made administrator and deleted - role and tokens follow every change |
 | `test_jwt_secret.py` | The secret the tokens are signed with is changed: every old token stops working at once |
 | `test_release_check_messages.py` | A release check that fails says why: GitHub not reachable, or its request limit used up |
+| `test_breaking_changes.py` | Breaking changes before a firmware update, with made-up release lists: the icon per release and its link, the dialog with the changes of the chosen release and of those the update skips (not the installed one, older ones or pre-releases in between), the notes shown as text and never as HTML, no update before the switch is on, the plain question without breaking changes and when going back, the update button of the header, the warning for an uploaded file, the dialog at phone width |
 | `test_version_label.py` | The version of the firmware in the web interface, on every page |
 | `test_log_page.py` | The Log page: the lines of the gateway live, filters, the log settings, what a non-admin user reads |
 | `test_wslogger_page.py` | The WebSocket Logger page: the logger token generated, replaced and revoked |

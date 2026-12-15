@@ -408,3 +408,115 @@ bool GitHubReleaseService::isNewerVersion(const String &current, const String &l
     
     return false;
 }
+
+void GitHubReleaseService::breakingChanges(const char *notes, JsonArray out)
+{
+    if (notes == nullptr)
+        return;
+
+    static constexpr char MARK[] = "[!CAUTION]";
+    static constexpr size_t MARK_LEN = sizeof(MARK) - 1;
+    static constexpr size_t MAX_TEXT = 2000; // of one breaking change
+    static constexpr size_t MAX_COUNT = 8;   // per release
+
+    String text;
+    bool inAlert = false, previousQuoted = false;
+    auto flush = [&]()
+    {
+        text.trim();
+        if (inAlert && !text.isEmpty() && out.size() < MAX_COUNT)
+            out.add(text);
+        inAlert = false;
+        text = String();
+    };
+
+    for (const char *line = notes; *line != '\0';)
+    {
+        const char *end = strchr(line, '\n');
+        const char *next = end != nullptr ? end + 1 : line + strlen(line);
+        size_t len = (end != nullptr ? end : next) - line;
+        while (len > 0 && (line[len - 1] == '\r' || line[len - 1] == ' ' || line[len - 1] == '\t'))
+            len--;
+        const char *s = line;
+        while (len > 0 && *s == ' ')
+        {
+            s++;
+            len--;
+        }
+        const bool quoted = len > 0 && *s == '>';
+        if (quoted)
+        {
+            s++;
+            len--;
+            if (len > 0 && *s == ' ')
+            {
+                s++;
+                len--;
+            }
+            if (!previousQuoted)
+            {
+                // First line of a quote: only there the kind of an alert is named
+                flush();
+                inAlert = len >= MARK_LEN && strncasecmp(s, MARK, MARK_LEN) == 0;
+            }
+            else if (inAlert && text.length() + len < MAX_TEXT)
+            {
+                if (!text.isEmpty())
+                    text += '\n';
+                text.concat(s, len);
+            }
+        }
+        else
+        {
+            flush();
+        }
+        previousQuoted = quoted;
+        line = next;
+    }
+    flush();
+}
+
+bool GitHubReleaseService::queryBreakingVersions(
+    const String &repoOwner,
+    const String &repoName,
+    const String &userAgent,
+    const String &current,
+    const String &latest,
+    String &versions)
+{
+    versions = String();
+
+    String json;
+    if (!queryAllReleases(repoOwner, repoName, userAgent, false, json))
+        return false;
+
+    // Only the tags and the notes are kept of GitHub's answer
+    JsonDocument filter;
+    filter[0]["tag_name"] = true;
+    filter[0]["body"] = true;
+    filter[0]["draft"] = true;
+    JsonDocument doc;
+    DeserializationError error = deserializeJson(doc, json, DeserializationOption::Filter(filter));
+    json = String();
+    if (error)
+    {
+        ESP_LOGE(TAG, "Failed to parse GitHub releases JSON: %s", error.c_str());
+        return false;
+    }
+
+    // GitHub lists the newest release first
+    for (JsonVariant release : doc.as<JsonArray>())
+    {
+        String tag = release["tag_name"] | "";
+        String version = (tag.startsWith("v") || tag.startsWith("V")) ? tag.substring(1) : tag;
+        if (version.isEmpty() || (release["draft"] | false))
+            continue;
+        if (!isNewerVersion(current, version) || isNewerVersion(latest, version))
+            continue;
+        JsonDocument found;
+        breakingChanges(release["body"] | "", found.to<JsonArray>());
+        if (found.as<JsonArray>().size() != 0)
+            versions = versions.isEmpty() ? tag : tag + ", " + versions;
+    }
+    return true;
+}

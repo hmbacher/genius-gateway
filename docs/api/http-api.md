@@ -1882,6 +1882,9 @@ Returns all releases, each filtered to only their `.bin` assets. The response is
       "html_url": "https://github.com/owner/repo/releases/tag/1.2.0",
       "published_at": "2025-06-01T12:00:00Z",
       "prerelease": false,
+      "breaking": [
+        "**Setting X was removed.** Use setting Y instead."
+      ],
       "assets": [
         {
           "name": "Genius-Gateway_seeed-xiao-esp32s3_1-2-0.bin",
@@ -1892,6 +1895,8 @@ Returns all releases, each filtered to only their `.bin` assets. The response is
   ]
 }
 ```
+
+- `breaking` - The breaking changes the release notes name, one Markdown text per change; an empty list if there is none. They are the GitHub alerts of the kind CAUTION of the release notes, without the quote marks (see [Release Notes](../development/release-notes.md)). At most eight per release, each up to 2,000 characters. The web interface shows them before an update - those of the chosen release and of every release in between
 
 **Response (failure):**
 ```json

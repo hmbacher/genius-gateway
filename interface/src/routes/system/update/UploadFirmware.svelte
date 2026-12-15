@@ -178,7 +178,13 @@
 	function confirmBinUpload() {
 		modals.open(ConfirmDialog as unknown as ModalComponent<any>, {
 			title: 'Confirm Flashing the Device',
-			message: 'Are you sure you want to overwrite the existing firmware with a new one?',
+			message:
+				'Are you sure you want to overwrite the existing firmware with a new one?<br><br>' +
+				'<strong>Breaking changes are not checked for an uploaded file.</strong> ' +
+				(page.data.features.download_firmware
+					? 'They are only shown when a release is installed from the GitHub Firmware Manager. '
+					: '') +
+				'Read the release notes of this version and of every version you skip first.',
 			labels: {
 				cancel: { label: 'Abort', icon: Cancel },
 				confirm: { label: 'Upload', icon: OTA }

@@ -122,6 +122,36 @@ public:
      */
     static bool isNewerVersion(const String &current, const String &latest);
 
+    /**
+     * @brief The breaking changes a release names in its notes
+     *
+     * A breaking change is written as a GitHub alert of the kind CAUTION - a quote whose first
+     * line is "> [!CAUTION]" -, one alert per breaking change, and that kind of alert is used for
+     * nothing else. Each alert found is added to `out` as a string: its Markdown text without
+     * the quote marks and without the line that names the kind.
+     *
+     * @param notes Body of the release (Markdown), may be nullptr
+     * @param out Array the texts are added to
+     */
+    static void breakingChanges(const char *notes, JsonArray out);
+
+    /**
+     * @brief The releases after `current` up to `latest` that name breaking changes
+     *
+     * An update skips the releases in between, and their breaking changes apply all the same.
+     * Queries all releases once.
+     *
+     * @param versions Output: their tags, oldest first, separated by ", " - empty if there is none
+     * @return false if the query failed
+     */
+    static bool queryBreakingVersions(
+        const String &repoOwner,
+        const String &repoName,
+        const String &userAgent,
+        const String &current,
+        const String &latest,
+        String &versions);
+
 private:
     static constexpr const char *TAG = "GitHubRelease";
     static constexpr const char *GITHUB_API_RELEASES_LATEST_URL = "https://api.github.com/repos/%s/%s/releases/latest";

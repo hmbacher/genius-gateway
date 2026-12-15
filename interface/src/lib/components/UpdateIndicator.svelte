@@ -4,7 +4,12 @@
 	import type { ModalComponent } from 'svelte-modals';
 	import { user } from '$lib/stores/user';
 	import { notifications } from '$lib/components/toasts/notifications';
-	import { githubFailureText } from '$lib/utils/githubRelease';
+	import {
+		githubFailureText,
+		breakingChangesBetween,
+		type BreakingRelease
+	} from '$lib/utils/githubRelease';
+	import BreakingChangesDialog from '$lib/components/BreakingChangesDialog.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import Firmware from '~icons/tabler/refresh-alert';
 	import Cancel from '~icons/tabler/x';
@@ -126,10 +131,61 @@
 		}
 	});
 
-	function confirmGithubUpdate(url: string) {
+	/**
+	 * The breaking changes the update to the latest release brings - its own and those of the
+	 * releases it skips. null if the releases could not be fetched.
+	 */
+	async function getBreakingChanges(): Promise<BreakingRelease[] | null> {
+		try {
+			const response = await fetch('/rest/github-release?all=true', {
+				method: 'GET',
+				headers: {
+					Authorization: page.data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic',
+					'Content-Type': 'application/json'
+				}
+			});
+			if (!response.ok) return null;
+			const results = await response.json();
+			if (results.success === false || !Array.isArray(results.releases)) return null;
+			const latest = results.releases.find(
+				(release: { tag_name: string }) => release.tag_name.replace(/^v/i, '') === firmwareVersion
+			);
+			if (!latest) return null;
+			return breakingChangesBetween(results.releases, $firmware.currentVersion, latest.tag_name);
+		} catch (error) {
+			console.error('Release notes check error:', error);
+			return null;
+		}
+	}
+
+	async function confirmGithubUpdate(url: string) {
+		loading = true;
+		const breaking = await getBreakingChanges();
+		loading = false;
+
+		if (breaking && breaking.length > 0) {
+			modals.open(BreakingChangesDialog as unknown as ModalComponent<any>, {
+				from: $firmware.currentVersion,
+				to: firmwareVersion,
+				releases: breaking,
+				onConfirm: () => {
+					modals.close();
+					postGithubDownload(url);
+					modals.open(FirmwareUpdateDialog, {
+						title: 'Downloading Firmware'
+					});
+				}
+			});
+			return;
+		}
+
 		modals.open(ConfirmDialog as unknown as ModalComponent<any>, {
 			title: 'Confirm flashing new firmware to the device',
-			message: 'Are you sure you want to overwrite the existing firmware with a new one?',
+			message:
+				'Are you sure you want to overwrite the existing firmware with a new one?' +
+				(breaking === null
+					? '<br><br><strong>The release notes could not be checked for breaking changes.</strong> Read them before you update.'
+					: ''),
 			labels: {
 				cancel: { label: 'Abort', icon: Cancel },
 				confirm: { label: 'Update', icon: CloudDown }

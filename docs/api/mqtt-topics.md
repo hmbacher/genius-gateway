@@ -654,7 +654,8 @@ When update is available:
   "installed_version": "1.1.0",
   "latest_version": "1.2.0",
   "title": "Genius Gateway Firmware 1.2.0",
-  "release_url": "https://github.com/hmbacher/genius-gateway/releases/latest"
+  "release_url": "https://github.com/hmbacher/genius-gateway/releases/latest",
+  "release_summary": "Contains breaking changes (v1.2.0) - read the release notes before installing."
 }
 ```
 
@@ -664,6 +665,7 @@ When update is available:
 - `latest_version` - Latest available firmware version from GitHub releases
 - `title` - Human-readable update title
 - `release_url` - URL to GitHub releases page
+- `release_summary` - Names the versions with [breaking changes](../setup/system.md#breaking-changes) the update brings - the latest release and those it skips; empty if there are none or no update is available. Home Assistant shows it next to the install button
 
 **Command Topic:** `{discovery_prefix}{gateway_device_id}/update/install`
 

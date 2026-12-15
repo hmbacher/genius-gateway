@@ -97,6 +97,10 @@ esp_err_t GitHubReleaseEndpoint::handleGitHubRelease(PsychicRequest *request)
                             filteredRelease["html_url"]     = release["html_url"];
                             filteredRelease["published_at"] = release["published_at"];
                             filteredRelease["prerelease"]   = release["prerelease"];
+                            // What the release notes name as breaking changes - shown before an
+                            // update that installs or skips this release
+                            GitHubReleaseService::breakingChanges(release["body"] | "",
+                                                                  filteredRelease["breaking"].to<JsonArray>());
                             filteredAssets = filteredRelease["assets"].to<JsonArray>();
                             hasAnyBin = true;
                         }
