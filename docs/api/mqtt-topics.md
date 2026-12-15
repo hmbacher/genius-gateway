@@ -70,7 +70,7 @@ A gateway announces its smoke detectors and alarm lines with its own MAC address
 `{mac}` is the MAC address of the gateway in twelve lower-case hex digits, as in its own device ID. The entity IDs do not carry it: Home Assistant builds them from the names, or takes the `default_entity_id` sent with *Update entity IDs when a detector's location changes*.
 
 !!! warning "Changed in v1.8.0"
-    Up to v1.7.0 the discovery topic, the `unique_id` and the device identifier carried no MAC address: `genius-{device_id}` and `genius-alarmline-{line_id}`. At its first MQTT connect with v1.8.0 a gateway clears the discovery messages it published in that form - those that point to its own base topic, none of another gateway -, waits three seconds for Home Assistant to drop the devices and publishes them in the form above. The state and command topics did not change.
+    Up to v1.7.0 the discovery topic, the `unique_id` and the device identifier carried no MAC address: `genius-{device_id}` and `genius-alarmline-{line_id}`. At its first MQTT connect after every start a gateway looks for discovery messages it published in that form - those that point to its own base topic, none of another gateway. If there are any - after the update, or after an older firmware ran in between - it clears them, waits three seconds for Home Assistant to drop the devices and publishes them in the form above. The state and command topics did not change.
 
 ### Availability {#availability}
 

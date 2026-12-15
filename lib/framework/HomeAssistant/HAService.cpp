@@ -797,10 +797,10 @@ void HAService::publishAll()
     ESP_LOGI(TAG, "Publishing all HA entities (%d callbacks, main+%d sub-devices)",
              (int)callbackIds.size(), (int)subDevices.size());
 
-    // v1.8.0 id switch of the sub-devices (once): their configs under the ids of before go first.
-    // Until then none of their configs is published (HADevice::publishConfig()). Without a
-    // sub-device there is nothing to clear and nothing that waits: the first one that is added
-    // asks for this run again (addSubDevice()).
+    // v1.8.0 ids of the sub-devices (once after every start): their configs under the ids of
+    // before go first. Until then none of their configs is published (HADevice::publishConfig()).
+    // Without a sub-device there is nothing to clear and nothing that waits: the first one that
+    // is added asks for this run again (addSubDevice()).
     if (_subIdSwitchPending && !subDevices.empty() && !_retireOldSubDeviceIds())
         return; // connection lost: the next run takes it up
 
@@ -870,7 +870,7 @@ void HAService::publishAll()
     if (_mainUniqueIdSwitchPending && _mqttClient != nullptr && _mqttClient->connected())
     {
         _mainUniqueIdSwitchPending = false;
-        _storeIdentityState();
+        _storeMainUniqueIdSwitched();
         ESP_LOGI(TAG, "Entities of the main device published with their v1.6.1 unique IDs");
     }
 }
@@ -1081,23 +1081,18 @@ String HAService::uniqueIdPrefix(const String &deviceId) const
 void HAService::_loadMainUniqueIdState()
 {
     _mainUniqueIdSwitchPending = true;
-    _subIdSwitchPending = true;
     File file = ESPFS.open(MAIN_UNIQUE_ID_FILE, "r");
     if (!file)
         return;
 
     JsonDocument doc;
-    if (deserializeJson(doc, file) == DeserializationError::Ok)
-    {
-        if ((doc["main_unique_id_scheme"] | 0) >= MAIN_UNIQUE_ID_SCHEME)
-            _mainUniqueIdSwitchPending = false;
-        if ((doc["sub_device_id_scheme"] | 0) >= SUB_DEVICE_ID_SCHEME)
-            _subIdSwitchPending = false;
-    }
+    if (deserializeJson(doc, file) == DeserializationError::Ok &&
+        (doc["main_unique_id_scheme"] | 0) >= MAIN_UNIQUE_ID_SCHEME)
+        _mainUniqueIdSwitchPending = false;
     file.close();
 }
 
-void HAService::_storeIdentityState()
+void HAService::_storeMainUniqueIdSwitched()
 {
     File file = ESPFS.open(MAIN_UNIQUE_ID_FILE, "w");
     if (!file)
@@ -1107,8 +1102,7 @@ void HAService::_storeIdentityState()
     }
 
     JsonDocument doc;
-    doc["main_unique_id_scheme"] = _mainUniqueIdSwitchPending ? 0 : MAIN_UNIQUE_ID_SCHEME;
-    doc["sub_device_id_scheme"] = _subIdSwitchPending.load() ? 0 : SUB_DEVICE_ID_SCHEME;
+    doc["main_unique_id_scheme"] = MAIN_UNIQUE_ID_SCHEME;
     serializeJson(doc, file);
     file.close();
 }
@@ -1133,7 +1127,7 @@ bool HAService::_retireOldSubDeviceIds()
                 ids.emplace_back(dev->getDeviceId().c_str());
     }
     _ensureMessageCallback();
-    ESP_LOGI(TAG, "The sub-devices get the id of this device appended in Home Assistant: clearing their entries under the ids of before");
+    ESP_LOGI(TAG, "Looking for entries of the %u sub-devices in Home Assistant under their ids of v1.7.0 and before", (unsigned)ids.size());
 
     // Wildcards in a prefix would subscribe to more than the configs of the sub-devices
     const bool searchable = base.indexOf('#') < 0 && base.indexOf('+') < 0 && !discoveryPrefix.isEmpty() &&
@@ -1212,8 +1206,8 @@ bool HAService::_retireOldSubDeviceIds()
     }
     if (!isReady())
         return false;
+    // Not recorded: the next start looks again, as an older version may have run in between
     _subIdSwitchPending = false;
-    _storeIdentityState();
     return true;
 }
 

@@ -383,8 +383,11 @@ To upload firmware manually:
 
 ### Going Back to an Older Firmware
 
-An older firmware can be installed the same way as a newer one. One thing to know when going back to **v1.6.2 or older**:
+An older firmware can be installed the same way as a newer one. Two things to know:
 
+**Going back to v1.7.0 or older - Home Assistant.** From v1.8.0 on a gateway announces its smoke detectors and alarm lines to Home Assistant [under IDs of its own](connections.md#several-gateways). An older firmware announces them under the IDs of before and does not remove those of v1.8.0: while it runs, every smoke detector and alarm line is in Home Assistant twice, both with the same values, and the entity IDs of the ones the older firmware announced end with `_2`. After updating again the gateway removes what the older firmware announced by itself, at its first MQTT connect, and the devices of v1.8.0 go on as they were. Do not delete them in Home Assistant meanwhile - they would be created anew after the update, with the settings made for them in Home Assistant lost.
+
+**Going back to v1.6.2 or older - the device list.**
 Newer versions store every smoke detector in a file of its own; up to v1.6.2 the device list was a single file. The update leaves that single file where it is and never changes it again. An older firmware therefore finds the smoke detectors **as they were on the day of the update** - detectors added later are missing, and changes made since (locations, status, activity log) are not there.
 
 To take the current list along, [export the smoke detectors](../features/device-management.md#exporting-configuration) before going back and import the file afterwards.

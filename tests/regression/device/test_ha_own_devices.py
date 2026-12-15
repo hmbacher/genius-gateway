@@ -4,8 +4,9 @@ Up to v1.7.0 smoke detectors and alarm lines were announced as genius-<id> / gen
 that had the same one shared its Home Assistant device, and it followed whichever published last. From v1.8.0
 on a gateway announces them as genius-<id>-<its MAC> - node of the discovery topics, device identifier and
 start of the unique ids. The topics the states are published on are as before, below the gateway. A gateway
-that comes from v1.7.0 clears its entries under the ids of before once, at its first connect; that is tried
-for real in the upgrade stage (upgrade/test_upgrade.py) - a gateway cannot be told to do it again.
+clears its entries under the ids of before at its first connect after every start - it keeps no record of
+it, as an older firmware may have run in between. Here such entries are planted; the upgrade stage
+(upgrade/test_upgrade.py) tries it with a real v1.7.0.
 
 The broker part runs below gg-test/, where Dev-GG's discovery prefix is moved (as in test_ha_leftovers.py):
 the configs "of another gateway" are planted there, and Home Assistant never sees them. The Home Assistant
@@ -187,6 +188,45 @@ def test_a_restart_changes_nothing_and_leftovers_of_both_forms_are_cleared(dev_g
     retained = broker.retained(PREFIX + "#", 3)
     assert [t for t in {**elsewhere, **foreign} if not retained.get(t)] == [], \
         "what another gateway published is left alone"
+    for sub, configs in own.items():
+        assert configs_of(broker, PREFIX, sub + "-" + mac) == configs, "%s is announced as before the restart" % sub
+
+
+def test_what_an_older_firmware_announced_goes_at_the_next_start__before_the_new_ones_come(dev_gg, broker, bench):
+    """Back to v1.7.0 and on to v1.8.0 again: v1.7.0 announced the smoke detectors and alarm lines under its
+    ids, next to those of v1.8.0. The gateway looks for them after every start, clears them first and
+    announces its own a few seconds later, so that Home Assistant has dropped the old entities by then."""
+    mac, own, foreign = bench["mac"], bench["own"], bench["foreign"]
+    assert own and foreign, "needs the tests before"
+    old = {}
+    for sub, configs in own.items():
+        for (component, obj), config in configs.items():
+            topic = PREFIX + "%s/%s/%s/config" % (component, sub, obj)
+            if topic not in foreign:  # those are another gateway's
+                old[topic] = json.dumps(config, separators=(",", ":")).replace(sub + "-" + mac, sub)
+    assert len(old) >= 4 and all(json.loads(p)["device"]["identifiers"][0] in (DETECTOR, LINE_SUB) for p in old.values())
+    broker.plant(old)
+
+    new_nodes = ("/%s/" % haid.detector(DEVICE), "/%s/" % haid.line(LINE))
+    with broker.watch(PREFIX + "#") as watch:
+        time.sleep(4)
+        started = time.time()
+        dev_gg.restart()
+        assert wait(lambda: [m for m in watch.since(started) if new_nodes[0] in m.topic and m.payload], 120), \
+            "the detector is published with the id of this gateway after the restart"
+        bench["restarts"].append((started, time.time()))
+        time.sleep(15)  # all of them, and the search for leftovers
+        messages = watch.since(started)
+    cleared = {m.topic: m.time for m in messages if m.topic in old and not m.payload}
+    assert sorted(set(old) - set(cleared)) == [], "not cleared"
+    announced = [m.time for m in messages if m.topic.endswith("/config") and m.payload
+                 and any(node in m.topic for node in new_nodes)]
+    assert min(announced) - max(cleared.values()) >= 2.5, "Home Assistant gets time to drop the old entities"
+    assert [m.topic for m in messages if m.topic.endswith("/config") and not m.payload and m.topic not in old] == [], \
+        "nothing else is cleared"
+    retained = broker.retained(PREFIX + "#", 3)
+    assert [t for t in old if retained.get(t)] == [], "nothing of the older firmware is left"
+    assert [t for t in foreign if retained.get(t) != foreign[t]] == [], "what another gateway published is left alone"
     for sub, configs in own.items():
         assert configs_of(broker, PREFIX, sub + "-" + mac) == configs, "%s is announced as before the restart" % sub
 

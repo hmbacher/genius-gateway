@@ -177,19 +177,20 @@ public:
      * published. The entity IDs are not part of this - Home Assistant numbers those that are
      * taken. The state and command topics are below the base topic of this device anyway.
      *
-     * Up to v1.7.0 a sub-device had its plain id here. The first publishAll() of a later version
+     * Up to v1.7.0 a sub-device had its plain id here. The first publishAll() after every start
      * clears the discovery configs under those ids, as far as they point to this device, lets
-     * Home Assistant drop them, and publishes everything anew (recorded, so it happens once).
-     * Home Assistant creates the devices and entities again - what the user set for them there
-     * is lost.
+     * Home Assistant drop them, and publishes everything. Home Assistant creates the devices and
+     * entities again - what the user set for them there is lost. Nothing is recorded about it:
+     * after a start with nothing under those ids the step finds nothing and changes nothing, and
+     * what an older version published meanwhile (the user went back and forth) is cleared again.
      */
     String discoveryId(const String &deviceId) const;
 
     /**
      * @brief True while the configs of the sub-devices must not be published
      *
-     * Until their entries under the ids of v1.7.0 and before are cleared (see discoveryId()).
-     * Their states go out as usual.
+     * After every start, until their entries under the ids of v1.7.0 and before are looked for
+     * and cleared (see discoveryId()). Their states go out as usual.
      */
     bool subDeviceConfigsHeld() const { return _subIdSwitchPending.load(); }
 
@@ -639,20 +640,18 @@ private:
     /// First pass of the unique_id switch: clear every config of the main device, then pause
     void _clearMainDeviceConfigs(const std::vector<CallbackId> &callbackIds);
 
-    /// Read from MAIN_UNIQUE_ID_FILE whether the main device's entities already use their v1.6.1
-    /// unique IDs, and whether the sub-devices were switched to their v1.8.0 ids
+    /// Read from MAIN_UNIQUE_ID_FILE whether the main device's entities already use their v1.6.1 unique IDs
     void _loadMainUniqueIdState();
 
-    /// Record the unique_id scheme of the main device and the id scheme of the sub-devices
-    void _storeIdentityState();
+    /// Record that the main device's entities were published with their v1.6.1 unique IDs
+    void _storeMainUniqueIdSwitched();
 
     // Ids of the sub-devices towards Home Assistant (see discoveryId()). v1.8.0 appended the id of
-    // this device. Until that switch is recorded in MAIN_UNIQUE_ID_FILE, the configs under the
-    // ids of before are cleared once, right before everything is published.
-    static constexpr int SUB_DEVICE_ID_SCHEME = 1; ///< Value of "sub_device_id_scheme" once switched
+    // this device. The configs under the ids of before are looked for and cleared after every
+    // start, right before everything is published for the first time: true until that is done.
     std::atomic<bool> _subIdSwitchPending{true};
     std::string _idSuffix;                         ///< "-<unique id of this device>": what the id of a sub-device ends with
-    std::vector<std::string> _retireAlso;          ///< Sub-devices removed while the switch is pending (registry lock)
+    std::vector<std::string> _retireAlso;          ///< Sub-devices removed while that is pending (registry lock)
 
     /// Sub-devices whose configs under the ids of before are looked up at once
     static constexpr size_t SUB_ID_SWITCH_CHUNK = 8;
@@ -668,7 +667,7 @@ private:
     /**
      * Clear the discovery configs of the sub-devices under the ids of v1.7.0 and before, as far
      * as they point to this device, and give Home Assistant time to drop them.
-     * @return true when done (recorded); false if the connection was lost meanwhile
+     * @return true when done; false if the connection was lost meanwhile
      */
     bool _retireOldSubDeviceIds();
 

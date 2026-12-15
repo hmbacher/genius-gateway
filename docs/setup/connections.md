@@ -202,7 +202,7 @@ Several gateways can use one MQTT broker and one Home Assistant. Each gateway an
 !!! warning "The update to v1.8.0 re-creates the smoke detectors and alarm lines in Home Assistant"
     Up to v1.7.0 a smoke detector or an alarm line was one device in Home Assistant, whichever gateway announced it. If two gateways had the same one, Home Assistant showed what the gateway that announced it last received, and an alarm only the other gateway received did not arrive there. From v1.8.0 on every gateway announces them with its MAC address in their IDs (see [Home Assistant Auto-Discovery](../api/mqtt-topics.md#sub-device-ids)).
 
-    At its first MQTT connect after the update the gateway removes its smoke detectors and alarm lines from Home Assistant and announces them again a few seconds later. This happens once and by itself, on every gateway, also if it is the only one. The gateway device and its own entities are not touched.
+    At its first MQTT connect after the update the gateway removes its smoke detectors and alarm lines from Home Assistant and announces them again a few seconds later. This happens by itself, on every gateway, also if it is the only one. The gateway device and its own entities are not touched.
 
     - **Kept:** the entity IDs - Home Assistant gives the new entities the IDs of the removed ones - and with them the recorded history and the automations, scripts and dashboards that use entity IDs. The MQTT topics of the states and commands are the same as before.
     - **Lost:** what was set for these devices and entities in Home Assistant itself: a name or an entity ID changed there, another area, labels, an icon, entities that were disabled or hidden.
@@ -211,6 +211,8 @@ Several gateways can use one MQTT broker and one Home Assistant. Each gateway an
     **Home Assistant must be running and connected to the broker during the update.** If it is not, it misses the removal, keeps the old devices and gives the entities of the new ones IDs that end with `_2`. In that case delete the old devices in Home Assistant and use *Recreate entity IDs* on the new ones.
 
     If two gateways had the same smoke detector or alarm line, the gateway Home Assistant followed for it keeps the entity IDs and the other one gets those with `_2`. Update all gateways on the broker: a gateway that stays on v1.7.0 announces such a device again only at its next MQTT connect.
+
+    Going back to v1.7.0 or older is covered in [Going Back to an Older Firmware](system.md#going-back-to-an-older-firmware).
 
 #### Related Documentation
 
