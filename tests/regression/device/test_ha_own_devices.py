@@ -29,7 +29,7 @@ PREFIX = TEST_PREFIX + "own-devices/"
 DEVICE, LATER, GHOST = 900227, 900228, 900229
 LINE = testdata.TEST_LINE + 8
 LOCATION, LATER_LOCATION, LINE_NAME = "Regression Own Ids", "Regression Own Ids Later", "Regression own ids line"
-OTHER_MAC = "decaf00000002"
+OTHER_MAC = "decaf0000002"
 OTHER_GATEWAY = "genius-gateway-" + OTHER_MAC
 # The names of the state topics, and the ids of v1.7.0
 DETECTOR, LINE_SUB = haid.old_detector(DEVICE), haid.old_line(LINE)

@@ -308,8 +308,11 @@ def test_entity_ids__gateway_only_known_from_the_old_release(history, upgrade):
 
 
 @pytest.mark.ha
-def test_entity_ids__smoke_detectors_and_alarm_lines_keep_theirs(history, upgrade):
-    """Home Assistant creates their devices and entities anew - under the entity IDs they had."""
+def test_entity_ids__smoke_detectors_and_alarm_lines_registered_under_todays_names_keep_theirs(history, upgrade):
+    """Home Assistant creates their devices and entities anew, and builds the entity IDs from the names it is
+    given now. Here it registered the old ones a moment ago, from the same names: the IDs are the same. An
+    entity that was registered under other names, or renamed in Home Assistant, gets another ID - that is
+    Home Assistant's doing and not tried here (docs: Several gateways on one Home Assistant)."""
     history.announce_recorded(upgrade.old_retained, sub_devices=True)
     before = history.sub_entities()
     assert before and not any(own for _, own in before.values()), "Home Assistant registered those of the old release"

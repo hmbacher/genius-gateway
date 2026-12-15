@@ -204,9 +204,12 @@ Several gateways can use one MQTT broker and one Home Assistant. Each gateway an
 
     At its first MQTT connect after the update the gateway removes its smoke detectors and alarm lines from Home Assistant and announces them again a few seconds later. This happens by itself, on every gateway, also if it is the only one. The gateway device and its own entities are not touched.
 
-    - **Kept:** the entity IDs - Home Assistant gives the new entities the IDs of the removed ones - and with them the recorded history and the automations, scripts and dashboards that use entity IDs. The MQTT topics of the states and commands are the same as before.
-    - **Lost:** what was set for these devices and entities in Home Assistant itself: a name or an entity ID changed there, another area, labels, an icon, entities that were disabled or hidden.
+    - **Kept:** the MQTT topics of the states and commands, and what is stored on the gateway.
+    - **Entity IDs - kept only if Home Assistant builds the same ones again.** The new entities get their IDs like those of any new device: from the area, the device name and the entity name, or - with *Update entity IDs when a detector's location changes* enabled - from the location and the entity name. An entity keeps its ID if that is how its ID was built, from the names of today. Its ID **changes** if the location of the detector or the name of the alarm line was changed after Home Assistant first registered it, if that option was switched on or off since, if the ID was changed in Home Assistant, or if the Home Assistant version of that time built IDs differently. The recorded history stays with the old ID, and automations, scripts and dashboards that use it have to be changed - or the new entity is given the old ID in Home Assistant by hand.
+    - **Lost:** what was set for these devices and entities in Home Assistant itself: a name changed there, another area, labels, an icon, entities that were disabled or hidden.
     - **To be updated by hand:** automations and scripts that use a *device* trigger, condition or action of a smoke detector or an alarm line. They refer to the removed device.
+
+    **Before the update**, note the entity IDs of the smoke detectors and alarm lines (*Settings > Devices & services > Entities*, filtered by the MQTT integration), so that they can be compared afterwards. Entity IDs of the form `sensor.<location>_<entity>` - `sensor.living_room_alarm_line` - are the ones the gateway asks for with *Update entity IDs when a detector's location changes*: switch that option on before updating if it is off, and they stay.
 
     **Home Assistant must be running and connected to the broker during the update.** If it is not, it misses the removal, keeps the old devices and gives the entities of the new ones IDs that end with `_2`. In that case delete the old devices in Home Assistant and use *Recreate entity IDs* on the new ones.
 

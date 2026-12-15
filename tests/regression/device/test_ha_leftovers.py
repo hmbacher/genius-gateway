@@ -21,7 +21,7 @@ HA_SETTINGS = "/rest/haSettings"
 PREFIX = TEST_PREFIX + "leftovers/"
 KNOWN_DEVICE, GHOST_DEVICE = 900260, 900261
 KNOWN_LINE, GHOST_LINE = testdata.TEST_LINE + 6, testdata.TEST_LINE + 7
-OTHER_GATEWAY = "genius-gateway-decaf00000001"
+OTHER_GATEWAY = "genius-gateway-decaf0000001"
 
 
 def wait(condition, timeout=30):
