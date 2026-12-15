@@ -524,8 +524,7 @@ All fields are strings, empty by default. A POST may carry any subset of these f
   "device_name": "Genius Gateway",
   "manufacturer": "Genius Gateway Project",
   "model": "Genius Gateway",
-  "rename_entity_ids": false,
-  "own_devices": false
+  "rename_entity_ids": false
 }
 ```
 
@@ -537,50 +536,8 @@ All fields are strings, empty by default. A POST may carry any subset of these f
 - `manufacturer` - Manufacturer label shown in Home Assistant device info
 - `model` - Model label shown in Home Assistant device info
 - `rename_entity_ids` - Opt-in (default `false`). Name detectors after their location in Home Assistant and let their entity IDs follow it: every detector gets explicit entity IDs, and a changed location removes and re-creates that detector's entities under the new IDs. Switching the option on renames all detectors at once
-- `own_devices` - Whether the smoke detectors and alarm lines are announced as devices of this gateway alone (see [several gateways on one Home Assistant](../setup/connections.md#several-gateways)): their discovery node ID, `unique_id` and device identifier then end with the MAC address of the gateway (`genius-<id>-<mac>`). `null` until the gateway has found out which form it has - at its first MQTT connect with the integration enabled and a smoke detector or alarm line registered: `false` if the broker holds one of them in the shared form, `true` if it holds none. In a POST, `true` or `false` sets the form - a change removes the entries of the other form from Home Assistant before the new ones are published -, `null` lets the gateway find out again, and a request without the key leaves it as it is
 
 **POST Response:** 200 OK with updated settings; if MQTT is connected, updated discovery messages are published immediately. The response does not wait for an entity-ID rename - its progress is reported through the [`ha-entity-rename`](websocket-api.md#ha-entity-rename) WebSocket event
-
-#### `/rest/haConflicts`
-- **Method:** GET
-- **Auth:** 🛡️ Admin
-- **Description:** Smoke detectors and alarm lines of this gateway that another gateway announces to Home Assistant as well (see [several gateways on one Home Assistant](../setup/connections.md#several-gateways)). Noticed while MQTT is connected and `own_devices` is `false`; a smoke detector or alarm line that is removed leaves the list, and so does everything when the integration is switched off or the devices of this gateway are separated
-
-**Response:**
-```json
-{
-  "unseen": true,
-  "conflicts": [
-    {
-      "id": "genius-123456",
-      "name": "Genius Plus X",
-      "area": "Living Room",
-      "other": "genius-gateway-aabbccddeeff",
-      "seconds": 42
-    }
-  ]
-}
-```
-
-- `unseen` - `true` until an administrator has confirmed the notice, and again with every further smoke detector or alarm line
-- `id` - Device identifier of the smoke detector (`genius-<id>`) or alarm line (`genius-alarmline-<id>`)
-- `name`, `area` - Its name and suggested area in Home Assistant
-- `other` - Device identifier of the other gateway, empty if it could not be read
-- `seconds` - Seconds since the other gateway was last seen to announce it. At most 32 entries
-
-#### `/rest/haConflicts/acknowledge`
-- **Method:** POST
-- **Auth:** 🛡️ Admin
-- **Description:** Confirm the notice: `unseen` becomes `false`. The list stays
-
-**Response:** 200 OK
-
-#### `/rest/haConflicts/separate`
-- **Method:** POST
-- **Auth:** 🛡️ Admin
-- **Description:** Give the smoke detectors and alarm lines of this gateway devices of their own in Home Assistant - what the button *Separate devices of this gateway* does. Sets `own_devices` of [`/rest/haSettings`](#resthasettings) to `true`: the gateway removes what it announced in the shared form and announces everything anew. No effect if it is `true` already
-
-**Response:** 200 OK
 
 ---
 

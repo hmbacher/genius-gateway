@@ -117,6 +117,7 @@ class UpgradeRun:
         self.old_state = self.new_state = None
         self.old_retained = self.new_retained = None
         self.traffic = []
+        self.status = []  # what the status topic of the gateway said after the upload: [{"t", "payload"}]
 
     def _note(self, text):
         self.log.append("%s %s" % (time.strftime("%H:%M:%S"), text))
@@ -239,7 +240,8 @@ class UpgradeRun:
         self.old_retained = self.broker.retained("gg-test/#", 4)
         self._note("%s runs, %d retained topics" % (old_version, len(self.old_retained)))
 
-        with self.broker.watch("gg-test/#") as watch:
+        status_topic = "genius-gateway/%s/status" % self.mac
+        with self.broker.watch("gg-test/#", status_topic) as watch:
             time.sleep(3)
             started = time.time()
             self.upload(new_binary)
@@ -250,7 +252,9 @@ class UpgradeRun:
             time.sleep(10)
             watch.quiet("gg-test/", idle=8, timeout=120, since=uploaded)
             self.traffic = [{"t": round(m.time - started, 3), "topic": m.topic, "payload": m.payload}
-                            for m in watch.since(started) if not m.retained]
+                            for m in watch.since(started) if not m.retained and m.topic != status_topic]
+            self.status = [{"t": round(m.time - started, 3), "payload": m.payload}
+                           for m in watch.since(uploaded) if not m.retained and m.topic == status_topic]
         self.new_state = self.state()
         self.new_state["migrations"] = self.gg.get("/rest/migrations")
         self.new_retained = self.broker.retained("gg-test/#", 4)

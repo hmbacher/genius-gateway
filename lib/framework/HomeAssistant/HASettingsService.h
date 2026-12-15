@@ -46,9 +46,6 @@
 
 #define HA_SETTINGS_FILE "/config/haSettings.json"
 #define HA_SETTINGS_SERVICE_PATH "/rest/haSettings"
-#define HA_CONFLICTS_SERVICE_PATH "/rest/haConflicts"
-#define HA_CONFLICTS_ACK_SERVICE_PATH "/rest/haConflicts/acknowledge"
-#define HA_CONFLICTS_SEPARATE_SERVICE_PATH "/rest/haConflicts/separate"
 
 class HASettings
 {
@@ -59,8 +56,6 @@ public:
     String manufacturer;
     String model;
     bool renameEntityIds;
-    bool ownDevices = false;        ///< The sub-devices have ids of their own in Home Assistant (HAService::setOwnSubDeviceIds)
-    bool ownDevicesDecided = false; ///< false: not settled yet - what the broker holds decides (HAService::setSubDeviceIdsUndecided)
 
     static void read(HASettings &settings, JsonObject &root)
     {
@@ -70,10 +65,6 @@ public:
         root["manufacturer"] = settings.manufacturer;
         root["model"] = settings.model;
         root["rename_entity_ids"] = settings.renameEntityIds;
-        if (settings.ownDevicesDecided)
-            root["own_devices"] = settings.ownDevices;
-        else
-            root["own_devices"] = nullptr;
     }
 
     static StateUpdateResult update(JsonObject &root, HASettings &settings, const String &originId)
@@ -93,19 +84,6 @@ public:
         settings.manufacturer = root["manufacturer"] | FACTORY_HA_MANUFACTURER;
         settings.model = root["model"] | FACTORY_HA_MODEL;
         settings.renameEntityIds = root["rename_entity_ids"] | FACTORY_HA_RENAME_ENTITY_IDS;
-        // true or false sets the form, null hands the decision back to the device, and a
-        // request without the key - one that does not know the setting - changes nothing
-        JsonVariantConst own = root["own_devices"];
-        if (own.is<bool>())
-        {
-            settings.ownDevices = own.as<bool>();
-            settings.ownDevicesDecided = true;
-        }
-        else if (!own.isUnbound())
-        {
-            settings.ownDevices = false;
-            settings.ownDevicesDecided = false;
-        }
 
         if (!settings.discoveryPrefix.endsWith("/"))
         {
@@ -134,15 +112,6 @@ public:
  *
  * An empty device_name falls back to APP_NAME so that the field can be left
  * blank in the UI to use the firmware's compile-time name.
- *
- * own_devices: whether the sub-devices have ids of their own in Home Assistant, so that
- * another device that publishes the same sub-devices does not collide with this one (see
- * HAService::setOwnSubDeviceIds). Nobody has to set it: while it is null the device decides
- * at its first publish - shared ids if the broker holds its sub-devices under them (a device
- * that was in Home Assistant before), ids of their own otherwise - and stores the outcome
- * (HAService::setSubDeviceIdsUndecided). GET /rest/haConflicts lists the sub-devices another
- * device was seen to publish as well, POST /rest/haConflicts/acknowledge marks them as seen,
- * POST /rest/haConflicts/separate gives this device ids of its own.
  */
 class HASettingsService : public StatefulService<HASettings>
 {
@@ -157,8 +126,6 @@ public:
     void begin();
 
 private:
-    PsychicHttpServer *_server;
-    SecurityManager *_securityManager;
     HttpEndpoint<HASettings> _httpEndpoint;
     FSPersistence<HASettings> _fsPersistence;
     HAService *_haService;

@@ -142,10 +142,15 @@ class Broker:
     def publish_for_made_up_gateway(self, topics, mac, pause=0.0):
         """Publish retained Home Assistant discovery messages ({topic: payload}, in order; an empty payload
         clears) for a gateway that does not exist. Every topic must carry its made-up MAC - the suite never
-        publishes discovery for a real device."""
+        publishes discovery for a real device. The one exception is what a release up to v1.7.0 announced
+        without the gateway in the topic: the config of a made-up smoke detector or alarm line, and then it
+        has to read from the topics of the made-up gateway."""
+        from .cleanup import is_made_up
         assert mac.startswith(MADE_UP_MAC_PREFIX) and len(mac) == 12, "not a made-up MAC: %s" % mac
-        for topic in topics:
-            assert topic.startswith("homeassistant/") and mac in topic, "not a topic of the made-up gateway: %s" % topic
+        for topic, payload in topics.items():
+            old_sub_device = is_made_up(topic) and topic.endswith("/config") and (payload == "" or mac in payload)
+            assert topic.startswith("homeassistant/") and (mac in topic or old_sub_device), \
+                "not a topic of the made-up gateway: %s" % topic
         c = self.client("made-up")
         c.connect(self.host, self.port, keepalive=30)
         c.loop_start()

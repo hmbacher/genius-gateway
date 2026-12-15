@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.cleanup import remove_test_data
 from bench.testdata import RM_FM_BASIS_X
 
@@ -260,7 +260,7 @@ def test_reorder_with_another_set_of_ids_is_refused(dev_gg):
 
 
 def ha_state(ha, obj, device_id=DEVICE, timeout=30):
-    unique_id = "genius-%d_%s" % (device_id, obj)
+    unique_id = "%s_%s" % (haid.detector(device_id), obj)
     end = time.time() + timeout
     while True:
         entity = ha.entity_by_unique_id(unique_id)

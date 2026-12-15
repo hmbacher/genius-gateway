@@ -199,37 +199,18 @@ The option needs Home Assistant 2025.10 or newer, which introduced `default_enti
 
 Several gateways can use one MQTT broker and one Home Assistant. Each gateway announces its smoke detectors and alarm lines as devices of its own: a smoke detector that two gateways have registered - one per floor that both receive it, or a second gateway for tests - appears twice in Home Assistant, once below each gateway, and each of the two shows what its gateway receives. Nothing has to be set for that. Both gateways ask for the same entity IDs for such a device; Home Assistant appends `_2` to those of the gateway it registers second.
 
-**A gateway that was in Home Assistant before v1.8.0 keeps its devices as they are.** Up to v1.7.0 a smoke detector or an alarm line was one device in Home Assistant, whichever gateway announced it. A gateway that is updated goes on announcing them that way - Home Assistant would otherwise register them anew, and the areas, names and entity IDs set for them there would be lost. The gateway finds out by itself which of the two it is, at its first MQTT connect with v1.8.0: if the broker holds one of its smoke detectors or alarm lines in the form of before, it keeps that form. If the broker holds none, the gateway is new to Home Assistant.
+!!! warning "The update to v1.8.0 re-creates the smoke detectors and alarm lines in Home Assistant"
+    Up to v1.7.0 a smoke detector or an alarm line was one device in Home Assistant, whichever gateway announced it. If two gateways had the same one, Home Assistant showed what the gateway that announced it last received, and an alarm only the other gateway received did not arrive there. From v1.8.0 on every gateway announces them with its MAC address in their IDs (see [Home Assistant Auto-Discovery](../api/mqtt-topics.md#sub-device-ids)).
 
-- **Such a gateway and any number of newer ones** go together: a new gateway collides with nothing.
-- **Two such gateways that have the same smoke detector or alarm line** write to the same Home Assistant device, as they did before the update. It shows what the gateway that announced it last receives; an alarm or a state only the other gateway receives does not arrive in Home Assistant.
+    At its first MQTT connect after the update the gateway removes its smoke detectors and alarm lines from Home Assistant and announces them again a few seconds later. This happens once and by itself, on every gateway, also if it is the only one. The gateway device and its own entities are not touched.
 
-**The gateway tells when this happens.** While MQTT is connected, a gateway notices that another one announces one of its smoke detectors or alarm lines. The Home Assistant Integration card then names them and the other gateway, administrators get a notice in the web interface until one of them has confirmed it, and the [log](system.md#log) holds a warning.
+    - **Kept:** the entity IDs - Home Assistant gives the new entities the IDs of the removed ones - and with them the recorded history and the automations, scripts and dashboards that use entity IDs. The MQTT topics of the states and commands are the same as before.
+    - **Lost:** what was set for these devices and entities in Home Assistant itself: a name or an entity ID changed there, another area, labels, an icon, entities that were disabled or hidden.
+    - **To be updated by hand:** automations and scripts that use a *device* trigger, condition or action of a smoke detector or an alarm line. They refer to the removed device.
 
-![The Home Assistant Integration card reports another gateway](../assets/images/software/gg-connections-mqtt-ha-conflict.png)
+    **Home Assistant must be running and connected to the broker during the update.** If it is not, it misses the removal, keeps the old devices and gives the entities of the new ones IDs that end with `_2`. In that case delete the old devices in Home Assistant and use *Recreate entity IDs* on the new ones.
 
-**Separate devices of this gateway**
-
-The report on the Home Assistant Integration card has this button. It gives the smoke detectors and alarm lines of this gateway devices of their own in Home Assistant, as a new gateway has them. Use it on one of the two gateways - on the one whose devices your automations do not use, a test gateway for example. The other gateway stays as it is.
-
-- **The MQTT topics of the states and commands stay as they are.** Only what the gateway announces to Home Assistant changes (see [Home Assistant Auto-Discovery](../api/mqtt-topics.md#separate-devices)).
-- **It cannot be undone in the web interface.** The setting `own_devices` of [`/rest/haSettings`](../api/http-api.md#resthasettings) sets either form.
-
-!!! warning "Separating removes and re-creates the devices"
-    Where Home Assistant has followed this gateway, the gateway removes its smoke detectors and alarm lines there and announces them again. Home Assistant registers them as new entities: areas, names and entity IDs set for them there are lost, and automations, scripts and dashboards that use them must be updated.
-
-!!! note "Afterwards: let the other gateway announce its devices again"
-    If the gateway you separate was the one Home Assistant followed for a shared smoke detector or alarm line, the shared device disappears from Home Assistant - the other gateway announced it earlier and does not know that it has to do so again. It does at its next MQTT connect: restart the other gateway, or apply its Home Assistant settings once.
-
-!!! note "A broker that does not let the gateway read its discovery messages"
-    The gateway finds out whether it is new to Home Assistant by reading its own discovery messages back from the broker. On a broker whose access rules let the gateway write below the discovery prefix but not read there, it cannot tell, and keeps the form of before v1.8.0.
-
-**Applying Changes**
-
-Click **Apply Settings** to save. Changes take effect immediately - if MQTT is connected, updated discovery messages are published automatically. Disabling the integration removes the device from Home Assistant immediately (see warning above).
-
-!!! abstract "MQTT Topics Reference"
-    See [Home Assistant Auto-Discovery](../api/mqtt-topics.md#home-assistant-auto-discovery) for topic structure and payload formats.
+    If two gateways had the same smoke detector or alarm line, the gateway Home Assistant followed for it keeps the entity IDs and the other one gets those with `_2`. Update all gateways on the broker: a gateway that stays on v1.7.0 announces such a device again only at its next MQTT connect.
 
 #### Related Documentation
 

@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.cleanup import remove_test_data
 from bench.webui import DIALOG, ROWS
 
@@ -163,7 +163,7 @@ def test_delete_all_asks_first(webui, admin, dev_gg, ha_or_none, found):
     assert dev_gg.devices() == []
     if ha_or_none is not None:
         time.sleep(5)
-        assert ha_or_none.entity_by_unique_id("genius-%d_smoke" % NEW) is None, "gone from Home Assistant"
+        assert ha_or_none.entity_by_unique_id(haid.detector(NEW) + "_smoke") is None, "gone from Home Assistant"
 
 
 def test_no_page_errors(webui):

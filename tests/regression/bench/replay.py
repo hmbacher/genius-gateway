@@ -12,6 +12,7 @@ import secrets
 import time
 
 from .broker import MADE_UP_MAC_PREFIX
+from .cleanup import is_made_up
 
 SETTLE = 3.0  # Home Assistant registers and drops entities within this time
 
@@ -64,6 +65,13 @@ class History:
         """A discovery config of the gateway's own entities (not of its smoke detectors and alarm lines)."""
         return topic.endswith("/config") and re.search(r"/genius-gateway-[0-9a-f-]*%s/" % self.recorded_mac, topic)
 
+    def _sub(self, topic):
+        """A discovery config of a made-up smoke detector or alarm line of the gateway."""
+        return topic.endswith("/config") and is_made_up(topic)
+
+    def _wanted(self, topic, sub_devices):
+        return self._own(topic) or (sub_devices and self._sub(topic))
+
     def translate(self, topic, payload):
         """A recorded message, for the made-up gateway and Home Assistant's own prefix."""
         def swap(text):
@@ -83,16 +91,24 @@ class History:
         self.publish({topic: "" for topic in v1_2_configs(self.mac)})
         time.sleep(SETTLE)
 
-    def announce_recorded(self, retained):
-        """Publish the gateway's own configs out of a set of recorded retained messages."""
-        self.publish(dict(self.translate(t, p) for t, p in sorted(retained.items()) if self._own(t)))
+    def announce_recorded(self, retained, sub_devices=False):
+        """Publish the gateway's own configs out of a set of recorded retained messages - with those of
+        its smoke detectors and alarm lines, if asked for. The gateway's own first: the others name it."""
+        own = dict(self.translate(t, p) for t, p in sorted(retained.items()) if self._own(t))
+        subs = dict(self.translate(t, p) for t, p in sorted(retained.items())
+                    if sub_devices and self._sub(t) and not self._own(t))
+        self.publish(own)
+        if subs:
+            time.sleep(SETTLE)
+            self.publish(subs)
         time.sleep(SETTLE)
 
-    def replay(self, traffic, longest_gap=5.0):
-        """Publish recorded messages of the gateway's own entities in their order and rhythm."""
+    def replay(self, traffic, longest_gap=5.0, sub_devices=False):
+        """Publish recorded messages of the gateway's own entities in their order and rhythm - with those
+        of its smoke detectors and alarm lines, if asked for."""
         last = None
         for message in traffic:
-            if not self._own(message["topic"]):
+            if not self._wanted(message["topic"], sub_devices):
                 continue
             if last is not None:
                 time.sleep(min(max(message["t"] - last, 0.0), longest_gap))
@@ -114,6 +130,19 @@ class History:
                 found[re.sub(r"^.*%s_(main_)?" % self.mac, "", unique_id)] = entity_id
         return found
 
+    def sub_entities(self):
+        """The entities Home Assistant has of the made-up smoke detectors and alarm lines:
+        {(genius-<id> or genius-alarmline-<id>, end of the unique_id): (entity_id, id names the gateway)}.
+        Up to v1.7.0 their unique IDs do not name the gateway - nothing else may announce made-up ones
+        to Home Assistant meanwhile."""
+        shape = re.compile(r"^(genius-(?:alarmline-)?\d+)(-%s)?_(.+)$" % self.mac)
+        found = {}
+        for e in self.ha.entities():
+            m = shape.match(str(e.get("unique_id")))
+            if m and is_made_up("/%s/" % m.group(1)):
+                found[(m.group(1), m.group(3))] = (e["entity_id"], bool(m.group(2)))
+        return found
+
     def remove(self):
         """Clear everything that was published for the made-up gateway. Returns what Home Assistant still
         has of it afterwards (should be nothing)."""
@@ -121,7 +150,7 @@ class History:
             self.broker.publish_for_made_up_gateway({topic: "" for topic in sorted(self._published)}, self.mac)
         end = time.time() + 20
         while True:
-            left = self.entity_ids()
+            left = dict(self.entity_ids(), **{"%s_%s" % key: value[0] for key, value in self.sub_entities().items()})
             devices = [d for d in self.ha.devices() if self.mac in json.dumps(d.get("identifiers"))]
             if not (left or devices) or time.time() >= end:
                 return {"entities": sorted(left.values()), "devices": len(devices)}

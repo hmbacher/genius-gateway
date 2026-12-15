@@ -134,8 +134,6 @@ void HAService::_ensureMessageCallback()
                            {
                                if (topic == nullptr || payload == nullptr)
                                    return;
-                               _watchOnMessage(topic, payload);
-                               _probeOnMessage(topic);
                                _sweepOnMessage(topic, payload, retain); });
 }
 
@@ -185,12 +183,16 @@ void HAService::_sweepOnMessage(const char *topic, const char *payload, int reta
         const char *object = id != nullptr ? strchr(id + 1, '/') : nullptr;
         if (object != nullptr && strcmp(strrchr(topic, '/'), "/config") == 0)
         {
-            // The node is the id of the sub-device, or its own id in Home Assistant
+            // The node is the id of the sub-device (v1.7.0 and before) or its id in Home Assistant
             const std::string name = _subIdOfNode(std::string(id + 1, object - id - 1));
             // Ours only if it points to our base topic - another device may use the same id
-            const std::string own = _sweepBase + name;
-            const char *found = _sweepIds.count(name) != 0 ? strstr(payload, own.c_str()) : nullptr;
-            if (found != nullptr && (found[own.size()] == '"' || found[own.size()] == '/') &&
+            auto pointsTo = [&](const std::string &base)
+            {
+                const std::string own = base + name;
+                const char *found = base.empty() ? nullptr : strstr(payload, own.c_str());
+                return found != nullptr && (found[own.size()] == '"' || found[own.size()] == '/');
+            };
+            if (_sweepIds.count(name) != 0 && (pointsTo(_sweepBase) || pointsTo(_sweepOldBase)) &&
                 _sweepTopics.size() < HA_SWEEP_MAX_TOPICS)
                 _sweepTopics.emplace_back(topic);
         }
@@ -313,7 +315,7 @@ bool HAService::_sweepLeftovers()
     {
         ok = ok && subscribe(base + id.c_str() + "/#");
         ok = ok && subscribe(discoveryPrefix + "+/" + id.c_str() + "/+/config");
-        ok = ok && subscribe(discoveryPrefix + "+/" + id.c_str() + _idSuffix.c_str() + "/+/config"); // its own id
+        ok = ok && subscribe(discoveryPrefix + "+/" + id.c_str() + _idSuffix.c_str() + "/+/config"); // discoveryId()
     }
     if (!ok)
         ESP_LOGW(TAG, "Could not subscribe to the topics of leftover sub-devices");
@@ -431,30 +433,9 @@ void HAService::setRenameEntityIds(bool enabled)
     _renameEntityIds = enabled;
 }
 
-void HAService::setOwnSubDeviceIds(bool own)
-{
-    const bool wasDecided = _subIdsDecided.exchange(true);
-    if (_subIdsOwn.exchange(own) == own && wasDecided)
-        return;
-    ESP_LOGI(TAG, "Sub-devices get %s in Home Assistant", own ? "ids of their own" : "the shared ids");
-    if (own)
-    { // nobody else publishes under ids of this device
-        xSemaphoreTake(_sweepMutex, portMAX_DELAY);
-        _conflicts.clear();
-        xSemaphoreGive(_sweepMutex);
-        _conflictsUnseen = false;
-    }
-}
-
 String HAService::discoveryId(const String &deviceId) const
 {
-    return (deviceId != _deviceId && _subIdsOwn) ? deviceId + _idSuffix.c_str() : deviceId;
-}
-
-void HAService::setSubDeviceIdsUndecided()
-{
-    if (_subIdsDecided.exchange(false))
-        ESP_LOGI(TAG, "Shared ids or ids of their own for the sub-devices: what the broker holds will decide");
+    return (deviceId != _deviceId) ? deviceId + _idSuffix.c_str() : deviceId;
 }
 
 // ============================================================================
@@ -816,16 +797,12 @@ void HAService::publishAll()
     ESP_LOGI(TAG, "Publishing all HA entities (%d callbacks, main+%d sub-devices)",
              (int)callbackIds.size(), (int)subDevices.size());
 
-    // Not settled yet whether the sub-devices have the shared ids or ids of their own: the broker
-    // tells (setSubDeviceIdsUndecided()). Without a sub-device there is nothing to ask for, and
-    // nothing that waits for the answer.
-    if (!_subIdsDecided && !subDevices.empty() && !_decideSubDeviceIds())
+    // v1.8.0 id switch of the sub-devices (once): their configs under the ids of before go first.
+    // Until then none of their configs is published (HADevice::publishConfig()). Without a
+    // sub-device there is nothing to clear and nothing that waits: the first one that is added
+    // asks for this run again (addSubDevice()).
+    if (_subIdSwitchPending && !subDevices.empty() && !_retireOldSubDeviceIds())
         return; // connection lost: the next run takes it up
-
-    // The sub-devices changed the form of their ids: their entries of the other form go first.
-    // Until then none of their configs is published (HADevice::publishConfig()).
-    if (_subIdsDecided && _subIdsChanging() && (!_retireOtherSubDeviceIds() || _subIdsChanging()))
-        return; // connection lost, or changed again meanwhile: the next run takes it up
 
     // v1.6.1 unique_id switch (once): clear the main device's configs first.
     if (_mainUniqueIdSwitchPending)
@@ -960,17 +937,10 @@ void HAService::unpublishAll()
             if (dev.get() == candidate)
             {
                 dev->unpublishAll();
-                dev->stopWatchingConfig();
                 break;
             }
         }
     }
-
-    // Nothing of this device is in Home Assistant any more
-    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
-    _conflicts.clear();
-    xSemaphoreGive(_sweepMutex);
-    _conflictsUnseen = false;
 }
 
 void HAService::_invokeCallback(const std::vector<CallbackEntry> &callbacks, CallbackId id)
@@ -1021,9 +991,9 @@ HADevice *HAService::addSubDevice(std::unique_ptr<HADevice> device)
     {
         ESP_LOGI(TAG, "Adding sub-device '%s' - publishing immediately", raw->getDeviceId().c_str());
         raw->publishAll();
-        // Its configs are held while the form of the ids is not settled: the publish task asks
-        // the broker, now that there is a sub-device to ask for
-        if (!_subIdsDecided)
+        // Its configs are held while the v1.8.0 id switch is pending: the publish task takes it
+        // up, now that there is a sub-device to clear the old configs of
+        if (_subIdSwitchPending)
             requestPublishAll();
     }
     else
@@ -1046,12 +1016,10 @@ bool HAService::removeSubDevice(const String &deviceId)
         {
             ESP_LOGI(TAG, "Removing sub-device '%s'", deviceId.c_str());
             (*it)->unpublishAll();
-            (*it)->stopWatchingConfig();
             _subDevices.erase(it);
-            _forgetConflict(deviceId);
-            // Its entries of the form the ids are changing from are not cleared by this. (Not
+            // Its configs under the id of v1.7.0 and before are not cleared by this. (Not
             // connected: the leftover sweep finds them after the next connect.)
-            if (_subIdsChanging() && isReady())
+            if (_subIdSwitchPending && isReady())
                 _retireAlso.emplace_back(deviceId.c_str());
             return true;
         }
@@ -1113,7 +1081,7 @@ String HAService::uniqueIdPrefix(const String &deviceId) const
 void HAService::_loadMainUniqueIdState()
 {
     _mainUniqueIdSwitchPending = true;
-    _brokerSubIdsOwn = false;
+    _subIdSwitchPending = true;
     File file = ESPFS.open(MAIN_UNIQUE_ID_FILE, "r");
     if (!file)
         return;
@@ -1123,7 +1091,8 @@ void HAService::_loadMainUniqueIdState()
     {
         if ((doc["main_unique_id_scheme"] | 0) >= MAIN_UNIQUE_ID_SCHEME)
             _mainUniqueIdSwitchPending = false;
-        _brokerSubIdsOwn = doc["sub_device_ids_own"] | false;
+        if ((doc["sub_device_id_scheme"] | 0) >= SUB_DEVICE_ID_SCHEME)
+            _subIdSwitchPending = false;
     }
     file.close();
 }
@@ -1139,7 +1108,7 @@ void HAService::_storeIdentityState()
 
     JsonDocument doc;
     doc["main_unique_id_scheme"] = _mainUniqueIdSwitchPending ? 0 : MAIN_UNIQUE_ID_SCHEME;
-    doc["sub_device_ids_own"] = _brokerSubIdsOwn.load();
+    doc["sub_device_id_scheme"] = _subIdSwitchPending.load() ? 0 : SUB_DEVICE_ID_SCHEME;
     serializeJson(doc, file);
     file.close();
 }
@@ -1148,21 +1117,23 @@ void HAService::_storeIdentityState()
 // Ids of the sub-devices towards Home Assistant
 // ============================================================================
 
-bool HAService::_retireOtherSubDeviceIds()
+bool HAService::_retireOldSubDeviceIds()
 {
-    const bool own = _subIdsOwn;
-    String base, discoveryPrefix;
+    String base, oldBase, discoveryPrefix;
     std::vector<std::string> ids;
     {
         Lock guard(this);
         base = getBaseTopic() + "/";
+        // A release before v1.6.0 had another base topic: its configs point there
+        if (!_legacyBaseTopic.isEmpty())
+            oldBase = _legacyBaseTopic + "/";
         discoveryPrefix = _discoveryPrefix;
         for (const auto &dev : _subDevices)
             if (dev)
                 ids.emplace_back(dev->getDeviceId().c_str());
     }
-    ESP_LOGI(TAG, "The sub-devices change to %s in Home Assistant: clearing their entries of the other form",
-             own ? "ids of their own" : "the shared ids");
+    _ensureMessageCallback();
+    ESP_LOGI(TAG, "The sub-devices get the id of this device appended in Home Assistant: clearing their entries under the ids of before");
 
     // Wildcards in a prefix would subscribe to more than the configs of the sub-devices
     const bool searchable = base.indexOf('#') < 0 && base.indexOf('+') < 0 && !discoveryPrefix.isEmpty() &&
@@ -1180,10 +1151,12 @@ bool HAService::_retireOtherSubDeviceIds()
             break;
         const size_t end = std::min(ids.size(), next + SUB_ID_SWITCH_CHUNK);
 
-        // The configs of these sub-devices under the form they had: found like the topics of
-        // leftovers - retained, and pointing to the base topic of this device
+        // The configs of these sub-devices under the ids they had: found like the topics of
+        // leftovers - retained, and pointing to the base topic of this device. What another
+        // device published under such an id stays.
         xSemaphoreTake(_sweepMutex, portMAX_DELAY);
         _sweepBase = base.c_str();
+        _sweepOldBase = oldBase.c_str();
         _sweepConfigPrefix = discoveryPrefix.c_str();
         _sweepIds.clear();
         _sweepIds.insert(ids.begin() + next, ids.begin() + end);
@@ -1193,8 +1166,7 @@ bool HAService::_retireOtherSubDeviceIds()
         std::vector<String> subscribed;
         for (size_t i = next; i < end; i++)
         {
-            const String node = own ? String(ids[i].c_str()) : String(ids[i].c_str()) + _idSuffix.c_str();
-            subscribed.push_back(discoveryPrefix + "+/" + node + "/+/config");
+            subscribed.push_back(discoveryPrefix + "+/" + ids[i].c_str() + "/+/config");
             _mqttClient->subscribe(subscribed.back().c_str(), 0);
         }
         next = end;
@@ -1222,6 +1194,7 @@ bool HAService::_retireOtherSubDeviceIds()
         xSemaphoreTake(_sweepMutex, portMAX_DELAY);
         topics.swap(_sweepTopics);
         _sweepIds.clear();
+        _sweepOldBase.clear();
         xSemaphoreGive(_sweepMutex);
         if (!connected)
             return false;
@@ -1232,295 +1205,16 @@ bool HAService::_retireOtherSubDeviceIds()
 
     if (cleared != 0)
     {
-        ESP_LOGI(TAG, "Cleared %u discovery configs of the other form", (unsigned)cleared);
+        ESP_LOGW(TAG, "Cleared %u discovery configs under the ids of before: Home Assistant creates the sub-devices and their entities anew",
+                 (unsigned)cleared);
         // Let Home Assistant drop the entities first: the new ones take over their entity IDs
         vTaskDelay(pdMS_TO_TICKS(MAIN_UNIQUE_ID_SWITCH_PAUSE_MS));
     }
     if (!isReady())
         return false;
-    _brokerSubIdsOwn = own;
+    _subIdSwitchPending = false;
     _storeIdentityState();
     return true;
-}
-
-void HAService::_probeOnMessage(const char *topic)
-{
-    if (_sweepPhase.load() != SweepPhase::FIND_TOPICS)
-        return;
-    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
-    const bool marker = !_probeTopic.empty() && _probeTopic == topic;
-    xSemaphoreGive(_sweepMutex);
-    if (marker)
-        _probeAnswered = true;
-}
-
-bool HAService::_decideSubDeviceIds()
-{
-    String base, discoveryPrefix;
-    std::vector<std::string> ids;
-    {
-        Lock guard(this);
-        base = getBaseTopic() + "/";
-        discoveryPrefix = _discoveryPrefix;
-        for (const auto &dev : _subDevices)
-            if (dev)
-                ids.emplace_back(dev->getDeviceId().c_str());
-    }
-    _ensureMessageCallback();
-
-    // Wildcards in a prefix would subscribe to more than the configs of the sub-devices
-    const bool searchable = base.indexOf('#') < 0 && base.indexOf('+') < 0 && !discoveryPrefix.isEmpty() &&
-                            discoveryPrefix.indexOf('#') < 0 && discoveryPrefix.indexOf('+') < 0;
-    // A marker below the discovery prefix, published after the subscriptions: when it comes back
-    // the broker has worked through them, and it lets this device read there at all. Home
-    // Assistant does not listen on a topic of this form.
-    const String marker = discoveryPrefix + _deviceId + "/probe";
-    bool found = false;
-    bool readable = searchable;
-    for (size_t next = 0; readable && !found && next < ids.size();)
-    {
-        const size_t end = std::min(ids.size(), next + SUB_ID_SWITCH_CHUNK);
-
-        // The configs of these sub-devices under the shared ids, as far as they point to the base
-        // topic of this device - collected like those of a change of the form
-        xSemaphoreTake(_sweepMutex, portMAX_DELAY);
-        _sweepBase = base.c_str();
-        _sweepConfigPrefix = discoveryPrefix.c_str();
-        _sweepIds.clear();
-        _sweepIds.insert(ids.begin() + next, ids.begin() + end);
-        _sweepTopics.clear();
-        _probeTopic = marker.c_str();
-        xSemaphoreGive(_sweepMutex);
-        _probeAnswered = false;
-        _sweepPhase = SweepPhase::FIND_TOPICS;
-        std::vector<String> subscribed;
-        for (size_t i = next; i < end; i++)
-        {
-            subscribed.push_back(discoveryPrefix + "+/" + ids[i].c_str() + "/+/config");
-            _mqttClient->subscribe(subscribed.back().c_str(), 0);
-        }
-        subscribed.push_back(marker);
-        _mqttClient->subscribe(marker.c_str(), 0);
-        next = end;
-
-        auto hits = [this]()
-        {
-            xSemaphoreTake(_sweepMutex, portMAX_DELAY);
-            const size_t count = _sweepTopics.size();
-            xSemaphoreGive(_sweepMutex);
-            return count;
-        };
-        bool answered = false;
-        for (int attempt = 0; attempt < 2 && !answered && isReady(); attempt++)
-        {
-            _mqttClient->publish(marker.c_str(), 0, false, "1", 1, false);
-            for (uint32_t waited = 0; waited < SUB_ID_PROBE_MAX_MS && isReady() && hits() == 0; waited += SUB_ID_PROBE_STEP_MS)
-            {
-                if ((answered = _probeAnswered.load()))
-                    break;
-                vTaskDelay(pdMS_TO_TICKS(SUB_ID_PROBE_STEP_MS));
-            }
-        }
-        // A broker may deliver what it retains after the marker: it gets the time a change of the
-        // form gives it
-        if (answered && hits() == 0 && isReady())
-            vTaskDelay(pdMS_TO_TICKS(SUB_ID_SWITCH_FIND_MS));
-
-        _sweepPhase = SweepPhase::IDLE;
-        const bool connected = isReady();
-        if (_mqttClient->connected())
-            for (const String &filter : subscribed)
-                _mqttClient->unsubscribe(filter.c_str());
-        xSemaphoreTake(_sweepMutex, portMAX_DELAY);
-        const size_t count = _sweepTopics.size();
-        _sweepTopics.clear();
-        _sweepIds.clear();
-        _probeTopic.clear();
-        xSemaphoreGive(_sweepMutex);
-        if (!connected)
-            return false;
-        if (count != 0)
-            found = true;
-        else if (!answered)
-            readable = false;
-    }
-
-    bool own = false;
-    if (found)
-        ESP_LOGI(TAG, "The broker holds the sub-devices of this device under the shared ids: they keep them");
-    else if (!readable)
-        ESP_LOGW(TAG, "The discovery topics cannot be read back from the broker: the sub-devices keep the shared ids");
-    else
-    {
-        own = true;
-        ESP_LOGI(TAG, "The broker holds no sub-device of this device under the shared ids: they get ids of their own");
-    }
-
-    // Set by somebody meanwhile (setOwnSubDeviceIds()): that holds
-    if (_subIdsDecided.load())
-        return true;
-    _subIdsOwn = own;
-    // Nothing of the shared form is there to clear. With the shared ids kept, entries under ids
-    // of their own - if the record says there are any - are cleared by the change that follows.
-    if (own)
-        _brokerSubIdsOwn = true;
-    _subIdsDecided = true;
-    _storeIdentityState();
-    if (_subIdsDecidedCallback)
-        _subIdsDecidedCallback(own);
-    return true;
-}
-
-// ============================================================================
-// Sub-devices another device publishes as well
-// ============================================================================
-
-uint32_t HAService::_topicHash(const char *topic)
-{
-    uint32_t hash = 2166136261u; // FNV-1a
-    for (const char *c = topic; *c != '\0'; c++)
-        hash = (hash ^ (uint8_t)*c) * 16777619u;
-    return hash;
-}
-
-void HAService::watchSubDeviceConfig(const String &configTopic)
-{
-    if (_mqttClient == nullptr || configTopic.isEmpty())
-        return;
-    const uint32_t hash = _topicHash(configTopic.c_str());
-    const String ownBase = getBaseTopic() + "/";
-    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
-    auto at = std::lower_bound(_watched.begin(), _watched.end(), hash);
-    if (at == _watched.end() || *at != hash)
-        _watched.insert(at, hash);
-    if (_watchOwnBase != ownBase.c_str())
-        _watchOwnBase = ownBase.c_str();
-    xSemaphoreGive(_sweepMutex);
-    // Every time: the subscription does not outlast the connection. What the broker retains
-    // there comes at once - before the config that is published next.
-    if (_mqttClient->connected())
-        _mqttClient->subscribe(configTopic.c_str(), 0);
-}
-
-void HAService::unwatchSubDeviceConfig(const String &configTopic)
-{
-    if (_mqttClient == nullptr || configTopic.isEmpty())
-        return;
-    const uint32_t hash = _topicHash(configTopic.c_str());
-    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
-    auto at = std::lower_bound(_watched.begin(), _watched.end(), hash);
-    if (at != _watched.end() && *at == hash)
-        _watched.erase(at);
-    xSemaphoreGive(_sweepMutex);
-    if (_mqttClient->connected())
-        _mqttClient->unsubscribe(configTopic.c_str());
-}
-
-void HAService::_watchOnMessage(const char *topic, const char *payload)
-{
-    static const char CONFIG[] = "/config";
-    const size_t length = strlen(topic);
-    if (payload[0] == '\0' || length <= sizeof(CONFIG) || strcmp(topic + length - (sizeof(CONFIG) - 1), CONFIG) != 0)
-        return;
-    const uint32_t hash = _topicHash(topic);
-
-    std::string id, other;
-    bool isNew = false;
-    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
-    const bool watched = std::binary_search(_watched.begin(), _watched.end(), hash);
-    // A config of this device points to its base topic; any other was published by somebody else
-    if (watched && !_watchOwnBase.empty() && strstr(payload, _watchOwnBase.c_str()) == nullptr)
-    {
-        // {prefix}{component}/{node}/{object}/config: the node is the third level from the end
-        const char *node = topic + length - (sizeof(CONFIG) - 1);
-        for (int levels = 0; node > topic && levels < 2;)
-            levels += (*--node == '/');
-        if (node > topic)
-        {
-            const char *start = node + 1;
-            const char *stop = strchr(start, '/');
-            id.assign(start, stop != nullptr ? (size_t)(stop - start) : strlen(start));
-        }
-        // "~":"{prefix}{other device}/{sub-device}"
-        const char *tilde = strstr(payload, "\"~\"");
-        if (tilde != nullptr)
-            for (tilde += 3; *tilde == ' ' || *tilde == ':';)
-                tilde++;
-        if (tilde != nullptr && *tilde == '"')
-        {
-            tilde++;
-            const char *quote = strchr(tilde, '"');
-            std::string value(tilde, quote != nullptr ? (size_t)(quote - tilde) : strlen(tilde));
-            const size_t last = value.rfind('/');
-            if (last != std::string::npos)
-            {
-                value.erase(last);
-                const size_t before = value.rfind('/');
-                other = before == std::string::npos ? value : value.substr(before + 1);
-            }
-        }
-        if (!id.empty())
-        {
-            auto known = std::find_if(_conflicts.begin(), _conflicts.end(), [&](const Conflict &c)
-                                      { return c.id == id; });
-            if (known != _conflicts.end())
-            {
-                known->other = other;
-                known->seenMs = millis();
-            }
-            else if (_conflicts.size() < MAX_CONFLICTS)
-            {
-                _conflicts.push_back(Conflict{id, other, (uint32_t)millis()});
-                isNew = true;
-            }
-        }
-    }
-    xSemaphoreGive(_sweepMutex);
-    if (isNew)
-    {
-        _conflictsUnseen = true;
-        ESP_LOGW(TAG, "Sub-device '%s' is published to Home Assistant by '%s' as well: Home Assistant follows only one of the two",
-                 id.c_str(), other.empty() ? "another device" : other.c_str());
-    }
-}
-
-void HAService::_forgetConflict(const String &subDeviceId)
-{
-    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
-    for (size_t i = _conflicts.size(); i-- > 0;)
-        if (_conflicts[i].id == subDeviceId.c_str())
-            _conflicts.erase(_conflicts.begin() + i);
-    const bool none = _conflicts.empty();
-    xSemaphoreGive(_sweepMutex);
-    if (none)
-        _conflictsUnseen = false;
-}
-
-std::vector<HAService::SubDeviceConflict> HAService::subDeviceConflicts()
-{
-    std::vector<Conflict> noted;
-    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
-    noted = _conflicts;
-    xSemaphoreGive(_sweepMutex);
-
-    std::vector<SubDeviceConflict> conflicts;
-    const uint32_t now = millis();
-    Lock guard(this);
-    for (const Conflict &conflict : noted)
-    {
-        SubDeviceConflict entry;
-        entry.id = conflict.id.c_str();
-        entry.other = conflict.other.c_str();
-        entry.seconds = (now - conflict.seenMs) / 1000;
-        for (const auto &dev : _subDevices)
-            if (dev && dev->getDeviceId() == entry.id)
-            {
-                entry.name = dev->identity().name;
-                entry.area = dev->identity().suggestedArea;
-            }
-        conflicts.push_back(entry);
-    }
-    return conflicts;
 }
 
 void HAService::_updateLegacyTopicIdentity()

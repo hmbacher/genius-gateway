@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.cleanup import remove_test_data
 from bench.events import EventStream
 
@@ -26,7 +26,7 @@ RENAME_STEPS = ["started", "removing", "waiting", "publishing", "sent"]
 def bench(dev_gg, broker, ha):
     if not dev_gg.get("/rest/haSettings").get("rename_entity_ids"):
         pytest.skip("the option is off on Dev-GG - the suite does not switch it")
-    with broker.watch("homeassistant/+/genius-%d/#" % DEVICE) as watch, \
+    with broker.watch("homeassistant/+/%s/#" % haid.detector(DEVICE)) as watch, \
             EventStream(dev_gg, "ha-entity-rename") as events:
         yield watch, events
         remove_test_data(dev_gg, ha, LOCATIONS)
@@ -34,7 +34,7 @@ def bench(dev_gg, broker, ha):
 
 def _entities(ha):
     """{unique_id: entity_id} of the made-up detector in Home Assistant."""
-    prefix = "genius-%d_" % DEVICE
+    prefix = haid.detector(DEVICE) + "_"
     return {e["unique_id"]: e["entity_id"] for e in ha.entities() if str(e.get("unique_id", "")).startswith(prefix)}
 
 
@@ -69,7 +69,7 @@ def test_ids_are_built_from_the_location(bench, dev_gg, ha):
     for topic, config in _configs(watch, t).items():
         component = topic.split("/")[1]
         assert config["default_entity_id"].startswith(component + ".regression_kuche_eins_"), topic
-    device = next(d for d in ha.devices() if ["mqtt", "genius-%d" % DEVICE] in d.get("identifiers", []))
+    device = next(d for d in ha.devices() if ["mqtt", haid.detector(DEVICE)] in d.get("identifiers", []))
     assert device["name"] == LOCATIONS[0], "the device is named after its location"
 
 

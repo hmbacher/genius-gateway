@@ -6,7 +6,7 @@ import time
 
 from . import testdata
 
-# In a discovery topic the id may carry the gateway ("Separate devices for this gateway"): genius-<id>-<mac>
+# In a discovery topic the id carries the gateway from v1.8.0 on: genius-<id>-<mac>
 _DEVICE = re.compile(r"/genius-(\d+)(?:-[0-9a-f]{12})?/")
 _LINE = re.compile(r"/genius-alarmline-(\d+)(?:-[0-9a-f]{12})?/")
 

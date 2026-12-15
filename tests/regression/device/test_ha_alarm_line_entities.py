@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.cleanup import remove_test_data
 
 pytestmark = [pytest.mark.device, pytest.mark.ha]
@@ -40,7 +40,7 @@ def detectors(dev_gg, broker, ha):
     time.sleep(12)  # announced, and Home Assistant has taken the states
     seen = {}
     for device_id in LOCATIONS:
-        retained = broker.retained("homeassistant/sensor/genius-%d/+/config" % device_id, 3)
+        retained = broker.retained("homeassistant/sensor/%s/+/config" % haid.detector(device_id), 3)
         configs = {topic.split("/")[-2]: json.loads(payload) for topic, payload in retained.items() if payload}
         base = configs["alarm_line_id"]["~"]
         state_topic = base + configs["alarm_line_id"]["state_topic"][1:]

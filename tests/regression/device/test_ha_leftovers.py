@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.broker import TEST_PREFIX
 from bench.cleanup import remove_test_data
 
@@ -36,17 +36,19 @@ def wait(condition, timeout=30):
 def planted(mac):
     """(leftovers the gateway has to clear, topics it has to leave alone)"""
     base = PREFIX + "genius-gateway-%s/" % mac
-    device, line = "genius-%d" % GHOST_DEVICE, "genius-alarmline-%d" % GHOST_LINE
+    # The names of the state topics, which were the ids towards Home Assistant up to v1.7.0 as well
+    device, line = haid.old_detector(GHOST_DEVICE), haid.old_line(GHOST_LINE)
     ghosts = {
         base + device + "/diagnostics/state": json.dumps({"battery_low": False}),
         base + device + "/smoke/state": "OFF",
-        PREFIX + "binary_sensor/" + device + "/smoke/config":
+        PREFIX + "binary_sensor/" + haid.detector(GHOST_DEVICE, mac) + "/smoke/config":
             json.dumps({"~": base + device, "name": "Smoke", "state_topic": "~/smoke/state"}),
-        # a config that names its state topic in full
+        # a config that names its state topic in full - and one a release up to v1.7.0 left
         PREFIX + "sensor/" + device + "/battery/config":
             json.dumps({"name": "Battery", "state_topic": base + device + "/diagnostics/state"}),
         base + line + "/tx/state": "idle",
-        PREFIX + "button/" + line + "/line_test/config": json.dumps({"~": base + line, "name": "Line test"}),
+        PREFIX + "button/" + haid.line(GHOST_LINE, mac) + "/line_test/config":
+            json.dumps({"~": base + line, "name": "Line test"}),
     }
     foreign = {
         # Another gateway announces a detector with the same ID: its config points to its own topics
@@ -110,7 +112,7 @@ def test_nothing_is_cleared_while_the_detector_list_is_empty(dev_gg, broker, ha_
     if dev_gg.devices():
         pytest.skip("Dev-GG has smoke detectors - the test does not empty a list")
     ghosts, _ = planted(dev_gg.mac_id)
-    of_the_detector = {t: p for t, p in ghosts.items() if "genius-%d" % GHOST_DEVICE in t}
+    of_the_detector = {t: p for t, p in ghosts.items() if haid.old_detector(GHOST_DEVICE) in t}
     broker.plant(of_the_detector)
 
     dev_gg.post(HA_SETTINGS, dict(ha_settings, discovery_prefix=PREFIX))

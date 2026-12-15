@@ -8,7 +8,7 @@ import time
 import pytest
 
 from bench import simulator as sim
-from bench import testdata
+from bench import haid, testdata
 from conftest import wait_for
 
 DEVICE = 900201
@@ -21,7 +21,7 @@ SETTINGS = "/rest/alarm-publishing"
 def tree(dev_gg, broker, made_up):
     found = dev_gg.get(SETTINGS)
     made_up(testdata.detector(DEVICE, "Regression Tree Radio"))
-    with broker.watch("gg-test/#", "homeassistant/+/genius-%d/#" % DEVICE,
+    with broker.watch("gg-test/#", "homeassistant/+/%s/#" % haid.detector(DEVICE),
                       "homeassistant/genius-gateway-%s/genius-%d/#" % (dev_gg.mac_id, DEVICE)) as watch:
         started = time.time()
         dev_gg.post(SETTINGS, dict(found, treeEnabled=True, treeBaseTopic=ROOT))

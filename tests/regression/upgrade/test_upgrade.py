@@ -221,20 +221,56 @@ def test_every_entity_is_cleared_before_it_is_announced_again(upgrade):
         assert at - cleared[topic] >= 2.5, "%s: only %.1f s between clearing and announcing" % (topic, at - cleared[topic])
 
 
-def test_smoke_detectors_and_alarm_lines_are_announced_again(upgrade):
-    for kind in ("genius-900201", "genius-900202", "genius-900203", "genius-alarmline-%d" % TEST_LINE):
-        assert [t for t in upgrade.new_retained if "/%s/" % kind in t and t.endswith("/config")], kind
+# From v1.8.0 on smoke detectors and alarm lines are announced as genius-<id>-<mac>: the same detector on two
+# gateways is two devices in Home Assistant. Up to v1.7.0 it was genius-<id>, whoever announced it.
+SUB_DEVICES = ["genius-%d" % d["id"] for d in OLD_DEVICES] + ["genius-alarmline-%d" % TEST_LINE]
+OLD_SUB_CONFIG = re.compile(r"/genius-(?:alarmline-)?\d+/[^/]+/config$")
 
 
-def test_smoke_detectors_and_alarm_lines_keep_the_ids_they_had(upgrade):
-    """A gateway that is new to Home Assistant announces them with its MAC in their ids, so that it never
-    collides with another gateway. This one was there with the old release: the broker holds its smoke
-    detectors and alarm lines under the shared ids, it finds them and keeps those ids - Home Assistant does
-    not create them anew."""
-    assert upgrade.new_state["haSettings"]["own_devices"] is False
-    of_this_gateway = re.compile(r"/genius-(?:alarmline-)?\d+-[0-9a-f]{12}/[^/]+/config$")
-    assert [m["topic"] for m in upgrade.traffic if of_this_gateway.search(m["topic"])] == []
-    assert [t for t in upgrade.new_retained if of_this_gateway.search(t)] == []
+def new_sub_config(upgrade):
+    return re.compile(r"/genius-(?:alarmline-)?\d+-%s/[^/]+/config$" % upgrade.mac)
+
+
+def test_smoke_detectors_and_alarm_lines_are_announced_under_ids_of_this_gateway(upgrade):
+    for sub in SUB_DEVICES:
+        node = "%s-%s" % (sub, upgrade.mac)
+        configs = {t: json.loads(p) for t, p in upgrade.new_retained.items()
+                   if p and "/%s/" % node in t and t.endswith("/config")}
+        assert configs, node
+        for topic, config in configs.items():
+            assert config["unique_id"].startswith(node + "_"), topic
+            assert config["device"]["identifiers"] == [node], topic
+            assert config["~"].endswith("/genius-gateway-%s/%s" % (upgrade.mac, sub)), "%s: the states are below the gateway" % topic
+    assert "own_devices" not in upgrade.new_state["haSettings"], "there is nothing to choose"
+
+
+def test_what_the_old_release_announced_of_them_is_gone(upgrade):
+    old = [t for t, p in upgrade.old_retained.items() if p and OLD_SUB_CONFIG.search(t)]
+    assert old, "the old release announced the smoke detectors"
+    assert [t for t, p in upgrade.new_retained.items() if p and OLD_SUB_CONFIG.search(t)] == []
+    assert [m["topic"] for m in upgrade.traffic if m["payload"] and OLD_SUB_CONFIG.search(m["topic"])] == [], \
+        "and nothing is announced under such an id any more"
+
+
+def test_the_old_ones_are_cleared_before_the_new_ones_are_announced(upgrade):
+    """Home Assistant drops the devices and entities of the old ids and creates those of the new ones. The new
+    entities get the entity IDs of the old only if those are gone by then: the gateway clears first and gives
+    Home Assistant time."""
+    new = new_sub_config(upgrade)
+    cleared = [m["t"] for m in upgrade.traffic if m["payload"] == "" and OLD_SUB_CONFIG.search(m["topic"])]
+    announced = [m["t"] for m in upgrade.traffic if m["payload"] and new.search(m["topic"])]
+    assert cleared and announced
+    assert min(announced) - max(cleared) >= 2.5, \
+        "only %.1f s between clearing and announcing" % (min(announced) - max(cleared))
+
+
+def test_the_gateway_stays_connected_while_it_changes_the_ids(upgrade):
+    """The gateway asks the broker for what it announced under the old ids: the configs come back in one
+    burst. Up to v1.7.0 the MQTT client ended the connection when a message did not arrive in full within
+    20 ms (src/MqttMidMessageWait.cpp) - the broker then publishes the last will, and the status goes offline."""
+    said = [m["payload"] for m in upgrade.status]
+    assert "online" in said, "the upgraded gateway reported online: %s" % said
+    assert "offline" not in said[said.index("online"):], "connected once, and it stayed: %s" % said
 
 
 # -- Home Assistant: the entity IDs are those of device and entity name, whatever it has seen before ----------
@@ -269,6 +305,18 @@ def test_entity_ids__gateway_only_known_from_the_old_release(history, upgrade):
     assert before, "Home Assistant registered the entities of the old release"
     assert_entity_ids_after_the_upgrade(history, upgrade)
     assert {obj: history.by_object("_main_").get(obj) for obj in before} == before
+
+
+@pytest.mark.ha
+def test_entity_ids__smoke_detectors_and_alarm_lines_keep_theirs(history, upgrade):
+    """Home Assistant creates their devices and entities anew - under the entity IDs they had."""
+    history.announce_recorded(upgrade.old_retained, sub_devices=True)
+    before = history.sub_entities()
+    assert before and not any(own for _, own in before.values()), "Home Assistant registered those of the old release"
+    history.replay(upgrade.traffic, sub_devices=True)
+    after = history.sub_entities()
+    assert after and all(own for _, own in after.values()), "all of them are devices of this gateway now"
+    assert {key: after.get(key, (None,))[0] for key in before} == {key: value[0] for key, value in before.items()}
 
 
 @pytest.mark.ha

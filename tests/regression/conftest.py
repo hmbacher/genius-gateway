@@ -7,7 +7,7 @@ import time
 import pytest
 import requests
 
-from bench import testdata
+from bench import haid, testdata
 from bench.broker import Broker
 from bench.cleanup import leftovers_of_made_up_devices, remove_test_data
 from bench.env import REPO_ROOT, BenchEnv, find_env_file
@@ -171,6 +171,7 @@ def dev_gg(bench_env, broker, serial_log, ha_or_none, record_testsuite_property)
         if key in RUN_INFO:
             record_testsuite_property(key, RUN_INFO[key])
     gg.mac_id = mac
+    haid.GATEWAY = mac
     saved, path = backup(gg, BACKUP_DIR, "dev-gg-%s" % mac)
     RUN_INFO["backup"] = path
     gg.found = gateway_configuration(gg)

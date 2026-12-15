@@ -10,7 +10,7 @@ import time
 import pytest
 
 from bench import simulator as sim
-from bench import testdata
+from bench import haid, testdata
 from bench.cleanup import remove_test_data
 from bench.events import EventStream
 from conftest import ha_entity, status_of, wait_for
@@ -342,7 +342,7 @@ def test_unknown_detector_is_registered_by_its_alarm(bench, dev_gg, simulator, b
         assert dev_gg.system_status()["uptime"] >= uptime, "no restart"
         assert wait_for(lambda: by_serial(dev_gg, sim.detector_of(UNKNOWN_ON))["isAlarming"], timeout=8), \
             "its alarm is processed at once"
-        configs = wait_for(lambda: {t: p for t, p in broker.retained("homeassistant/+/genius-%d/#" % device["id"],
+        configs = wait_for(lambda: {t: p for t, p in broker.retained("homeassistant/+/%s/#" % haid.detector(device["id"]),
                                                                       2).items() if t.endswith("/smoke/config")},
                            timeout=20)
         assert configs, "its Home Assistant device is announced"

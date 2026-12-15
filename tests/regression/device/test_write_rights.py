@@ -39,15 +39,11 @@ ADMIN_WRITES = [
 # Administrators only, without a body: harmless should one be wrongly accepted (nothing runs, nothing is open)
 ADMIN_ACTIONS = ["/rest/end-alarmblocking", "/rest/config-check-probe/stop", "/rest/config-check-probe/cancel",
                  "/rest/cc1101/rx", "/rest/migrations/retry", "/rest/gateway-devices/unreadable/acknowledge",
-                 "/rest/radio-survey/discovery/cancel", "/rest/radio-survey/discovery/dismiss",
-                 "/rest/haConflicts/acknowledge"]
+                 "/rest/radio-survey/discovery/cancel", "/rest/radio-survey/discovery/dismiss"]
 # Sent on their own below
 OWN_TESTS = ["/rest/gateway-devices/import/begin", "/rest/restart", "/rest/uploadFirmware"]
 # Never sent: why
 NOT_SENT = {
-    "/rest/haConflicts/separate": "would give the smoke detectors and alarm lines of Dev-GG new devices in Home "
-                                  "Assistant should it be wrongly accepted - test_ha_own_devices.py sends it "
-                                  "without the rights, below the test prefix",
     "/rest/factoryReset": "would wipe Dev-GG should it be wrongly accepted",
     "/rest/config-check-probe": "would transmit a Signal Probe should it be wrongly accepted",
     "/rest/radio-survey/clear": "takes no body, so a wrongly accepted request would clear the radio survey of "

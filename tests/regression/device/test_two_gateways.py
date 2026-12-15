@@ -1,10 +1,10 @@
 """Dev-GG and Prod-GG on one broker do not get in each other's way. Read only.
 
-Smoke detectors and alarm lines are announced as genius-<id>, without the gateway: a detector both gateways
-have is one Home Assistant device, and it follows whichever gateway published last (seen on 2026-11-29 -
-Dev-GG had copies of Prod-GG's detectors, and the productive ones in Home Assistant read Dev-GG's states).
-A gateway with the option "Separate devices for this gateway" announces them as genius-<id>-<its MAC>: those
-are its own (test_ha_own_devices.py switches the option).
+Up to v1.7.0 smoke detectors and alarm lines were announced as genius-<id>, without the gateway: a detector
+both gateways had was one Home Assistant device, and it followed whichever gateway published last (seen on
+2026-11-29 - Dev-GG had copies of Prod-GG's detectors, and the productive ones in Home Assistant read Dev-GG's
+states). From v1.8.0 on a gateway announces them as genius-<id>-<its MAC>: those are its own
+(test_ha_own_devices.py).
 """
 import json
 import re
@@ -39,8 +39,8 @@ def owner(config):
 
 @pytest.fixture(scope="module")
 def sub_devices(configs):
-    """genius-<id> / genius-alarmline-<id>, with -<mac> where a gateway announces it as its own -> MACs of the
-    gateways that announce it."""
+    """genius-<id> / genius-alarmline-<id> (a gateway up to v1.7.0) or the same with -<mac> (from v1.8.0 on)
+    -> MACs of the gateways that announce it."""
     found = {}
     for topic, config in configs.items():
         m = SUB_DEVICE.match(topic)
@@ -49,14 +49,11 @@ def sub_devices(configs):
     return found
 
 
-@pytest.mark.bench
-def test_dev_gg_has_no_detector_or_line_of_prod_gg(dev_gg, prod_mac, sub_devices):
-    if dev_gg.get("/rest/haSettings").get("own_devices"):
-        pytest.skip("Dev-GG announces its detectors and lines as its own")
-    ids = {"genius-%d" % d["id"] for d in dev_gg.devices()} | {"genius-alarmline-%d" % l["id"] for l in dev_gg.lines()}
-    of_prod = sorted(i for i, owners in sub_devices.items() if prod_mac in owners)
-    assert not ids & set(of_prod), "Dev-GG would take these over in Home Assistant - remove them from Dev-GG " \
-                                   "with MQTT off"
+def test_dev_gg_announces_its_detectors_and_lines_under_ids_of_its_own(configs, dev_gg):
+    """Nothing that reads from Dev-GG's topics is announced under an id another gateway could have, too."""
+    of_dev_gg = {t: SUB_DEVICE.match(t).group(2) for t, c in configs.items()
+                 if SUB_DEVICE.match(t) and owner(c) == dev_gg.mac_id}
+    assert [t for t, mac in of_dev_gg.items() if mac != dev_gg.mac_id] == []
 
 
 def test_every_sub_device_is_announced_by_one_gateway(sub_devices):

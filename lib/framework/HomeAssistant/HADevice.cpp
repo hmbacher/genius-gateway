@@ -107,12 +107,11 @@ bool HADevice::publishConfig(const String &component,
         return false;
     }
 
-    // The ids of the sub-devices change their form: the entries of the other form are cleared
-    // first, then everything is published anew (HAService::setOwnSubDeviceIds()).
+    // The v1.8.0 id switch of the sub-devices is pending: their configs under the ids of before
+    // are cleared first, then everything is published anew (HAService::discoveryId()).
     const bool subDevice = !_identity.topicNamespace.isEmpty();
     if (subDevice && _haService->subDeviceConfigsHeld())
         return true;
-    const bool ownId = subDevice && _haService->ownSubDeviceIds();
     const String discoveryId = _haService->discoveryId(_identity.id);
 
     // "~" resolves to this device's base topic inside discovery payloads.
@@ -121,9 +120,9 @@ bool HADevice::publishConfig(const String &component,
     // Unavailable in Home Assistant while the device that publishes this is offline
     _haService->addDeviceAvailability(config);
 
-    // Explicit entity ID "<component>.<prefix>_<slug(entity name)>" (see setEntityIdPrefix) - the
-    // same with the shared ids and with ids of its own: the same sub-device of another device asks
-    // for the same entity IDs, and Home Assistant numbers the ones that are taken.
+    // Explicit entity ID "<component>.<prefix>_<slug(entity name)>" (see setEntityIdPrefix). The
+    // same sub-device of another device asks for the same entity IDs, and Home Assistant numbers
+    // the ones that are taken.
     if (!_entityIdPrefix.isEmpty() && !config["default_entity_id"].is<const char *>())
     {
         String entityId = _entityIdPrefix;
@@ -160,26 +159,6 @@ bool HADevice::publishConfig(const String &component,
     String payload;
     serializeJson(config, payload);
 
-    // With the shared ids another device may publish this sub-device as well. One config - the
-    // first that is published - is watched: what the broker retains there, and what arrives
-    // later, tells (HAService::subDeviceConflicts()). Subscribed before the publish.
-    if (subDevice)
-    {
-        const String entity = component + "/" + objectId;
-        if (_watchedEntity.isEmpty())
-            _watchedEntity = entity;
-        if (entity == _watchedEntity)
-        {
-            if (_watchedConfigTopic != configTopic || ownId)
-                stopWatchingConfig();
-            if (!ownId)
-            {
-                _watchedConfigTopic = configTopic;
-                _haService->watchSubDeviceConfig(configTopic);
-            }
-        }
-    }
-
     // Retire the pre-v1.6.0 config first so HA drops the old entity before the
     // new one arrives - otherwise it would keep both and suffix the new entity
     // ID with "_2". No-op for sub-devices, whose node_id never changed.
@@ -203,14 +182,6 @@ bool HADevice::publishConfig(const String &component,
         _configPublishFailures++;
         return false;
     }
-}
-
-void HADevice::stopWatchingConfig()
-{
-    if (_watchedConfigTopic.isEmpty() || _haService == nullptr)
-        return;
-    _haService->unwatchSubDeviceConfig(_watchedConfigTopic);
-    _watchedConfigTopic = String();
 }
 
 bool HADevice::publish(const String &topic,

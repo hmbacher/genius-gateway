@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from bench import haid
 from bench.cleanup import remove_test_data
 
 
@@ -50,6 +51,6 @@ def wait_for(condition, timeout=15, interval=0.3):
 
 def ha_entity(ha, device_id, obj):
     """entity_id of a smoke detector's entity in Home Assistant, by the end of its unique_id."""
-    unique_id = "genius-%d_%s" % (device_id, obj)
+    unique_id = "%s_%s" % (haid.detector(device_id), obj)
     entity = next((e for e in ha.entities() if e.get("unique_id") == unique_id), None)
     return entity["entity_id"] if entity else None

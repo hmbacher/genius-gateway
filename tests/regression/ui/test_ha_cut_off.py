@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.cleanup import leftovers_of_made_up_devices, remove_test_data
 from bench.env import Secret
 from bench.webui import CLICK_IN_ROW, DIALOG, ROWS
@@ -291,17 +291,19 @@ def test_gateway_clears_after_the_connect_what_was_removed_meanwhile(broker, dev
     """One detector and two lines are left on the gateway: it clears on the broker what it no longer has."""
     def left():
         return leftovers_of_made_up_devices(broker.retained("homeassistant/#", 5), dev_gg.mac_id)
-    gone = ["/genius-%d/" % d for d in (ONE, TWO, FOUR)] + ["/genius-alarmline-%d/" % LINE_C]
+    # state topics (.../genius-<id>/...) and discovery configs (.../genius-<id>-<mac>/...)
+    gone = [form % d for d in (ONE, TWO, FOUR) for form in ("/genius-%d/", "/genius-%d-")] + \
+           ["/genius-alarmline-%d/" % LINE_C, "/genius-alarmline-%d-" % LINE_C]
     assert wait(lambda: not [t for t in left() if any(g in t for g in gone)], timeout=45), left()
-    kept = broker.retained("homeassistant/+/genius-%d/+/config" % THREE, 4)
+    kept = broker.retained("homeassistant/+/%s/+/config" % haid.detector(THREE), 4)
     assert [t for t, payload in kept.items() if payload], "what the gateway still has stays announced"
 
 
 @pytest.mark.ha
 def test_home_assistant_drops_what_was_removed_meanwhile(ha, connected_again):
     for device_id in (ONE, TWO, FOUR):
-        assert wait(lambda: ha.entity_by_unique_id("genius-%d_smoke" % device_id) is None, timeout=30), device_id
-    assert ha.entity_by_unique_id("genius-%d_smoke" % THREE) is not None, "the detector still on the gateway stays"
+        assert wait(lambda: ha.entity_by_unique_id(haid.detector(device_id) + "_smoke") is None, timeout=30), device_id
+    assert ha.entity_by_unique_id(haid.detector(THREE) + "_smoke") is not None, "the detector still on the gateway stays"
 
 
 def test_connected_again_no_warning(webui, admin, dev_gg, connected_again):
@@ -320,7 +322,7 @@ def test_with_no_detector_left_the_device_stays_until_removed_by_hand(webui, adm
     advises works: the device is removed in Home Assistant - and does not come back, because Home Assistant
     clears the announcement on the broker with it."""
     assert dev_gg.devices() == [], "the test before removed the last smoke detector"
-    smoke = "genius-%d_smoke" % FIVE
+    smoke = haid.detector(FIVE) + "_smoke"
     dev_gg.put_device(testdata.detector(FIVE, LOCATIONS[FIVE]))
     assert wait(lambda: ha.entity_by_unique_id(smoke) is not None, timeout=30), "announced to Home Assistant"
 
@@ -334,13 +336,13 @@ def test_with_no_detector_left_the_device_stays_until_removed_by_hand(webui, adm
     time.sleep(25)  # longer than the gateway takes to publish everything and to look for what is left
 
     assert ha.entity_by_unique_id(smoke) is not None, "with no smoke detector left the gateway clears nothing"
-    device = next(d for d in ha.devices() if "genius-%d" % FIVE in json.dumps(d.get("identifiers")))
+    device = next(d for d in ha.devices() if ["mqtt", haid.detector(FIVE)] in d.get("identifiers", []))
     for entry in device["config_entries"]:
         ha.call(type="config/device_registry/remove_config_entry", device_id=device["id"], config_entry_id=entry)
     assert wait(lambda: ha.entity_by_unique_id(smoke) is None, timeout=30)
     time.sleep(5)
-    assert not [t for t, payload in broker.retained("homeassistant/+/genius-%d/+/config" % FIVE, 4).items() if payload]
-    assert not [d for d in ha.devices() if "genius-%d" % FIVE in json.dumps(d.get("identifiers"))]
+    assert not [t for t, payload in broker.retained("homeassistant/+/%s/+/config" % haid.detector(FIVE), 4).items() if payload]
+    assert not [d for d in ha.devices() if ["mqtt", haid.detector(FIVE)] in d.get("identifiers", [])]
 
 
 def test_no_page_errors(webui):

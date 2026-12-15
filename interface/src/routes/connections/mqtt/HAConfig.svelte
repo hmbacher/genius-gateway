@@ -14,14 +14,6 @@
 	import { watchHaEntityRename } from '$lib/stores/haEntityRename.svelte';
 	import FieldError from '$lib/components/FieldError.svelte';
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
-	import {
-		fetchHaConflicts,
-		conflictLabel,
-		otherGateways,
-		confirmSeparateDevices,
-		type HaConflict
-	} from '$lib/genius/haConflicts';
-	import Separate from '~icons/tabler/arrows-split-2';
 	import HomeAssistant from '~icons/tabler/smart-home';
 	import IconWarning from '~icons/tabler/alert-triangle';
 	import type { HASettings } from '$lib/types/models';
@@ -35,24 +27,6 @@
 		rename_entity_ids: false
 	});
 
-	// Smoke detectors and alarm lines another gateway publishes to Home Assistant as well
-	let conflicts = $state<HaConflict[]>([]);
-
-	function authorization() {
-		return page.data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic';
-	}
-
-	async function getConflicts() {
-		conflicts = (await fetchHaConflicts(authorization()))?.conflicts ?? [];
-	}
-
-	// Whether the smoke detectors and alarm lines are devices of this gateway alone is not set
-	// on this card - the gateway keeps it, and a request without it changes nothing about it
-	function withoutDeviceForm(settings: HASettings & { own_devices?: boolean | null }): HASettings {
-		const { own_devices: _, ...rest } = settings;
-		return rest;
-	}
-
 	async function getHASettings() {
 		try {
 			const response = await fetch('/rest/haSettings', {
@@ -62,11 +36,10 @@
 					'Content-Type': 'application/json'
 				}
 			});
-			f.reset(withoutDeviceForm(await response.json()));
+			f.reset(await response.json());
 		} catch (error) {
 			console.error('Error:', error);
 		}
-		await getConflicts();
 		return;
 	}
 
@@ -93,8 +66,7 @@
 			});
 			if (response.status == 200) {
 				notifications.success('Home Assistant settings updated.', 3000);
-				f.reset(withoutDeviceForm(await response.json()));
-				await getConflicts();
+				f.reset(await response.json());
 			} else {
 				notifications.error('Updating Home Assistant settings failed.', 3000);
 			}
@@ -136,27 +108,6 @@
 			novalidate
 			transition:slide|local={{ duration: 300, easing: cubicOut }}
 		>
-			{#if conflicts.length > 0}
-				<div class="alert alert-warning my-2 shadow-lg" data-testid="ha-conflicts">
-					<IconWarning class="h-6 w-6 shrink-0 stroke-current" />
-					<span
-						>{otherGateways(conflicts).length === 1
-							? `Another gateway (${otherGateways(conflicts)[0]})`
-							: 'Another gateway'} publishes to Home Assistant as well:
-						<strong>{conflicts.map(conflictLabel).join(', ')}</strong>. Home Assistant follows only one
-						of the gateways.</span
-					>
-					<button
-						type="button"
-						class="btn btn-sm"
-						data-testid="ha-separate"
-						onclick={() => confirmSeparateDevices(authorization(), getConflicts)}
-					>
-						<Separate class="h-4 w-4" />
-						Separate devices of this gateway
-					</button>
-				</div>
-			{/if}
 			<div class="grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 px-4">
 				<div class="flex items-center w-full mt-2">
 					<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('enabled') ? 'w-1 mr-2' : 'w-0'}"></div>

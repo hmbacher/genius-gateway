@@ -15,8 +15,8 @@
  * up to 250 ms later. A message that lies across that border is cut in two for that long.
  *
  * Bursts longer than one TCP segment arrive whenever the gateway subscribes to retained topics:
- * the search for leftovers after every connect, the change of the ids of the sub-devices
- * (HAService). Seen on 2026-12-14: two of five such changes ended the connection.
+ * the search for leftovers after every connect, the v1.8.0 id switch of the sub-devices
+ * (HAService). Seen on 2026-12-14: two of five such searches ended the connection.
  *
  * So a read that continues a message waits for it - MID_MESSAGE_WAIT_MS, the time the client
  * allows by default - instead of returning at once. The reads the client does without waiting
@@ -29,8 +29,8 @@
  *
  * Needs the linker flag -Wl,--wrap=esp_transport_read, set together with
  * MQTT_MID_MESSAGE_WAIT_WRAPPED in platformio.ini.
- * tests/regression/device/test_ha_own_devices.py receives such bursts and checks that the
- * connection stays.
+ * tests/regression/device/test_ha_own_devices.py and the upgrade stage (upgrade/test_upgrade.py)
+ * receive such bursts and check that the connection stays.
  */
 #include <sdkconfig.h>
 #include <esp_transport.h>

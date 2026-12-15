@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.cleanup import remove_test_data
 from bench.events import EventStream
 from conftest import wait_for
@@ -32,7 +32,7 @@ TX_TASK_TROUBLE = ("not handed over to the transmitter task", "Transmitter task 
 @pytest.fixture(scope="module")
 def line(dev_gg, broker, ha_or_none):
     """The made-up alarm line, its discovery and state topics on the broker, the event stream."""
-    with broker.watch("homeassistant/+/genius-alarmline-%d/#" % LINE,
+    with broker.watch("homeassistant/+/%s/#" % haid.line(LINE),
                       "homeassistant/genius-gateway-%s/genius-alarmline-%d/#" % (dev_gg.mac_id, LINE)) as watch, \
             EventStream(dev_gg, "alarm-line-action-started", "alarm-line-action-finished") as events:
         dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression Actions", LINE)])
@@ -100,7 +100,7 @@ def test_line_is_announced_with_its_sensor_and_buttons(line, dev_gg):
     for object_id, name in BUTTONS.items():
         button = found[object_id]
         assert button["name"] == name
-        assert "genius-alarmline-%d" % LINE in json.dumps(button["device"]), "a button of the alarm line device"
+        assert button["device"]["identifiers"] == [haid.line(LINE)], "a button of the alarm line device"
         topics = [a["topic"] for a in button["availability"]]
         assert state_topic(watch) in topics, "a button is unavailable while something is being sent"
         assert button["availability_mode"] == "all"

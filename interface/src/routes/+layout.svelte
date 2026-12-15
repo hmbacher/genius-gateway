@@ -25,7 +25,6 @@
 	import { geniusDevices } from '$lib/stores/geniusDevices.svelte';
 	import { cc1101Status } from '$lib/stores/cc1101.svelte';
 	import { checkUnreadableDevices } from '$lib/genius/unreadableDevices';
-	import { checkHaConflicts } from '$lib/genius/haConflicts';
 	import { jsonDateReviver } from '$lib/utils/misc';
 	import { activeStatusFlags, statusFlagLabels, STATUS_FAULT_MASK } from '$lib/genius/status';
 	import type {
@@ -268,8 +267,6 @@
 		if (!$user.admin) return;
 		const authorization = data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic';
 		await checkUnreadableDevices(authorization);
-		// ... and smoke detectors or alarm lines that another gateway publishes to Home Assistant as well
-		await checkHaConflicts(authorization);
 	}
 
 	const handleSignIn = async () => {
