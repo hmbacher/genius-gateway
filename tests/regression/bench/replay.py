@@ -60,6 +60,7 @@ class History:
         self.recorded_mac, self.recorded_prefix = recorded_mac, recorded_prefix
         self.mac = made_up_mac()
         self._published = set()
+        self._areas = set()
 
     def _own(self, topic):
         """A discovery config of the gateway's own entities (not of its smoke detectors and alarm lines)."""
@@ -80,6 +81,11 @@ class History:
 
     def publish(self, topics, pause=0.0):
         self._published.update(topics)
+        for payload in topics.values():
+            # Home Assistant creates the area a config suggests for its device, and keeps it
+            area = re.search(r'"(?:suggested_area|sa)"\s*:\s*"([^"]+)"', payload or "")
+            if area:
+                self._areas.add(area.group(1))
         self.broker.publish_for_made_up_gateway(topics, self.mac, pause)
 
     def announce_v1_2(self):
@@ -153,5 +159,12 @@ class History:
             left = dict(self.entity_ids(), **{"%s_%s" % key: value[0] for key, value in self.sub_entities().items()})
             devices = [d for d in self.ha.devices() if self.mac in json.dumps(d.get("identifiers"))]
             if not (left or devices) or time.time() >= end:
-                return {"entities": sorted(left.values()), "devices": len(devices)}
+                break
             time.sleep(2)
+        # The areas Home Assistant created for the made-up smoke detectors: gone with them, unless they
+        # were there before the run or hold something by now
+        used = {x.get("area_id") for x in self.ha.devices() + self.ha.entities()}
+        for area_id, name in self.ha.areas_by_id().items():
+            if name in self._areas and area_id not in self.ha.found["areas"] and area_id not in used:
+                self.ha.delete_area(area_id)
+        return {"entities": sorted(left.values()), "devices": len(devices)}

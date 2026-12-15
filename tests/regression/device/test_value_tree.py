@@ -48,10 +48,13 @@ class Tree:
         self.values = {}  # what the full publish under the default root contained
 
     def set(self, enabled, root):
+        """Returns the time before the request: the gateway may publish the first topics of the tree before
+        its answer is here (with no smoke detectors the whole tree is three topics)."""
+        asked = time.time()
         self.gg.post(SETTINGS, {"treeEnabled": enabled, "treeBaseTopic": root})
         if enabled:
             self.root = root or self.default_root
-        return time.time()
+        return asked
 
     def retained(self, root=None):
         """What a new subscriber gets under the root, relative to it. The status topic of the gateway
