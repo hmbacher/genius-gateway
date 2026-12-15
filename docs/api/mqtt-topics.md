@@ -58,19 +58,21 @@ The gateway supports [Home Assistant's MQTT Discovery protocol :material-open-in
 
 ### Several Gateways: Separate Devices {#separate-devices}
 
-Smoke detectors and alarm lines are announced under their own ID - `genius-{device_id}` and `genius-alarmline-{line_id}` - as the sections below show them. Two gateways that have the same one announce it on the same discovery topics, with the same `unique_id` and device identifier, and Home Assistant follows the one that published last.
+A gateway announces its smoke detectors and alarm lines in one of two forms. The sections below show the shared one: the ID of the smoke detector or alarm line alone - `genius-{device_id}` and `genius-alarmline-{line_id}`. Two gateways that have the same one then announce it on the same discovery topics, with the same `unique_id` and device identifier, and Home Assistant follows the one that published last. It is the form of every release up to v1.7.0, and a gateway that was in Home Assistant with one of them keeps it.
 
-With the option [*Separate devices for this gateway*](../setup/connections.md#several-gateways) a gateway adds its MAC address to what Home Assistant tells devices apart by:
+A gateway that is new to Home Assistant, and one whose devices were [separated](../setup/connections.md#several-gateways), adds its MAC address to what Home Assistant tells devices apart by:
 
-| | Shared (default) | Separate devices |
+| | Shared | Separate devices |
 |---|---|---|
 | Discovery topic | `{discovery_prefix}{component}/genius-{device_id}/{object_id}/config` | `{discovery_prefix}{component}/genius-{device_id}-{mac}/{object_id}/config` |
 | `unique_id` | `genius-{device_id}_{object_id}` | `genius-{device_id}-{mac}_{object_id}` |
 | `device.identifiers` | `["genius-{device_id}"]` | `["genius-{device_id}-{mac}"]` |
-| `default_entity_id` | only with *Update entity IDs when a detector's location changes* | always, starting with the Device Name of the gateway |
+| `default_entity_id` | only with *Update entity IDs when a detector's location changes* | the same |
 | State and command topics (`~`) | `{main_base_topic}/genius-{device_id}` | the same |
 
 The same holds for `genius-alarmline-{line_id}`. `{mac}` is the MAC address of the gateway in twelve lower-case hex digits, as in its own device ID.
+
+To find out which form it has, a gateway reads its discovery messages of the shared form back from the broker once. A message on `{discovery_prefix}{main_device_id}/probe`, not retained, marks the end of that question.
 
 ### Availability {#availability}
 

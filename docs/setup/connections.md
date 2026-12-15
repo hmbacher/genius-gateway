@@ -197,25 +197,30 @@ The option needs Home Assistant 2025.10 or newer, which introduced `default_enti
 
 #### Several gateways on one Home Assistant {#several-gateways}
 
-A smoke detector or an alarm line is one device in Home Assistant, whichever gateway announces it. Two gateways that both have it registered - one per floor that both receive it, or a second gateway for tests - therefore write to the same Home Assistant device, and it shows what the gateway that announced it last receives. An alarm or a state only the other gateway receives does not arrive in Home Assistant.
+Several gateways can use one MQTT broker and one Home Assistant. Each gateway announces its smoke detectors and alarm lines as devices of its own: a smoke detector that two gateways have registered - one per floor that both receive it, or a second gateway for tests - appears twice in Home Assistant, once below each gateway, and each of the two shows what its gateway receives. Nothing has to be set for that. Both gateways ask for the same entity IDs for such a device; Home Assistant appends `_2` to those of the gateway it registers second.
+
+**A gateway that was in Home Assistant before v1.8.0 keeps its devices as they are.** Up to v1.7.0 a smoke detector or an alarm line was one device in Home Assistant, whichever gateway announced it. A gateway that is updated goes on announcing them that way - Home Assistant would otherwise register them anew, and the areas, names and entity IDs set for them there would be lost. The gateway finds out by itself which of the two it is, at its first MQTT connect with v1.8.0: if the broker holds one of its smoke detectors or alarm lines in the form of before, it keeps that form. If the broker holds none, the gateway is new to Home Assistant.
+
+- **Such a gateway and any number of newer ones** go together: a new gateway collides with nothing.
+- **Two such gateways that have the same smoke detector or alarm line** write to the same Home Assistant device, as they did before the update. It shows what the gateway that announced it last receives; an alarm or a state only the other gateway receives does not arrive in Home Assistant.
 
 **The gateway tells when this happens.** While MQTT is connected, a gateway notices that another one announces one of its smoke detectors or alarm lines. The Home Assistant Integration card then names them and the other gateway, administrators get a notice in the web interface until one of them has confirmed it, and the [log](system.md#log) holds a warning.
 
-**Separate devices for this gateway**
+**Separate devices of this gateway**
 
-Opt-in, off by default. With the option on, the smoke detectors and alarm lines of this gateway are devices of their own in Home Assistant:
+The report on the Home Assistant Integration card has this button. It gives the smoke detectors and alarm lines of this gateway devices of their own in Home Assistant, as a new gateway has them. Use it on one of the two gateways - on the one whose devices your automations do not use, a test gateway for example. The other gateway stays as it is.
 
-- **A device per gateway.** A smoke detector that two gateways have appears twice, once below each gateway, and each of the two shows what its gateway receives.
-- **The entity IDs start with the Device Name of this gateway**, for example `sensor.genius_gateway_cellar_genius_plus_x_alarm_line` for a gateway named *Genius Gateway Cellar* - or `sensor.genius_gateway_cellar_living_room_alarm_line` with the option *Update entity IDs when a detector's location changes*. Give each gateway a Device Name of its own before switching the option on. The names shown in Home Assistant do not change.
 - **The MQTT topics of the states and commands stay as they are.** Only what the gateway announces to Home Assistant changes (see [Home Assistant Auto-Discovery](../api/mqtt-topics.md#separate-devices)).
+- **It cannot be undone in the web interface.** The setting `own_devices` of [`/rest/haSettings`](../api/http-api.md#resthasettings) sets either form.
 
-Switch it on at one of the gateways - at the one whose devices your automations do not use, a test gateway for example. The other gateway can keep the option off.
-
-!!! warning "Switching the option removes and re-creates the devices"
-    The gateway removes its smoke detectors and alarm lines from Home Assistant and announces them again in the other form. Home Assistant registers them as new entities: areas, names and entity IDs set for them there are lost, and automations, scripts and dashboards that use them must be updated. Switching the option off again brings back the entity IDs of before.
+!!! warning "Separating removes and re-creates the devices"
+    Where Home Assistant has followed this gateway, the gateway removes its smoke detectors and alarm lines there and announces them again. Home Assistant registers them as new entities: areas, names and entity IDs set for them there are lost, and automations, scripts and dashboards that use them must be updated.
 
 !!! note "Afterwards: let the other gateway announce its devices again"
-    If the gateway you switch was the one Home Assistant followed for a shared smoke detector or alarm line, that device disappears from Home Assistant - the other gateway announced it earlier and does not know that it has to do so again. It does at its next MQTT connect: restart the other gateway, or apply its Home Assistant settings once.
+    If the gateway you separate was the one Home Assistant followed for a shared smoke detector or alarm line, the shared device disappears from Home Assistant - the other gateway announced it earlier and does not know that it has to do so again. It does at its next MQTT connect: restart the other gateway, or apply its Home Assistant settings once.
+
+!!! note "A broker that does not let the gateway read its discovery messages"
+    The gateway finds out whether it is new to Home Assistant by reading its own discovery messages back from the broker. On a broker whose access rules let the gateway write below the discovery prefix but not read there, it cannot tell, and keeps the form of before v1.8.0.
 
 **Applying Changes**
 
