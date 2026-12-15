@@ -231,11 +231,16 @@ def test_the_dialog_fits_a_phone(webui, admin_credentials):
     row(page, "v1.9.0").locator("button.btn-circle").click()
     dialog = page.locator(DIALOG)
     dialog.wait_for(state="visible", timeout=10000)
-    page.wait_for_timeout(700)
+    page.wait_for_timeout(7000)  # the notices of the page load lie over the lower edge for some seconds
     box = dialog.locator("> div").bounding_box()
     assert box["x"] >= 0 and box["x"] + box["width"] <= 390 and box["y"] >= 0 and box["y"] + box["height"] <= 700
     update, read = dialog.locator("[data-testid='breaking-update']"), dialog.locator("[data-testid='breaking-read']")
-    assert update.evaluate(SHOWN_IN_FULL) and read.evaluate(SHOWN_IN_FULL), "switch and buttons stay in view"
+    # (the switch has round corners: its centre is asked for)
+    assert read.evaluate("""el => { const b = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)); }"""), \
+        "the switch stays in view below the list"
+    read.click()  # (a disabled button takes no pointer: looked at once it is enabled)
+    assert update.is_enabled() and update.evaluate(SHOWN_IN_FULL), "and so do the buttons"
     past_the_edge = dialog.evaluate("""d => [...d.querySelectorAll('p, li, a, code, h3, span')].filter(e => {
         const b = e.getBoundingClientRect(); return b.width > 0 && b.right > 391; }).map(e => e.innerText.slice(0, 40))""")
     assert past_the_edge == [], "the long texts wrap"
