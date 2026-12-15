@@ -1,11 +1,11 @@
 """Several gateways on one Home Assistant: what the web interface shows.
 
 A gateway that sees another one publish its smoke detectors or alarm lines tells administrators in a dialog
-until one of them confirms it, and the Home Assistant Integration card names them. The card has the switch
-"Separate devices for this gateway", with a warning before it is applied. The card shows no box while
-there is nothing to report and nothing about to change. Here the answer of the gateway is
-made up in the browser and nothing is applied - test_ha_own_devices.py switches the option on Dev-GG and
-makes Dev-GG find another gateway.
+until one of them confirms it, and the Home Assistant Integration card names them. There the report has the
+button "Separate devices of this gateway", which asks before it does that. The card shows no box while there
+is nothing to report and nothing about to change. Here the answer of the gateway is made up in the browser
+and nothing is applied - test_ha_own_devices.py separates the devices of Dev-GG and makes Dev-GG find
+another gateway.
 """
 import pytest
 
@@ -22,9 +22,8 @@ MARKUP = {"id": "genius-900228", "name": "Genius Plus X", "area": "<img src=x on
 EXPAND = ("xpath=//span[normalize-space()='Home Assistant Integration']/ancestor::*[.//button[contains(@class,"
           "'btn-circle')]][1]//button[contains(@class,'btn-circle')]")
 CARD_ALERT = "[data-testid='ha-conflicts']"
-SWITCH = "label:has-text('Separate devices for this gateway') input[type=checkbox]"
-WARNING = "text=Applying this removes the smoke detectors and alarm lines"
-FORM = "form.fieldset:has-text('Separate devices')"
+SEPARATE = "[data-testid='ha-separate']"
+FORM = "form.fieldset:has-text('Update entity IDs')"
 RENAME = "label:has-text('Update entity IDs') input[type=checkbox]"
 RENAME_WARNING = "[data-testid='ha-rename-warning']"
 # What reaches past the right edge of the form: a label that does not wrap pushes its row out of the card
@@ -43,7 +42,8 @@ SHOWN_IN_FULL = """el => { const b = el.getBoundingClientRect();
 
 def with_conflicts(page, conflicts, unseen=True, path="/"):
     """Open a page with this answer to the question for conflicts. Returns what the page sent, counted:
-    {"asked": n, "acknowledged": n}; a confirmation makes the answer "seen", as the gateway does."""
+    {"asked": n, "acknowledged": n}, and "separated": n once the page asked for that; a confirmation makes the
+    answer "seen" and separating ends the report, as the gateway does."""
     sent = {"asked": 0, "acknowledged": 0}
     answer = {"unseen": unseen, "conflicts": conflicts}
 
@@ -56,6 +56,11 @@ def with_conflicts(page, conflicts, unseen=True, path="/"):
         answer["unseen"] = False
         route.fulfill(json={"success": True})
 
+    def separate(route):
+        sent["separated"] = sent.get("separated", 0) + 1
+        answer["conflicts"] = []
+        route.fulfill(json={"success": True})
+
     def settings(route):  # read as they are; nothing the tests do may be applied
         if route.request.method == "POST":
             sent["applied"] = sent.get("applied", 0) + 1
@@ -65,6 +70,7 @@ def with_conflicts(page, conflicts, unseen=True, path="/"):
     page.unroute_all()
     page.route("**/rest/haConflicts", asked)
     page.route("**/rest/haConflicts/acknowledge", acknowledge)
+    page.route("**/rest/haConflicts/separate", separate)
     page.route("**/rest/haSettings", settings)
     page.goto(page.url.split("/", 3)[0] + "//" + page.url.split("/", 3)[2] + path, wait_until="domcontentloaded")
     if path == "/":
@@ -77,7 +83,7 @@ def with_conflicts(page, conflicts, unseen=True, path="/"):
 
 def open_card(page):
     page.locator(EXPAND).first.click()
-    page.locator(SWITCH).wait_for(state="visible", timeout=10000)
+    page.locator(RENAME).wait_for(state="visible", timeout=10000)
     page.wait_for_timeout(600)
 
 
@@ -96,7 +102,8 @@ def test_administrator_is_told(admin):
     assert dialog.locator("li").all_inner_texts() == ["Genius Plus X (Regression Living Room)",
                                                       "Alarm Line 'Regression line'"]
     assert "Home Assistant follows only one of the gateways" in text
-    assert "switch on Separate devices for this gateway under Connections > MQTT" in text
+    assert ("To end this, use Separate devices of this gateway on one of the gateways, under Connections > MQTT > "
+            "Home Assistant Integration.") in text
     assert sent == {"asked": 1, "acknowledged": 0}, "nothing is confirmed by showing it"
 
 
@@ -135,10 +142,10 @@ def test_the_card_names_them_also_after_the_notice_was_confirmed(admin):
     with_conflicts(admin, [DETECTOR, LINE], unseen=False, path="/connections/mqtt")
     assert admin.locator(DIALOG).count() == 0
     open_card(admin)
-    text = " ".join(admin.locator(CARD_ALERT).inner_text().split())
+    text = " ".join(admin.locator(CARD_ALERT + " > span").inner_text().split())
     assert text == ("Another gateway (%s) publishes to Home Assistant as well: Genius Plus X (Regression Living "
-                    "Room), Alarm Line 'Regression line'. Home Assistant follows only one of the gateways. Switch "
-                    "on Separate devices for this gateway on one of them." % OTHER)
+                    "Room), Alarm Line 'Regression line'. Home Assistant follows only one of the gateways." % OTHER)
+    assert " ".join(admin.locator(SEPARATE).inner_text().split()) == "Separate devices of this gateway"
 
 
 def test_no_alert_in_the_card_while_nobody_else_publishes(admin):
@@ -148,33 +155,43 @@ def test_no_alert_in_the_card_while_nobody_else_publishes(admin):
 
 
 @pytest.mark.parametrize("width", [1280, 390])
-def test_switch_info_and_warning(webui, admin_credentials, dev_gg, width):
+def test_separating_asks_first(webui, admin_credentials, dev_gg, width):
+    """The way out of a conflict is offered where it is reported. It cannot be undone in the web interface
+    and costs what was set in Home Assistant, so it is asked for - and the card has no switch for it."""
     before = dev_gg.get("/rest/haSettings")
     page = webui.sign_in(*admin_credentials, width=width, height=1700)
     sent = with_conflicts(page, [DETECTOR], unseen=False, path="/connections/mqtt")
     open_card(page)
-    switch = page.locator(SWITCH)
-    assert switch.is_checked() == before["own_devices"]
-    assert "toggle" in switch.get_attribute("class")
-    assert page.locator(WARNING).count() == 0, "no warning before the switch is touched"
-
-    page.get_by_role("button", name="About separate devices").click()
-    page.wait_for_timeout(600)
-    info = page.locator("text=For more than one gateway on the same Home Assistant").locator("xpath=..")
-    assert "their entity IDs start with the device name of this gateway" in " ".join(info.inner_text().split())
-    assert info.evaluate(SHOWN_IN_FULL), "the info text is shown in full - the card does not cut it off"
-    page.mouse.click(5, 5)
-    page.wait_for_timeout(400)
-
-    switch.click()
-    page.wait_for_timeout(800)
-    warning = page.locator(WARNING).locator("xpath=..")
-    assert "What was set for them there - areas, names, entity IDs - is lost" in " ".join(warning.inner_text().split())
-    assert warning.evaluate(SHOWN_IN_FULL)
+    assert page.locator("text=Separate devices for this gateway").count() == 0, "no switch for it"
+    button = page.locator(SEPARATE)
+    assert button.evaluate(SHOWN_IN_FULL)
+    assert page.locator(FORM).evaluate(PAST_THE_EDGE) == [], "nothing reaches past the form"
     assert not page.evaluate("() => document.documentElement.scrollWidth > innerWidth"), "no sideways scrolling"
-    switch.click()
+
+    button.click()
+    dialog = page.locator(DIALOG)
+    dialog.wait_for(state="visible", timeout=5000)
     page.wait_for_timeout(600)
-    assert page.locator(WARNING).count() == 0, "switched back: nothing to warn about"
+    text = " ".join(dialog.inner_text().split())
+    assert "Separate devices of this gateway" in text
+    assert "become devices of their own in Home Assistant, next to those of the other gateway" in text
+    assert "what was set for them there - areas, names, entity IDs - is lost" in text
+    assert "This cannot be undone in the web interface." in text
+    assert dialog.locator("div.rounded-box").first.evaluate(SHOWN_IN_FULL)
+    dialog.get_by_role("button", name="Cancel", exact=True).click()
+    dialog.wait_for(state="detached", timeout=5000)
+    page.wait_for_timeout(500)
+    assert "separated" not in sent, "cancelled: nothing was asked of the gateway"
+    assert page.locator(CARD_ALERT).count() == 1
+
+    button.click()
+    dialog.wait_for(state="visible", timeout=5000)
+    dialog.get_by_role("button", name="Separate", exact=True).click()
+    dialog.wait_for(state="detached", timeout=5000)
+    page.wait_for_selector("text=The devices of this gateway are being separated in Home Assistant.", timeout=5000)
+    assert sent["separated"] == 1
+    page.wait_for_timeout(1000)
+    assert page.locator(CARD_ALERT).count() == 0, "the report is gone with the conflict"
     assert "applied" not in sent and dev_gg.get("/rest/haSettings") == before, "nothing was applied"
     page.unroute_all()
 

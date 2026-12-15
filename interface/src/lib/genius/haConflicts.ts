@@ -1,5 +1,9 @@
 import { modals } from 'svelte-modals';
 import InfoDialog from '$lib/components/InfoDialog.svelte';
+import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+import { notifications } from '$lib/components/toasts/notifications';
+import Cancel from '~icons/tabler/x';
+import Separate from '~icons/tabler/arrows-split-2';
 import { escapeHtml } from '$lib/genius/entityRename';
 
 /** A smoke detector or alarm line that another gateway publishes to Home Assistant as well */
@@ -51,9 +55,49 @@ export function haConflictsHtml(conflicts: HaConflict[]): string {
 		`<ul class="my-2 list-disc ps-6 font-semibold">${items}${more}</ul>` +
 		`Home Assistant follows only one of the gateways for ${one ? 'it' : 'them'}: an alarm or a state that ` +
 		`only the other gateway receives does not arrive there.` +
-		`<p class="mt-2">On one of the gateways, switch on <strong>Separate devices for this gateway</strong> ` +
+		`<p class="mt-2">To end this, use <strong>Separate devices of this gateway</strong> on one of the gateways, ` +
 		`under Connections &gt; MQTT &gt; Home Assistant Integration.</p>`
 	);
+}
+
+/**
+ * Ask, then give this gateway devices of its own in Home Assistant. There is no way back in the
+ * web interface, and Home Assistant creates what it followed this gateway for anew - so the
+ * question says what that costs.
+ */
+export function confirmSeparateDevices(authorization: string, onDone: () => void | Promise<void>) {
+	modals.open(ConfirmDialog, {
+		title: 'Separate devices of this gateway',
+		message:
+			'The smoke detectors and alarm lines of this gateway become devices of their own in Home Assistant, ' +
+			'next to those of the other gateway.' +
+			'<p class="mt-2">Where Home Assistant has followed this gateway so far, they are removed and added ' +
+			'again: what was set for them there - areas, names, entity IDs - is lost, and automations, scripts ' +
+			'and dashboards that use them must be updated.</p>' +
+			'<p class="mt-2">This cannot be undone in the web interface.</p>',
+		labels: {
+			cancel: { label: 'Cancel', icon: Cancel },
+			confirm: { label: 'Separate', icon: Separate }
+		},
+		onConfirm: async () => {
+			modals.close();
+			try {
+				const response = await fetch('/rest/haConflicts/separate', {
+					method: 'POST',
+					headers: { Authorization: authorization }
+				});
+				if (response.status === 200) {
+					notifications.success('The devices of this gateway are being separated in Home Assistant.', 5000);
+				} else {
+					notifications.error('Separating the devices failed.', 5000);
+				}
+			} catch (error) {
+				console.error('Error separating the devices:', error);
+				notifications.error('Separating the devices failed.', 5000);
+			}
+			await onDone();
+		}
+	});
 }
 
 export async function fetchHaConflicts(authorization: string): Promise<HaConflicts | null> {

@@ -75,6 +75,40 @@ void HASettingsService::begin()
                     },
                     AuthenticationPredicates::IS_ADMIN));
 
+    // Out of a conflict: this device gets ids of its own for its sub-devices. Their entries under
+    // the shared ids are cleared as far as they are its own, and Home Assistant creates them anew.
+    _server->on(HA_CONFLICTS_SEPARATE_SERVICE_PATH,
+                HTTP_POST,
+                _securityManager->wrapRequest(
+                    [this](PsychicRequest *request) -> esp_err_t
+                    {
+                        update([](HASettings &settings)
+                               {
+                                   if (settings.ownDevicesDecided && settings.ownDevices)
+                                       return StateUpdateResult::UNCHANGED;
+                                   settings.ownDevices = true;
+                                   settings.ownDevicesDecided = true;
+                                   return StateUpdateResult::CHANGED; },
+                               "separate");
+                        return request->reply(200, "application/json", "{\"success\":true}");
+                    },
+                    AuthenticationPredicates::IS_ADMIN));
+
+    // The form of the sub-device ids, settled by what the broker holds: kept like a setting.
+    // Nothing is published for it - the publish task is at it.
+    if (_haService != nullptr)
+        _haService->onSubDeviceIdsDecided([this](bool own)
+                                      {
+                                          updateWithoutPropagation([own](HASettings &settings)
+                                                                   {
+                                                                       settings.ownDevices = own;
+                                                                       settings.ownDevicesDecided = true;
+                                                                       return StateUpdateResult::CHANGED; },
+                                                                   "broker");
+                                          _applied.ownDevices = own;
+                                          _applied.ownDevicesDecided = true;
+                                          _fsPersistence.writeToFS(); });
+
     _fsPersistence.readFromFS();
     _applyToHAService();
 }
@@ -93,6 +127,7 @@ void HASettingsService::_applyToHAService()
     const bool onlyRenameOptionChanged = _hasApplied &&
                                          _state.renameEntityIds != _applied.renameEntityIds &&
                                          _state.ownDevices == _applied.ownDevices &&
+                                         _state.ownDevicesDecided == _applied.ownDevicesDecided &&
                                          _state.enabled == _applied.enabled &&
                                          _state.discoveryPrefix == _applied.discoveryPrefix &&
                                          _state.deviceName == _applied.deviceName &&
@@ -143,7 +178,10 @@ void HASettingsService::_applyToHAService()
     // After what was removed above went with the ids it was published under. A change takes
     // effect with the publish requested below; while the integration is off or MQTT is not
     // connected it is caught up on later (HAService records the form the broker holds).
-    _haService->setOwnSubDeviceIds(_state.ownDevices);
+    if (_state.ownDevicesDecided)
+        _haService->setOwnSubDeviceIds(_state.ownDevices);
+    else
+        _haService->setSubDeviceIdsUndecided();
 
     ESP_LOGI(TAG, "Applied HA settings (enabled=%d, prefix=%s, device=%s)",
              _state.enabled,

@@ -226,6 +226,17 @@ def test_smoke_detectors_and_alarm_lines_are_announced_again(upgrade):
         assert [t for t in upgrade.new_retained if "/%s/" % kind in t and t.endswith("/config")], kind
 
 
+def test_smoke_detectors_and_alarm_lines_keep_the_ids_they_had(upgrade):
+    """A gateway that is new to Home Assistant announces them with its MAC in their ids, so that it never
+    collides with another gateway. This one was there with the old release: the broker holds its smoke
+    detectors and alarm lines under the shared ids, it finds them and keeps those ids - Home Assistant does
+    not create them anew."""
+    assert upgrade.new_state["haSettings"]["own_devices"] is False
+    of_this_gateway = re.compile(r"/genius-(?:alarmline-)?\d+-[0-9a-f]{12}/[^/]+/config$")
+    assert [m["topic"] for m in upgrade.traffic if of_this_gateway.search(m["topic"])] == []
+    assert [t for t in upgrade.new_retained if of_this_gateway.search(t)] == []
+
+
 # -- Home Assistant: the entity IDs are those of device and entity name, whatever it has seen before ----------
 
 

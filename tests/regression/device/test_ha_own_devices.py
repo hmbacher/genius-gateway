@@ -1,10 +1,13 @@
-"""Several gateways on one broker (Home Assistant option "Separate devices for this gateway").
+"""Several gateways on one broker: separate devices per gateway in Home Assistant.
 
-Smoke detectors and alarm lines are announced as genius-<id> / genius-alarmline-<id>: two gateways that have
-the same one share its Home Assistant device, and it follows whichever published last. With the option on, a
-gateway announces them as genius-<id>-<its MAC>, with entity IDs that start with its own name - a device of
-its own per gateway. The topics the states are published on are the same in both forms. With the shared ids a
-gateway tells when somebody else publishes one of its sub-devices (/rest/haConflicts).
+Up to v1.7.0 smoke detectors and alarm lines are announced as genius-<id> / genius-alarmline-<id>: two gateways
+that have the same one share its Home Assistant device, and it follows whichever published last. A gateway
+that is new to Home Assistant announces them as genius-<id>-<its MAC> - a device of its own per gateway; one
+that is there already keeps the shared ids, so that Home Assistant does not create its devices anew. The
+gateway finds out which of the two it is by what the broker holds (own_devices in /rest/haSettings is null
+until then). The topics the states are published on are the same in both forms. With the shared ids a gateway
+tells when somebody else publishes one of its sub-devices (/rest/haConflicts), and
+/rest/haConflicts/separate gives it devices of its own.
 
 The broker part runs below gg-test/, where Dev-GG's discovery prefix is moved (as in test_ha_leftovers.py):
 the configs "of another gateway" are planted there, and Home Assistant never sees them. The last test runs
@@ -36,10 +39,6 @@ MANY = [900209, 900210, 900230, 900239, 900244, 900249, 900250, 900257, 900258, 
 MANY_LOCATION = "Regression Own Ids Many"
 
 
-def slug(text):
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
-
-
 def wait(condition, timeout=60):
     end = time.time() + timeout
     while True:
@@ -69,19 +68,26 @@ def foreign_config(sub_id):
                        "unique_id": sub_id + "_smoke", "device": {"identifiers": [sub_id]}}, separators=(",", ":"))
 
 
-def as_own(config, component, sub_id, mac, scope):
-    """What a config of the shared form has to look like with the ids of this gateway."""
+def as_own(config, sub_id, mac):
+    """What a config of the shared form has to look like with the ids of this gateway: the unique id and the
+    device identifier name the gateway, nothing else changes - the entity IDs asked for are the same."""
     own = copy.deepcopy(config)
     assert own["unique_id"].startswith(sub_id + "_"), own["unique_id"]
     own["unique_id"] = sub_id + "-" + mac + own["unique_id"][len(sub_id):]
     assert own["device"]["identifiers"] == [sub_id]
     own["device"]["identifiers"] = [sub_id + "-" + mac]
-    if "default_entity_id" in own:
-        entity = own["default_entity_id"].split(".", 1)[1]
-    else:
-        entity = "_".join(part for part in (slug(own["device"]["name"]), slug(own.get("name") or "")) if part)
-    own["default_entity_id"] = "%s.%s_%s" % (component, scope, entity)
     return own
+
+
+def form(dev_gg):
+    """own_devices as the gateway reports it: True, False, or None while it has not found out."""
+    return dev_gg.get(HA_SETTINGS)["own_devices"]
+
+
+def own_shared_configs(broker, mac, sub):
+    """The configs under the shared id of a sub-device that Dev-GG published - not those of another gateway."""
+    return {key: config for key, config in configs_of(broker, PREFIX, sub).items()
+            if config.get("~", "").startswith(PREFIX + "genius-gateway-%s/" % mac)}
 
 
 @pytest.fixture(scope="module")
@@ -99,9 +105,8 @@ def bench(dev_gg, broker, ha_or_none):
     dev_gg.put_device(testdata.detector(DEVICE, LOCATION, line_id=LINE))
     gateway = wait(lambda: configs_of(broker, PREFIX, "genius-gateway-" + mac))
     assert gateway, "Dev-GG publishes below the test prefix"
-    scope = slug(next(iter(gateway.values()))["device"]["name"])
-    state = {"settings": settings, "mac": mac, "scope": scope, "gateway": gateway, "shared": {},
-             "status": broker.watch("genius-gateway/%s/status" % mac), "restart": (0.0, 0.0)}
+    state = {"settings": settings, "mac": mac, "gateway": gateway, "shared": {},
+             "status": broker.watch("genius-gateway/%s/status" % mac), "restarts": []}
     time.sleep(3)
     state["since"] = time.time()
     try:
@@ -118,7 +123,7 @@ def bench(dev_gg, broker, ha_or_none):
 
 
 def test_ids_of_this_gateway_replace_the_shared_ones(dev_gg, broker, bench):
-    mac, scope = bench["mac"], bench["scope"]
+    mac = bench["mac"]
     shared = {sub: wait(lambda sub=sub: configs_of(broker, PREFIX, sub)) for sub in (DETECTOR_ID, LINE_ID)}
     assert shared[DETECTOR_ID] and shared[LINE_ID], "the made-up detector and line are published"
     time.sleep(5)  # all of them
@@ -151,7 +156,7 @@ def test_ids_of_this_gateway_replace_the_shared_ones(dev_gg, broker, bench):
     for sub, configs in shared.items():
         assert sorted(own[sub]) == sorted(configs), sub
         for key, config in configs.items():
-            assert own[sub][key] == as_own(config, key[0], sub, mac, scope), (sub, key)
+            assert own[sub][key] == as_own(config, sub, mac), (sub, key)
     assert configs_of(broker, PREFIX, LINE_ID) == {}, "the entries of the shared form are cleared"
     assert sorted(configs_of(broker, PREFIX, DETECTOR_ID)) == [("binary_sensor", "smoke_elsewhere")], \
         "cleared - but for what another gateway published"
@@ -214,7 +219,7 @@ def test_a_restart_keeps_the_ids_and_leftovers_of_both_forms_are_cleared(dev_gg,
         dev_gg.restart()
         assert wait(lambda: [m for m in watch.since(started) if own_node in m.topic and m.payload], 120), \
             "the detector is published with the id of this gateway after the restart"
-        bench["restart"] = (started, time.time())
+        bench["restarts"].append((started, time.time()))
         left = wait(lambda: not [t for t in ghosts if broker.retained(PREFIX + "#", 3).get(t)], 90)
         messages = watch.since(started)
     assert left, "left on the broker: %s" % [t for t in ghosts if broker.retained(PREFIX + "#", 3).get(t)]
@@ -276,6 +281,111 @@ def test_the_report_is_acknowledged_and_a_new_one_shows_again(dev_gg, broker, be
     dev_gg.put_device(testdata.detector(DEVICE, LOCATION, line_id=LINE))
 
 
+def test_separating_gives_ids_of_this_gateway_and_ends_the_report(dev_gg, guest_gg, anonymous_gg, broker, bench):
+    """The way out of a conflict that the web interface offers. Only for administrators."""
+    mac, shared = bench["mac"], bench["shared"]
+    assert shared, "needs the tests before"
+    assert form(dev_gg) is False and dev_gg.get(CONFLICTS)["conflicts"], "shared ids, and a conflict is reported"
+    for gateway in (anonymous_gg, guest_gg):
+        assert gateway.request("POST", CONFLICTS + "/separate").status_code in (401, 403)
+    time.sleep(2)
+    assert form(dev_gg) is False, "refused, and nothing changed"
+
+    assert dev_gg.post(CONFLICTS + "/separate") == {"success": True}
+    assert form(dev_gg) is True
+    assert dev_gg.get(CONFLICTS) == {"unseen": False, "conflicts": []}, "nothing to report with ids of its own"
+    for sub, configs in shared.items():
+        own = wait(lambda sub=sub, n=len(configs): len(configs_of(broker, PREFIX, sub + "-" + mac)) >= n)
+        assert own, "%s is published as %s-%s" % (sub, sub, mac)
+        assert wait(lambda sub=sub: not own_shared_configs(broker, mac, sub)), "its own entries under %s are cleared" % sub
+    # What the other gateway published under the shared ids is not this gateway's to clear
+    foreign = configs_of(broker, PREFIX, LINE_ID)
+    assert foreign and all(c["~"].startswith(PREFIX + OTHER_GATEWAY) for c in foreign.values())
+    assert dev_gg.post(CONFLICTS + "/separate") == {"success": True}, "a second time changes nothing"
+    assert form(dev_gg) is True
+
+    dev_gg.post(HA_SETTINGS, dict(bench["settings"], discovery_prefix=PREFIX, own_devices=False))
+    for sub, configs in shared.items():
+        assert wait(lambda sub=sub, n=len(configs): len(own_shared_configs(broker, mac, sub)) == n), \
+            "%s is back under the shared id" % sub
+        assert wait(lambda sub=sub: not configs_of(broker, PREFIX, sub + "-" + mac)), "%s-%s is cleared" % (sub, mac)
+
+
+def test_a_gateway_that_is_in_home_assistant_keeps_the_shared_ids(dev_gg, broker, bench):
+    """What an update from v1.7.0 meets: nobody has set the form, and the broker holds the smoke detectors and
+    alarm lines of this gateway under the shared ids. They stay as they are - nothing is cleared, nothing is
+    created anew in Home Assistant."""
+    mac, shared = bench["mac"], bench["shared"]
+    assert shared, "needs the tests before"
+    time.sleep(5)
+    before = {sub: own_shared_configs(broker, mac, sub) for sub in shared}
+    assert all(sorted(before[sub]) == sorted(shared[sub]) for sub in shared), "the shared form, complete"
+    with broker.watch(PREFIX + "#") as watch:
+        time.sleep(4)
+        started = time.time()
+        dev_gg.post(HA_SETTINGS, dict(bench["settings"], discovery_prefix=PREFIX, own_devices=None))
+        assert wait(lambda: form(dev_gg) is not None, 60), "the gateway has found out"
+        time.sleep(8)
+        messages = watch.since(started)
+    assert form(dev_gg) is False, "it is in Home Assistant with the shared ids, and keeps them"
+    assert [m.topic for m in messages if m.topic == PREFIX + "genius-gateway-%s/probe" % mac], \
+        "it asked the broker (the marker that ends the question)"
+    configs = [m for m in messages if m.topic.endswith("/config")]
+    assert [m.topic for m in configs if not m.payload] == [], "nothing is cleared"
+    assert [m.topic for m in configs if "-%s/" % mac in m.topic.split("/genius-gateway-")[0]] == [], \
+        "nothing is published with an id of this gateway"
+    assert {sub: own_shared_configs(broker, mac, sub) for sub in shared} == before
+    assert broker.retained(PREFIX + "genius-gateway-%s/probe" % mac, 2) == {}, "the marker is not retained"
+
+    # A request that does not know the setting - a client of v1.7.0 - changes nothing about it
+    without = {key: value for key, value in bench["settings"].items() if key != "own_devices"}
+    answer = dev_gg.post(HA_SETTINGS, dict(without, discovery_prefix=PREFIX))
+    assert answer["own_devices"] is False
+
+
+def test_a_gateway_that_is_new_to_home_assistant_gets_ids_of_its_own(dev_gg, broker, bench):
+    """Nobody has set the form, and the broker holds nothing of this gateway's smoke detectors and alarm lines:
+    a gateway that is set up now. It starts with devices of its own - whatever another gateway holds there."""
+    mac, shared = bench["mac"], bench["shared"]
+    assert shared, "needs the tests before"
+    off = dict(bench["settings"], discovery_prefix=PREFIX, enabled=False, own_devices=None)
+    assert dev_gg.post(HA_SETTINGS, off)["own_devices"] is None
+    assert wait(lambda: not any(own_shared_configs(broker, mac, sub) for sub in shared), 60), \
+        "switched off: its entries are cleared"
+    # The other gateway has the same smoke detector there
+    elsewhere = configs_of(broker, PREFIX, DETECTOR_ID)
+    assert sorted(elsewhere) == [("binary_sensor", "smoke_elsewhere")], "left from the first test: %s" % sorted(elsewhere)
+    time.sleep(3)
+    assert form(dev_gg) is None, "nothing to find out while the integration is off"
+
+    # Switched on by a request without the setting: still for the gateway to find out
+    on = {key: value for key, value in bench["settings"].items() if key != "own_devices"}
+    dev_gg.post(HA_SETTINGS, dict(on, discovery_prefix=PREFIX, enabled=True))
+    assert wait(lambda: form(dev_gg) is not None, 60), "the gateway has found out"
+    assert form(dev_gg) is True, "new to Home Assistant: ids of its own"
+    for sub, configs in shared.items():
+        own = wait(lambda sub=sub, n=len(configs): len(configs_of(broker, PREFIX, sub + "-" + mac)) >= n and
+                   configs_of(broker, PREFIX, sub + "-" + mac))
+        assert own, "%s is published as %s-%s" % (sub, sub, mac)
+        for key, config in shared[sub].items():
+            assert own[key] == as_own(config, sub, mac), (sub, key)
+        assert own_shared_configs(broker, mac, sub) == {}, "and not under the shared id"
+    assert configs_of(broker, PREFIX, DETECTOR_ID) == elsewhere, "the entry of the other gateway is untouched"
+
+    started = time.time()
+    dev_gg.restart()
+    dev_gg.wait_until_answering(timeout=300)
+    bench["restarts"].append((started, time.time()))
+    time.sleep(20)
+    assert form(dev_gg) is True, "found out once: kept over a restart"
+
+    dev_gg.post(HA_SETTINGS, dict(bench["settings"], discovery_prefix=PREFIX, own_devices=False))
+    for sub, configs in shared.items():
+        assert wait(lambda sub=sub, n=len(configs): len(own_shared_configs(broker, mac, sub)) == n, 90), \
+            "%s is back under the shared id" % sub
+        assert wait(lambda sub=sub: not configs_of(broker, PREFIX, sub + "-" + mac)), "%s-%s is cleared" % (sub, mac)
+
+
 def _config_counts(broker, mac):
     """({shared id: number of configs}, {id of this gateway: number of configs}) of the many detectors."""
     retained = [t for t, p in broker.retained(PREFIX + "+/+/+/config", 6).items() if p]
@@ -318,8 +428,8 @@ def _in_home_assistant(ha, node):
 
 
 def test_home_assistant_has_a_device_of_this_gateway_and_the_ids_of_before_afterwards(dev_gg, broker, ha, bench):
-    settings, mac, scope = bench["settings"], bench["mac"], bench["scope"]
-    if settings["own_devices"]:
+    settings, mac = bench["settings"], bench["mac"]
+    if settings["own_devices"] is not False:
         pytest.skip("Dev-GG has ids of its own already - the test would end with the shared ones")
     real = ["genius-%d" % d["id"] for d in dev_gg.devices() if not testdata.is_made_up(d)] + \
            ["genius-alarmline-%d" % line["id"] for line in dev_gg.lines() if not testdata.is_test_line(line["id"])]
@@ -341,8 +451,9 @@ def test_home_assistant_has_a_device_of_this_gateway_and_the_ids_of_before_after
     gateway = next(d for d in ha.devices() if ["mqtt", "genius-gateway-" + mac] in d.get("identifiers", []))
     assert device["via_device_id"] == gateway["id"]
     assert sorted(uid[len(own_node):] for uid in ids) == sorted(uid[len(DETECTOR_ID):] for uid in shared_ids)
-    for uid, entity_id in ids.items():
-        assert entity_id.split(".", 1)[1].startswith(scope + "_"), "%s names the gateway first" % entity_id
+    assert {uid[len(own_node):]: entity_id for uid, entity_id in ids.items()} == \
+        {uid[len(DETECTOR_ID):]: entity_id for uid, entity_id in shared_ids.items()}, \
+        "the entities of the new device took over the entity IDs of the old one"
     assert _in_home_assistant(ha, DETECTOR_ID) == (None, {}), "the shared device is gone"
     for sub in real:
         assert wait(lambda sub=sub: _in_home_assistant(ha, "%s-%s" % (sub, mac))[1], 30), sub
@@ -362,7 +473,7 @@ def test_the_mqtt_connection_stays_through_all_of_it(bench):
     v1.7.0 the MQTT client gave a message 20 ms to arrive in full and ended the connection otherwise
     (src/MqttMidMessageWait.cpp); the broker then publishes the last will of the gateway."""
     assert bench["shared"], "needs the tests before"
-    started, ended = bench["restart"]
     offline = [m.time for m in bench["status"].since(bench["since"]) if m.payload == "offline"]
-    assert [time.strftime("%H:%M:%S", time.localtime(t)) for t in offline if not started <= t <= ended] == [], \
+    assert [time.strftime("%H:%M:%S", time.localtime(t)) for t in offline
+            if not any(started <= t <= ended for started, ended in bench["restarts"])] == [], \
         "the gateway lost its MQTT connection at these times"

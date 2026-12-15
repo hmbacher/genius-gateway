@@ -135,6 +135,7 @@ void HAService::_ensureMessageCallback()
                                if (topic == nullptr || payload == nullptr)
                                    return;
                                _watchOnMessage(topic, payload);
+                               _probeOnMessage(topic);
                                _sweepOnMessage(topic, payload, retain); });
 }
 
@@ -432,7 +433,8 @@ void HAService::setRenameEntityIds(bool enabled)
 
 void HAService::setOwnSubDeviceIds(bool own)
 {
-    if (_subIdsOwn.exchange(own) == own)
+    const bool wasDecided = _subIdsDecided.exchange(true);
+    if (_subIdsOwn.exchange(own) == own && wasDecided)
         return;
     ESP_LOGI(TAG, "Sub-devices get %s in Home Assistant", own ? "ids of their own" : "the shared ids");
     if (own)
@@ -449,9 +451,10 @@ String HAService::discoveryId(const String &deviceId) const
     return (deviceId != _deviceId && _subIdsOwn) ? deviceId + _idSuffix.c_str() : deviceId;
 }
 
-String HAService::entityIdScope() const
+void HAService::setSubDeviceIdsUndecided()
 {
-    return HAUtils::slugify(_deviceName);
+    if (_subIdsDecided.exchange(false))
+        ESP_LOGI(TAG, "Shared ids or ids of their own for the sub-devices: what the broker holds will decide");
 }
 
 // ============================================================================
@@ -813,9 +816,15 @@ void HAService::publishAll()
     ESP_LOGI(TAG, "Publishing all HA entities (%d callbacks, main+%d sub-devices)",
              (int)callbackIds.size(), (int)subDevices.size());
 
+    // Not settled yet whether the sub-devices have the shared ids or ids of their own: the broker
+    // tells (setSubDeviceIdsUndecided()). Without a sub-device there is nothing to ask for, and
+    // nothing that waits for the answer.
+    if (!_subIdsDecided && !subDevices.empty() && !_decideSubDeviceIds())
+        return; // connection lost: the next run takes it up
+
     // The sub-devices changed the form of their ids: their entries of the other form go first.
     // Until then none of their configs is published (HADevice::publishConfig()).
-    if (subDeviceConfigsHeld() && (!_retireOtherSubDeviceIds() || subDeviceConfigsHeld()))
+    if (_subIdsDecided && _subIdsChanging() && (!_retireOtherSubDeviceIds() || _subIdsChanging()))
         return; // connection lost, or changed again meanwhile: the next run takes it up
 
     // v1.6.1 unique_id switch (once): clear the main device's configs first.
@@ -1012,6 +1021,10 @@ HADevice *HAService::addSubDevice(std::unique_ptr<HADevice> device)
     {
         ESP_LOGI(TAG, "Adding sub-device '%s' - publishing immediately", raw->getDeviceId().c_str());
         raw->publishAll();
+        // Its configs are held while the form of the ids is not settled: the publish task asks
+        // the broker, now that there is a sub-device to ask for
+        if (!_subIdsDecided)
+            requestPublishAll();
     }
     else
     {
@@ -1038,7 +1051,7 @@ bool HAService::removeSubDevice(const String &deviceId)
             _forgetConflict(deviceId);
             // Its entries of the form the ids are changing from are not cleared by this. (Not
             // connected: the leftover sweep finds them after the next connect.)
-            if (subDeviceConfigsHeld() && isReady())
+            if (_subIdsChanging() && isReady())
                 _retireAlso.emplace_back(deviceId.c_str());
             return true;
         }
@@ -1227,6 +1240,134 @@ bool HAService::_retireOtherSubDeviceIds()
         return false;
     _brokerSubIdsOwn = own;
     _storeIdentityState();
+    return true;
+}
+
+void HAService::_probeOnMessage(const char *topic)
+{
+    if (_sweepPhase.load() != SweepPhase::FIND_TOPICS)
+        return;
+    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+    const bool marker = !_probeTopic.empty() && _probeTopic == topic;
+    xSemaphoreGive(_sweepMutex);
+    if (marker)
+        _probeAnswered = true;
+}
+
+bool HAService::_decideSubDeviceIds()
+{
+    String base, discoveryPrefix;
+    std::vector<std::string> ids;
+    {
+        Lock guard(this);
+        base = getBaseTopic() + "/";
+        discoveryPrefix = _discoveryPrefix;
+        for (const auto &dev : _subDevices)
+            if (dev)
+                ids.emplace_back(dev->getDeviceId().c_str());
+    }
+    _ensureMessageCallback();
+
+    // Wildcards in a prefix would subscribe to more than the configs of the sub-devices
+    const bool searchable = base.indexOf('#') < 0 && base.indexOf('+') < 0 && !discoveryPrefix.isEmpty() &&
+                            discoveryPrefix.indexOf('#') < 0 && discoveryPrefix.indexOf('+') < 0;
+    // A marker below the discovery prefix, published after the subscriptions: when it comes back
+    // the broker has worked through them, and it lets this device read there at all. Home
+    // Assistant does not listen on a topic of this form.
+    const String marker = discoveryPrefix + _deviceId + "/probe";
+    bool found = false;
+    bool readable = searchable;
+    for (size_t next = 0; readable && !found && next < ids.size();)
+    {
+        const size_t end = std::min(ids.size(), next + SUB_ID_SWITCH_CHUNK);
+
+        // The configs of these sub-devices under the shared ids, as far as they point to the base
+        // topic of this device - collected like those of a change of the form
+        xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+        _sweepBase = base.c_str();
+        _sweepConfigPrefix = discoveryPrefix.c_str();
+        _sweepIds.clear();
+        _sweepIds.insert(ids.begin() + next, ids.begin() + end);
+        _sweepTopics.clear();
+        _probeTopic = marker.c_str();
+        xSemaphoreGive(_sweepMutex);
+        _probeAnswered = false;
+        _sweepPhase = SweepPhase::FIND_TOPICS;
+        std::vector<String> subscribed;
+        for (size_t i = next; i < end; i++)
+        {
+            subscribed.push_back(discoveryPrefix + "+/" + ids[i].c_str() + "/+/config");
+            _mqttClient->subscribe(subscribed.back().c_str(), 0);
+        }
+        subscribed.push_back(marker);
+        _mqttClient->subscribe(marker.c_str(), 0);
+        next = end;
+
+        auto hits = [this]()
+        {
+            xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+            const size_t count = _sweepTopics.size();
+            xSemaphoreGive(_sweepMutex);
+            return count;
+        };
+        bool answered = false;
+        for (int attempt = 0; attempt < 2 && !answered && isReady(); attempt++)
+        {
+            _mqttClient->publish(marker.c_str(), 0, false, "1", 1, false);
+            for (uint32_t waited = 0; waited < SUB_ID_PROBE_MAX_MS && isReady() && hits() == 0; waited += SUB_ID_PROBE_STEP_MS)
+            {
+                if ((answered = _probeAnswered.load()))
+                    break;
+                vTaskDelay(pdMS_TO_TICKS(SUB_ID_PROBE_STEP_MS));
+            }
+        }
+        // A broker may deliver what it retains after the marker: it gets the time a change of the
+        // form gives it
+        if (answered && hits() == 0 && isReady())
+            vTaskDelay(pdMS_TO_TICKS(SUB_ID_SWITCH_FIND_MS));
+
+        _sweepPhase = SweepPhase::IDLE;
+        const bool connected = isReady();
+        if (_mqttClient->connected())
+            for (const String &filter : subscribed)
+                _mqttClient->unsubscribe(filter.c_str());
+        xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+        const size_t count = _sweepTopics.size();
+        _sweepTopics.clear();
+        _sweepIds.clear();
+        _probeTopic.clear();
+        xSemaphoreGive(_sweepMutex);
+        if (!connected)
+            return false;
+        if (count != 0)
+            found = true;
+        else if (!answered)
+            readable = false;
+    }
+
+    bool own = false;
+    if (found)
+        ESP_LOGI(TAG, "The broker holds the sub-devices of this device under the shared ids: they keep them");
+    else if (!readable)
+        ESP_LOGW(TAG, "The discovery topics cannot be read back from the broker: the sub-devices keep the shared ids");
+    else
+    {
+        own = true;
+        ESP_LOGI(TAG, "The broker holds no sub-device of this device under the shared ids: they get ids of their own");
+    }
+
+    // Set by somebody meanwhile (setOwnSubDeviceIds()): that holds
+    if (_subIdsDecided.load())
+        return true;
+    _subIdsOwn = own;
+    // Nothing of the shared form is there to clear. With the shared ids kept, entries under ids
+    // of their own - if the record says there are any - are cleared by the change that follows.
+    if (own)
+        _brokerSubIdsOwn = true;
+    _subIdsDecided = true;
+    _storeIdentityState();
+    if (_subIdsDecidedCallback)
+        _subIdsDecidedCallback(own);
     return true;
 }
 

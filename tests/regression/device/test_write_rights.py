@@ -45,6 +45,9 @@ ADMIN_ACTIONS = ["/rest/end-alarmblocking", "/rest/config-check-probe/stop", "/r
 OWN_TESTS = ["/rest/gateway-devices/import/begin", "/rest/restart", "/rest/uploadFirmware"]
 # Never sent: why
 NOT_SENT = {
+    "/rest/haConflicts/separate": "would give the smoke detectors and alarm lines of Dev-GG new devices in Home "
+                                  "Assistant should it be wrongly accepted - test_ha_own_devices.py sends it "
+                                  "without the rights, below the test prefix",
     "/rest/factoryReset": "would wipe Dev-GG should it be wrongly accepted",
     "/rest/config-check-probe": "would transmit a Signal Probe should it be wrongly accepted",
     "/rest/radio-survey/clear": "takes no body, so a wrongly accepted request would clear the radio survey of "

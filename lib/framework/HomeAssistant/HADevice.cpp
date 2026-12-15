@@ -121,21 +121,12 @@ bool HADevice::publishConfig(const String &component,
     // Unavailable in Home Assistant while the device that publishes this is offline
     _haService->addDeviceAvailability(config);
 
-    // Explicit entity ID "<component>.<prefix>_<slug(entity name)>" (see setEntityIdPrefix).
-    // A sub-device with an id of its own names the device it belongs to first: the same
-    // sub-device of another device would otherwise ask for the same entity IDs.
-    String entityIdPrefix = _entityIdPrefix;
-    if (ownId)
+    // Explicit entity ID "<component>.<prefix>_<slug(entity name)>" (see setEntityIdPrefix) - the
+    // same with the shared ids and with ids of its own: the same sub-device of another device asks
+    // for the same entity IDs, and Home Assistant numbers the ones that are taken.
+    if (!_entityIdPrefix.isEmpty() && !config["default_entity_id"].is<const char *>())
     {
-        if (entityIdPrefix.isEmpty())
-            entityIdPrefix = HAUtils::slugify(_identity.name);
-        const String scope = _haService->entityIdScope();
-        if (!scope.isEmpty())
-            entityIdPrefix = entityIdPrefix.isEmpty() ? scope : scope + "_" + entityIdPrefix;
-    }
-    if (!entityIdPrefix.isEmpty() && !config["default_entity_id"].is<const char *>())
-    {
-        String entityId = entityIdPrefix;
+        String entityId = _entityIdPrefix;
         const String entitySlug = HAUtils::slugify(String(config["name"] | ""));
         if (!entitySlug.isEmpty())
             entityId += "_" + entitySlug;

@@ -14,7 +14,14 @@
 	import { watchHaEntityRename } from '$lib/stores/haEntityRename.svelte';
 	import FieldError from '$lib/components/FieldError.svelte';
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
-	import { fetchHaConflicts, conflictLabel, otherGateways, type HaConflict } from '$lib/genius/haConflicts';
+	import {
+		fetchHaConflicts,
+		conflictLabel,
+		otherGateways,
+		confirmSeparateDevices,
+		type HaConflict
+	} from '$lib/genius/haConflicts';
+	import Separate from '~icons/tabler/arrows-split-2';
 	import HomeAssistant from '~icons/tabler/smart-home';
 	import IconWarning from '~icons/tabler/alert-triangle';
 	import type { HASettings } from '$lib/types/models';
@@ -25,8 +32,7 @@
 		device_name: '',
 		manufacturer: '',
 		model: '',
-		rename_entity_ids: false,
-		own_devices: false
+		rename_entity_ids: false
 	});
 
 	// Smoke detectors and alarm lines another gateway publishes to Home Assistant as well
@@ -40,6 +46,13 @@
 		conflicts = (await fetchHaConflicts(authorization()))?.conflicts ?? [];
 	}
 
+	// Whether the smoke detectors and alarm lines are devices of this gateway alone is not set
+	// on this card - the gateway keeps it, and a request without it changes nothing about it
+	function withoutDeviceForm(settings: HASettings & { own_devices?: boolean | null }): HASettings {
+		const { own_devices: _, ...rest } = settings;
+		return rest;
+	}
+
 	async function getHASettings() {
 		try {
 			const response = await fetch('/rest/haSettings', {
@@ -49,7 +62,7 @@
 					'Content-Type': 'application/json'
 				}
 			});
-			f.reset(await response.json());
+			f.reset(withoutDeviceForm(await response.json()));
 		} catch (error) {
 			console.error('Error:', error);
 		}
@@ -80,7 +93,7 @@
 			});
 			if (response.status == 200) {
 				notifications.success('Home Assistant settings updated.', 3000);
-				f.reset(await response.json());
+				f.reset(withoutDeviceForm(await response.json()));
 				await getConflicts();
 			} else {
 				notifications.error('Updating Home Assistant settings failed.', 3000);
@@ -131,8 +144,17 @@
 							? `Another gateway (${otherGateways(conflicts)[0]})`
 							: 'Another gateway'} publishes to Home Assistant as well:
 						<strong>{conflicts.map(conflictLabel).join(', ')}</strong>. Home Assistant follows only one
-						of the gateways. Switch on <em>Separate devices for this gateway</em> on one of them.</span
+						of the gateways.</span
 					>
+					<button
+						type="button"
+						class="btn btn-sm"
+						data-testid="ha-separate"
+						onclick={() => confirmSeparateDevices(authorization(), getConflicts)}
+					>
+						<Separate class="h-4 w-4" />
+						Separate devices of this gateway
+					</button>
 				</div>
 			{/if}
 			<div class="grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 px-4">
@@ -244,42 +266,6 @@
 						<span
 							>Applying this renames the entities of all smoke detectors in Home Assistant at once.
 							Automations, scripts and dashboards that use the old entity IDs must be updated.</span
-						>
-					</div>
-				{/if}
-
-				<div class="flex items-center w-full mt-2">
-					<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('own_devices') ? 'w-1 mr-2' : 'w-0'}"></div>
-					<label class="label cursor-pointer justify-start gap-2 items-center">
-						<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.own_devices} />
-						<div class="flex items-center gap-2">
-							<span>Separate devices for this gateway</span>
-							<DirtyMarker dirty={f.isDirty('own_devices')} onrevert={() => f.revert('own_devices')} />
-						</div>
-					</label>
-					<InfoPopover class="ml-1" label="About separate devices" placement="top-start">
-						<p>
-							For more than one gateway on the same Home Assistant: gateways that know the same smoke
-							detector or alarm line would otherwise share one device there, and Home Assistant would
-							follow only one of them.
-						</p>
-						<p class="mt-2">
-							Switched on, the smoke detectors and alarm lines of this gateway are devices of their own
-							in Home Assistant, and their entity IDs start with the device name of this gateway. Give
-							each gateway a device name of its own first.
-						</p>
-					</InfoPopover>
-				</div>
-				{#if f.isDirty('own_devices')}
-					<div
-						class="alert alert-warning shadow-lg"
-						transition:slide|local={{ duration: 300, easing: cubicOut }}
-					>
-						<IconWarning class="h-6 w-6 shrink-0 stroke-current" />
-						<span
-							>Applying this removes the smoke detectors and alarm lines of this gateway from Home
-							Assistant and adds them again. What was set for them there - areas, names, entity IDs -
-							is lost. Automations, scripts and dashboards that use them must be updated.</span
 						>
 					</div>
 				{/if}

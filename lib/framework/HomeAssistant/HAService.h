@@ -178,9 +178,9 @@ public:
      *
      * With ids of their own the id of this device is appended (discoveryId()): nothing another
      * device publishes is touched, and Home Assistant shows the sub-devices of this device next
-     * to those of the other. The entity IDs start with the name of this device then. The state
-     * and command topics are the same in both forms - they are below the base topic of this
-     * device anyway.
+     * to those of the other. The entity IDs are asked for as with the shared ids; Home Assistant
+     * numbers those that are taken. The state and command topics are the same in both forms -
+     * they are below the base topic of this device anyway.
      *
      * Changing the form takes effect with the next publishAll(): the publish task first clears
      * the discovery configs of the other form that point to this device, lets Home Assistant
@@ -189,6 +189,29 @@ public:
      * recorded, so a change made while MQTT was not connected is caught up on later.
      */
     void setOwnSubDeviceIds(bool own);
+
+    /**
+     * @brief Leave the form of the sub-device ids to what the broker holds
+     *
+     * For a device whose form nobody has set: one that was in Home Assistant before the ids of
+     * their own existed must keep the shared ids, or Home Assistant would create its sub-devices
+     * anew; a device that is new there starts with ids of its own, so that it never collides
+     * with another device. The next publishAll() that has a sub-device to publish asks the
+     * broker for the discovery configs of the sub-devices under the shared ids. If one of them
+     * points to this device, the shared ids stay; if none does, the ids become its own. A broker
+     * that does not let the device read the discovery topics back leaves the shared ids. Until
+     * then no config of a sub-device is published. The outcome is reported through
+     * onSubDeviceIdsDecided() and is then as if it had been set.
+     */
+    void setSubDeviceIdsUndecided();
+
+    /** @brief Whether the form of the sub-device ids is settled (see setSubDeviceIdsUndecided) */
+    bool subDeviceIdsDecided() const { return _subIdsDecided; }
+
+    using SubDeviceIdsDecidedCallback = std::function<void(bool own)>;
+
+    /** @brief Called from the publish task when the broker has settled the form (see setSubDeviceIdsUndecided) */
+    void onSubDeviceIdsDecided(SubDeviceIdsDecidedCallback callback) { _subIdsDecidedCallback = std::move(callback); }
 
     /** @brief Whether the sub-devices have ids of their own in Home Assistant (see setOwnSubDeviceIds) */
     bool ownSubDeviceIds() const { return _subIdsOwn; }
@@ -201,16 +224,14 @@ public:
      */
     String discoveryId(const String &deviceId) const;
 
-    /** @brief Start of the entity IDs of the sub-devices while they have ids of their own: the slug of the device name */
-    String entityIdScope() const;
-
     /**
      * @brief True while the configs of the sub-devices must not be published
      *
      * From a change of the form of their ids (setOwnSubDeviceIds()) until the entries of the
-     * other form are cleared. Their states go out as usual.
+     * other form are cleared, and while the form is not settled (setSubDeviceIdsUndecided()).
+     * Their states go out as usual.
      */
-    bool subDeviceConfigsHeld() const { return _subIdsOwn.load() != _brokerSubIdsOwn.load(); }
+    bool subDeviceConfigsHeld() const { return !_subIdsDecided.load() || _subIdsChanging(); }
 
     // ========================================================================
     // Sub-devices another device publishes as well
@@ -704,6 +725,8 @@ private:
 
     // Ids of the sub-devices towards Home Assistant (see setOwnSubDeviceIds())
     std::atomic<bool> _subIdsOwn{false};       ///< The form wanted
+    std::atomic<bool> _subIdsDecided{true};    ///< false: the broker decides at the next publishAll()
+    SubDeviceIdsDecidedCallback _subIdsDecidedCallback;
     std::atomic<bool> _brokerSubIdsOwn{false}; ///< The form of what was published last (stored in MAIN_UNIQUE_ID_FILE)
     std::string _idSuffix;                     ///< "-<unique id of this device>": what an id of its own ends with
     std::vector<std::string> _retireAlso;      ///< Sub-devices removed while the form changes (registry lock)
@@ -715,6 +738,22 @@ private:
     /// ... and once some have come: the time without a further one that ends the wait, and its limit
     static constexpr uint32_t SUB_ID_SWITCH_QUIET_MS = 500;
     static constexpr uint32_t SUB_ID_SWITCH_FIND_MAX_MS = 10000;
+
+    /// The form wanted is not the form on the broker: the entries of the other form are to be cleared
+    bool _subIdsChanging() const { return _subIdsOwn.load() != _brokerSubIdsOwn.load(); }
+
+    /// Time the broker gets to send the marker of a probe back, and the step it is waited for in
+    static constexpr uint32_t SUB_ID_PROBE_MAX_MS = 10000;
+    static constexpr uint32_t SUB_ID_PROBE_STEP_MS = 100;
+    std::string _probeTopic;                   ///< The marker of the probe that runs (_sweepMutex)
+    std::atomic<bool> _probeAnswered{false};   ///< The marker came back
+    void _probeOnMessage(const char *topic);
+
+    /**
+     * Settle the form of the sub-device ids by what the broker holds (setSubDeviceIdsUndecided()).
+     * @return true when settled; false if the connection was lost meanwhile
+     */
+    bool _decideSubDeviceIds();
 
     /// The sub-device a discovery node belongs to: the node without the suffix of an own id
     std::string _subIdOfNode(const std::string &node) const;
