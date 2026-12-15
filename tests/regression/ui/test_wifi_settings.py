@@ -8,6 +8,8 @@ import time
 import pytest
 import requests
 
+from bench.gateway import forget_connections
+
 pytestmark = [pytest.mark.ui, pytest.mark.slow]
 
 NETWORK, PASSWORD = "gg-regression-net", "gg-regression-pw-1"   # made up: no such network anywhere
@@ -46,6 +48,7 @@ def apply_and_reconnect(page, card, dev_gg, found):
             time.sleep(3)
             again = wifi(dev_gg)
             if again.get("status") == CONNECTED:
+                forget_connections(dev_gg.base)  # the gateway started its WiFi anew
                 return time.time() - t
         time.sleep(1)
     pytest.fail("Dev-GG did not come back to its WiFi network within two minutes", pytrace=False)

@@ -1,10 +1,24 @@
 """REST client for a Genius Gateway."""
 import time
+import weakref
 
 import requests
 
 DEVICES = "/rest/gateway-devices"
 LINES = "/rest/alarm-lines"
+
+_sessions = weakref.WeakSet()
+
+
+def forget_connections(base_url):
+    """Close the connections every session of the run keeps open to this gateway; their next request opens
+    a new one. Call it after the gateway was away - a restart, or its WiFi started anew. It has forgotten
+    its connections then and no client was told: a request on a kept connection is answered with a reset.
+    The session that waited for the gateway has found that out already; one that is used again only later -
+    the guest's, the one without a login - would find it out in a test that has nothing to do with it."""
+    for gateway in list(_sessions):
+        if gateway.base == base_url.rstrip("/"):
+            gateway.session.close()
 
 
 class Gateway:
@@ -17,6 +31,7 @@ class Gateway:
         self.username = username
         self._password = password
         self.session = requests.Session()
+        _sessions.add(self)
         if username is not None:
             self.sign_in()
 
@@ -70,6 +85,7 @@ class Gateway:
             try:
                 self.sign_in()
                 self.system_status()
+                forget_connections(self.base)
                 return time.time() - started
             except (requests.RequestException, KeyError, ValueError):
                 if time.time() - started >= timeout:
