@@ -32,7 +32,10 @@ DECODED = "Data received successfully!"
 # what the test chooses in the editor for the old radio module, whose readout does not tell its line
 ROTARY = ("C", 3)
 OLD_MODULE = "sd-genius-plus-x-fm-basis.wav"
-RETRIES = 2  # how often "Retry" is clicked after a readout that failed
+# How often "Retry" is clicked after a readout that failed. None: the test browser puts silence into the
+# sound of its microphone now and then, which the decoder has to take out again (two retries were allowed
+# as long as it did not - about every fifth attempt failed then).
+RETRIES = 0
 
 
 def wav(sn, age, selftest, radio=FM_BASIS_X, radio_sn=0, line=(0, None, None), status=0, alarms=(0, 0), last_alarm=NEVER,
@@ -141,8 +144,7 @@ def read_out(playwright, front, name, credentials, existing=None, rotary=ROTARY)
                 break
             retry = page.locator("[role=dialog] button:has-text('Retry')")
             if retry.count():
-                # a readout can fail - a gap in the sound is a checksum error - and the dialog offers
-                # another try, which a user takes; the smoke detector keeps repeating itself
+                # the dialog offers another try after a readout that failed
                 if seen["retries"] == RETRIES:
                     break
                 seen["retries"] += 1
