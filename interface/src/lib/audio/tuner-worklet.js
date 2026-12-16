@@ -27,6 +27,8 @@ const DECIMATION = 8;
 const SYNC_THRESHOLD = 300000;
 const SYMBOL_CORRELATOR_EXTRA = 12;
 const CLAMP = 400;
+const BLOCK_SIZE = 128; // samples handed to the pipeline at a time
+const PUT_IN_SILENCE_MIN = 32; // zero samples in a row that are silence the browser put in
 
 // --- IIR Filter coefficients (baked for SAMPLE_RATE = 44100 Hz) ---
 const IIR_A1 = [1.0, -1.85716065, 0.86670342];
@@ -708,6 +710,12 @@ class TunerProcessor extends AudioWorkletProcessor {
 		this.lastLevelPost = 0;
 		this.maxAbsThisWindow = 0;
 
+		// Silence the browser put in (see process()): zero samples held back, and the block that
+		// goes to the pipeline once it is full.
+		this.zeroRun = 0;
+		this.block = new Float32Array(BLOCK_SIZE);
+		this.blockFill = 0;
+
 		try {
 			this.pipeline = new TunerPipeline(
 				{
@@ -747,8 +755,36 @@ class TunerProcessor extends AudioWorkletProcessor {
 			this.lastLevelPost = currentTime;
 		}
 
-		this.pipeline.processBlock(channel);
+		// A browser that cannot deliver the microphone in time does not leave the sound out, it puts
+		// silence in: a run of samples that are exactly zero (Chrome: 441, its 10 ms buffer), after
+		// which the sound goes on where it stopped. To the decoder that is a shift by most of a bit -
+		// every bit after it is read at the wrong place and the checksum fails. A microphone never
+		// delivers such a run, so it is taken out again. Zero samples are held back until the next
+		// sample tells how long the run was; a short one is sound and is handed on.
+		for (let i = 0; i < channel.length; i++) {
+			const x = channel[i];
+			if (x === 0) {
+				this.zeroRun++;
+				continue;
+			}
+			if (this.zeroRun > 0) {
+				if (this.zeroRun < PUT_IN_SILENCE_MIN) {
+					for (let z = 0; z < this.zeroRun; z++) this.push(0);
+				}
+				this.zeroRun = 0;
+			}
+			this.push(x);
+		}
 		return true;
+	}
+
+	/** @param {number} x */
+	push(x) {
+		this.block[this.blockFill++] = x;
+		if (this.blockFill === BLOCK_SIZE) {
+			this.pipeline?.processBlock(this.block);
+			this.blockFill = 0;
+		}
 	}
 }
 

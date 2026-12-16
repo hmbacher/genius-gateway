@@ -1,4 +1,5 @@
-# Builds and runs the host-side unit tests (needs a C++17 compiler: MSVC via vcvars64.bat, or g++/clang on PATH).
+# Builds and runs the host-side unit tests (needs a C++17 compiler: MSVC via vcvars64.bat, or g++/clang on PATH),
+# then the test of the acoustic decoder (needs Node.js).
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -22,5 +23,8 @@ try {
         & "$out/$name.exe"
         if ($LASTEXITCODE -ne 0) { $failed = $true }
     }
+    Write-Host '== test_acoustic_decoder'
+    node --test test_acoustic_decoder.mjs
+    if ($LASTEXITCODE -ne 0) { $failed = $true }
     exit ([int]$failed)
 } finally { Pop-Location }

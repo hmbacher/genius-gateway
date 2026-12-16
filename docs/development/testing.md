@@ -25,7 +25,7 @@ The suite is written with [pytest](https://docs.pytest.org) and [Playwright](htt
 
 | Stage | What it checks | Needs | Tests |
 | --- | --- | --- | --- |
-| **Static** | `svelte-check` finds no error in the web interface, the host tests of the C++ logic pass, the documentation builds without a warning | Nothing - runs in CI | - |
+| **Static** | `svelte-check` finds no error in the web interface, the host tests of the C++ logic and of the acoustic decoder pass, the documentation builds without a warning | Nothing - runs in CI | - |
 | **No hardware** | The safety rules of the suite itself, backup and restore, the HTTP reference against the endpoints in the source, the reception task against log output | Nothing - runs in CI | about 90 |
 | **Bench** | The device under test is the right one, it is online, and - last of all - the bench is as the run found it | Device under test, broker | about 10 |
 | **Device** | REST, WebSocket and MQTT behaviour, what Home Assistant shows | Device under test, broker, Home Assistant | about 480 |
@@ -80,6 +80,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `tests/native/test_packets.cpp` | Classification of radio frames: packet families and types, line tests and network tests, forwarded copies |
 | `tests/native/test_status.cpp` | Status flags and the activity log of a smoke detector: what a status change, a readout and a reset do |
 | `tests/native/test_survey.cpp` | The radio survey: who hears whom from the answers of the radio modules, from packets that are passed on and from the radio link supervision, reports of missing modules, how often a module asked, the signal of the gateway, a guided line test, places on the map, limits |
+| `tests/native/test_acoustic_decoder.mjs` | The decoder of the acoustic readout, run with Node.js: every test sound file is read, also with silence put into the sound the way a browser does it when it cannot deliver the microphone in time |
 | `mkdocs build --strict` | The documentation builds without a warning - no dead link |
 | `test_guard.py` | The safety rules themselves: wrong device refused, radio gate, frames of real modules and lines refused |
 | `test_snapshot.py` | Backup and restore of the device under test, against a gateway that only exists in memory |

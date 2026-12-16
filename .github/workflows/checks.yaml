@@ -34,7 +34,7 @@ jobs:
       - run: '"$RUNNER_TEMP/test_survey"'
 
   frontend:
-    name: Frontend - svelte-check
+    name: Frontend - svelte-check, acoustic decoder
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +47,7 @@ jobs:
         working-directory: interface
       - run: npm run check
         working-directory: interface
+      - run: node --test tests/native/test_acoustic_decoder.mjs
 
   docs:
     name: Documentation - strict build
