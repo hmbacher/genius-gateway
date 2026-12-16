@@ -1591,6 +1591,13 @@ void GeniusDevice::logEvent(genius_device_event_t type, uint32_t value)
     status.addEvent({time(nullptr), static_cast<uint8_t>(type), 0, 0, value});
 }
 
+// The location as a client sent it. A value that is null or missing is no location - as<String>()
+// alone would make the word "null" of it, and Home Assistant an area of that name.
+static String locationFromJson(JsonVariantConst location)
+{
+    return location.isNull() ? String() : location.as<String>();
+}
+
 bool GeniusDevice::buildFromJson(JsonVariant src, GeniusDevice &out)
 {
     uint32_t deviceId = src["id"].as<uint32_t>();
@@ -1603,7 +1610,7 @@ bool GeniusDevice::buildFromJson(JsonVariant src, GeniusDevice &out)
     out = GeniusDevice(
         GeniusSmokeDetectorInfo::fromJson(smokeDetectorJson),
         GeniusRadioModuleInfo::fromJson(radioModuleJson),
-        src["location"].as<String>(),
+        locationFromJson(src["location"]),
         deviceId);
 
     out.isAlarming = src["isAlarming"].is<bool>() ? src["isAlarming"].as<bool>() : false;
@@ -1717,7 +1724,8 @@ bool GeniusDevice::mergeFromJson(JsonVariant src)
         changed = true;
     }
 
-    String newLocation = src["location"].as<String>();
+    // A change that names no location leaves it as it is, like the other fields
+    String newLocation = src["location"].isNull() ? this->location : src["location"].as<String>();
     if (this->location != newLocation)
     {
         this->location = newLocation;
@@ -1864,7 +1872,7 @@ StateUpdateResult GeniusDevices::update(JsonObject &root, GeniusDevices &geniusD
             GeniusDevice newDevice = GeniusDevice(
                 GeniusSmokeDetectorInfo::fromJson(smokeDetectorJson),
                 GeniusRadioModuleInfo::fromJson(radioModuleJson),
-                jsonDeviceArrItem["location"].as<String>(),
+                locationFromJson(jsonDeviceArrItem["location"]),
                 deviceId); // Use the ID from JSON
 
             // Set optional properties with defaults
@@ -1969,7 +1977,8 @@ StateUpdateResult GeniusDevices::update(JsonObject &root, GeniusDevices &geniusD
             }
 
             // Update location
-            String newLocation = jsonDeviceArrItem["location"].as<String>();
+            String newLocation = jsonDeviceArrItem["location"].isNull() ? updatedDevice.location
+                                                                        : jsonDeviceArrItem["location"].as<String>();
             if (updatedDevice.location != newLocation)
             {
                 ESP_LOGD(GeniusDevices::TAG, "Device @ '%s': location->'%s'",

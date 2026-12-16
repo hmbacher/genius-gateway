@@ -40,7 +40,8 @@ def put(dev_gg, locations):
     put(device, fresh=True) deletes a detector of that ID first: the values of a readout are only taken
     over with a new readout (see test_readout_values_change_only_with_a_new_readout)."""
     def _put(device, fresh=False):
-        locations.add(device.get("location") or "")
+        # up to v1.7.0 a location that is null or missing became the word "null", and an area of Home Assistant
+        locations.add(device.get("location") or "null")
         if fresh and dev_gg.device(device["id"]) is not None:
             dev_gg.delete_device(device["id"])
             time.sleep(0.5)
@@ -208,11 +209,26 @@ def test_missing_sections_get_defaults(dev_gg, put):
     dev_gg.delete_device(DEVICE + 1)
 
 
-def test_null_location_is_accepted(dev_gg, put):
-    got = put({"id": DEVICE + 2, "location": None, "isAlarming": False, "registration": 2,
-               "smokeDetector": {"model": 3, "sn": testdata.detector(DEVICE + 2, "")["smokeDetector"]["sn"]},
-               "radioModule": {"model": 4, "sn": testdata.detector(DEVICE + 2, "")["radioModule"]["sn"]}})
-    assert got is not None
+def without_readout(device_id, **fields):
+    return dict({"id": device_id, "isAlarming": False, "registration": 2,
+                 "smokeDetector": {"model": 3, "sn": testdata.detector(device_id, "")["smokeDetector"]["sn"]},
+                 "radioModule": {"model": 4, "sn": testdata.detector(device_id, "")["radioModule"]["sn"]}}, **fields)
+
+
+@pytest.mark.parametrize("fields", [{"location": None}, {}], ids=["null", "missing"])
+def test_no_location_is_accepted_and_is_no_location(dev_gg, put, fields):
+    """Up to v1.7.0 the smoke detector got the location "null" - and Home Assistant an area of that name."""
+    got = put(without_readout(DEVICE + 2, **fields), fresh=True)
+    assert got is not None and got["location"] == ""
+    dev_gg.delete_device(DEVICE + 2)
+
+
+@pytest.mark.parametrize("fields", [{"location": None}, {}], ids=["null", "missing"])
+def test_change_without_a_location_keeps_the_location(dev_gg, put, fields):
+    """Up to v1.7.0 it replaced the location by "null"."""
+    put(without_readout(DEVICE + 2, location="Regression Kept Location"), fresh=True)
+    assert put(without_readout(DEVICE + 2, **fields))["location"] == "Regression Kept Location"
+    assert put(without_readout(DEVICE + 2, location=""))["location"] == "", "an empty text does clear it"
     dev_gg.delete_device(DEVICE + 2)
 
 
