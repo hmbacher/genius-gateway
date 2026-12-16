@@ -89,6 +89,56 @@ esp_err_t PsychicClient::close()
   return err;
 }
 
+/**
+ * One close per connection, however often the HTTP server asks for it.
+ *
+ * When a WebSocket ends - the client sends a close frame, or reading from the connection fails -
+ * the HTTP server marks the connection and calls httpd_sess_trigger_close() for it. That queues a
+ * close for the place the connection has in the session table of the server, not for the
+ * connection; the server task works the queue off one entry per round. And the server calls it
+ * again in every round in which it comes across the marked connection, until the first entry is
+ * worked off. That one closes the connection. A later one finds the place taken by a connection
+ * that was accepted in the meantime, and closes that: a new client is thrown out before it got
+ * an answer (4, 9 and 25 of 120 new connections while 1, 2 and 4 WebSockets ended, seen
+ * 2026-12-15; a page stayed empty for a second visitor while the first one reloaded his).
+ *
+ * So the first call for a connection goes through, and the others are dropped: one close is on
+ * its way, and nothing else takes a marked connection down before it.
+ *
+ * Needs the linker flag -Wl,--wrap=httpd_sess_trigger_close, set together with
+ * PSYCHIC_HTTPD_CLOSE_WRAPPED in platformio.ini.
+ * tests/regression/device/test_new_connection_while_websockets_end.py shows the fault without it.
+ */
+#if defined(PSYCHIC_HTTPD_CLOSE_WRAPPED)
+
+extern "C"
+{
+  esp_err_t __real_httpd_sess_trigger_close(httpd_handle_t handle, int sockfd);
+
+  esp_err_t __wrap_httpd_sess_trigger_close(httpd_handle_t handle, int sockfd)
+  {
+    PsychicHttpServer *server = handle != NULL ? (PsychicHttpServer *)httpd_get_global_user_ctx(handle) : NULL;
+    if (server == NULL)
+      return __real_httpd_sess_trigger_close(handle, sockfd);
+
+    // Held to the end: the client is not deleted while its mark is set or taken back
+    PsychicClientsLock lock(server);
+    PsychicClient *client = server->getClient(sockfd);
+    if (client == NULL)
+      return __real_httpd_sess_trigger_close(handle, sockfd);
+    if (client->closeQueued)
+      return ESP_OK;
+
+    esp_err_t err = __real_httpd_sess_trigger_close(handle, sockfd);
+    client->closeQueued = (err == ESP_OK); // not queued: the server asks again in its next round
+    return err;
+  }
+}
+
+#else
+#error "The build flags -D PSYCHIC_HTTPD_CLOSE_WRAPPED and -Wl,--wrap=httpd_sess_trigger_close are missing: a new connection can be closed in place of a WebSocket that ended. See PsychicClient.cpp."
+#endif
+
 IPAddress PsychicClient::localIP()
 {
   IPAddress address(0,0,0,0);

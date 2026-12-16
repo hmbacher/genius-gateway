@@ -28,6 +28,10 @@ class PsychicClient {
     // Set by the server task once close() took effect: nothing is read from the connection any more
     bool closing = false;
 
+    // Set once the HTTP server has asked itself to close this connection: it is not asked again
+    // (see httpd_sess_trigger_close in PsychicClient.cpp)
+    bool closeQueued = false;
+
     bool operator==(PsychicClient& rhs) const { return _socket == rhs.socket(); }
 
     httpd_handle_t server();
