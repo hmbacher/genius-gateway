@@ -1,6 +1,7 @@
 #include "PsychicClient.h"
 #include "PsychicHttpServer.h"
 #include <lwip/sockets.h>
+#include <atomic>
 
 // Only the server task creates clients
 static uint32_t nextSerial = 0;
@@ -90,30 +91,80 @@ esp_err_t PsychicClient::close()
 }
 
 /**
- * One close per connection, however often the HTTP server asks for it.
+ * A close the HTTP server queues reaches the connection it was queued for, and no other.
  *
  * When a WebSocket ends - the client sends a close frame, or reading from the connection fails -
  * the HTTP server marks the connection and calls httpd_sess_trigger_close() for it. That queues a
  * close for the place the connection has in the session table of the server, not for the
- * connection; the server task works the queue off one entry per round. And the server calls it
- * again in every round in which it comes across the marked connection, until the first entry is
- * worked off. That one closes the connection. A later one finds the place taken by a connection
- * that was accepted in the meantime, and closes that: a new client is thrown out before it got
- * an answer (4, 9 and 25 of 120 new connections while 1, 2 and 4 WebSockets ended, seen
- * 2026-12-15; a page stayed empty for a second visitor while the first one reloaded his).
+ * connection; the server task works the queue off one entry per round. Two ways lead from there to
+ * a close that finds the place taken by a connection that was accepted in the meantime, and closes
+ * that one - a new client is thrown out before it got an answer:
  *
- * So the first call for a connection goes through, and the others are dropped: one close is on
- * its way, and nothing else takes a marked connection down before it.
+ * - The server calls it again in every round in which it comes across the marked connection,
+ *   until the first entry is worked off. That one closes the connection, a later one the new
+ *   connection (4, 9 and 25 of 120 new connections while 1, 2 and 4 WebSockets ended, seen
+ *   2026-12-15).
+ * - The answer to the close frame cannot be sent, as the client is gone already. Then the server
+ *   queues the close and takes the connection down itself right after it; the queued close is
+ *   left over for whoever gets the place (a page stayed empty for a second visitor while the
+ *   first one reloaded his, 3 of 60 times; 18 of 20 rounds with the server kept busy, seen
+ *   2026-12-16).
  *
- * Needs the linker flag -Wl,--wrap=httpd_sess_trigger_close, set together with
- * PSYCHIC_HTTPD_CLOSE_WRAPPED in platformio.ini.
+ * So the first call for a connection goes through and the others are dropped, and what it queues
+ * is wrapped: in the server task, the close only runs if the connection is still there.
+ *
+ * Needs the linker flags -Wl,--wrap=httpd_sess_trigger_close and -Wl,--wrap=httpd_queue_work, set
+ * together with PSYCHIC_HTTPD_CLOSE_WRAPPED in platformio.ini.
  * tests/regression/device/test_new_connection_while_websockets_end.py shows the fault without it.
  */
 #if defined(PSYCHIC_HTTPD_CLOSE_WRAPPED)
 
+// A close of the HTTP server on its way through the queue, with the connection it is meant for
+struct PsychicQueuedClose {
+  httpd_work_fn_t close;
+  void *session;
+  PsychicHttpServer *server;
+  int socket;
+  uint32_t serial;
+};
+
+// The close that is being queued right now. Written with the clients lock held, so by one task
+// at a time; `task` tells httpd_queue_work() of that task from the calls of all others.
+static struct {
+  std::atomic<TaskHandle_t> task{NULL};
+  PsychicHttpServer *server;
+  int socket;
+  uint32_t serial;
+  bool wrapped;
+} closeBeingQueued;
+
+// Runs in the server task, the only one that opens and closes connections
+static void closeIfItIsStillThere(void *arg)
+{
+  PsychicQueuedClose *queued = (PsychicQueuedClose *)arg;
+  PsychicClient *client = queued->server->getClient(queued->socket);
+  if (client != NULL && client->serial() == queued->serial)
+    queued->close(queued->session);
+  delete queued;
+}
+
 extern "C"
 {
   esp_err_t __real_httpd_sess_trigger_close(httpd_handle_t handle, int sockfd);
+  esp_err_t __real_httpd_queue_work(httpd_handle_t handle, httpd_work_fn_t work, void *arg);
+
+  esp_err_t __wrap_httpd_queue_work(httpd_handle_t handle, httpd_work_fn_t work, void *arg)
+  {
+    if (closeBeingQueued.task.load() != xTaskGetCurrentTaskHandle())
+      return __real_httpd_queue_work(handle, work, arg);
+
+    closeBeingQueued.wrapped = true;
+    PsychicQueuedClose *queued = new PsychicQueuedClose{work, arg, closeBeingQueued.server, closeBeingQueued.socket, closeBeingQueued.serial};
+    esp_err_t err = __real_httpd_queue_work(handle, closeIfItIsStillThere, queued);
+    if (err != ESP_OK)
+      delete queued;
+    return err;
+  }
 
   esp_err_t __wrap_httpd_sess_trigger_close(httpd_handle_t handle, int sockfd)
   {
@@ -129,14 +180,28 @@ extern "C"
     if (client->closeQueued)
       return ESP_OK;
 
+    closeBeingQueued.server = server;
+    closeBeingQueued.socket = sockfd;
+    closeBeingQueued.serial = client->serial();
+    closeBeingQueued.wrapped = false;
+    closeBeingQueued.task.store(xTaskGetCurrentTaskHandle());
     esp_err_t err = __real_httpd_sess_trigger_close(handle, sockfd);
+    closeBeingQueued.task.store(NULL);
+
     client->closeQueued = (err == ESP_OK); // not queued: the server asks again in its next round
+    if (err == ESP_OK && !closeBeingQueued.wrapped)
+    {
+      static bool told = false;
+      if (!told)
+        ESP_LOGE(PH_TAG, "The linker flag -Wl,--wrap=httpd_queue_work is missing: a new connection can be closed in place of a WebSocket that ended");
+      told = true;
+    }
     return err;
   }
 }
 
 #else
-#error "The build flags -D PSYCHIC_HTTPD_CLOSE_WRAPPED and -Wl,--wrap=httpd_sess_trigger_close are missing: a new connection can be closed in place of a WebSocket that ended. See PsychicClient.cpp."
+#error "The build flags -D PSYCHIC_HTTPD_CLOSE_WRAPPED, -Wl,--wrap=httpd_sess_trigger_close and -Wl,--wrap=httpd_queue_work are missing: a new connection can be closed in place of a WebSocket that ended. See PsychicClient.cpp."
 #endif
 
 IPAddress PsychicClient::localIP()
