@@ -709,7 +709,8 @@
 									>
 										<Unknown class="h-4 w-4" />
 										{#if unknownCount}
-											<span class="badge badge-xs badge-neutral absolute -top-1.5 -right-1.5 px-1" data-testid="survey-unknown-count"
+											<!-- z-10: the count reaches over the edge of its button, and the next button would cover it -->
+											<span class="badge badge-xs badge-neutral absolute -top-1.5 -right-1.5 z-10 px-1" data-testid="survey-unknown-count"
 												>{unknownCount}</span
 											>
 										{/if}

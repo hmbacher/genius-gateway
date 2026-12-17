@@ -861,6 +861,23 @@ def test_map_says_that_only_unknown_smoke_detectors_are_hidden(webui, page, dev_
     assert page.locator("[data-testid=survey-hidden-unknown]").count() == 0
 
 
+COUNT_ON_TOP = """() => {
+    const count = document.querySelector('[data-testid=survey-unknown-count]');
+    const box = count.getBoundingClientRect();
+    const at = document.elementFromPoint(box.right - 1, box.top + box.height * 0.6);
+    return at === count ? '' : (at.getAttribute('aria-label') || at.tagName);
+}"""
+
+
+def test_count_of_unknown_smoke_detectors_is_not_covered(webui, page, dev_gg, own_survey):
+    """The count reaches over the edge of its button: the button next to it must not cover it."""
+    with_survey(webui, page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN),
+                                      module(FOUND, line=NEW_LINE, rssi=-70, rssiTime=SEEN)])
+    assert page.locator("[data-testid=survey-unknown-count]").inner_text() == "1"
+    assert tool(page, "Radio links").is_visible(), "the button next to the count is there"
+    assert page.evaluate(COUNT_ON_TOP) == "", "the right edge of the count is covered"
+
+
 # -- the discovery (its state and the answers to its requests come from the test: nothing is sent) ---
 
 FIND = "button[aria-label='Find smoke detectors']"
