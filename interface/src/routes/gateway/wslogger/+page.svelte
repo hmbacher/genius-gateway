@@ -22,10 +22,13 @@
 	import IconPlus from '~icons/tabler/plus';
 	import IconRefresh from '~icons/tabler/refresh';
 	import IconCopy from '~icons/tabler/copy';
+	import IconEye from '~icons/tabler/eye';
+	import IconEyeOff from '~icons/tabler/eye-off';
 	import IconCancel from '~icons/tabler/x';
 	import { modals } from 'svelte-modals';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
+	import { copyText } from '$lib/utils/clipboard';
 
 	/** How often the status (and the connected clients) is fetched while the page is open. */
 	const POLL_MS = 2000;
@@ -47,9 +50,16 @@
 
 	/** The logger token; '' if there is none, null until the gateway answered. */
 	let loggerToken = $state<string | null>(null);
-	/** What a tool connects to: with the logger token, if there is one. */
-	let loggerUrl = $derived(
-		`${wsProtocol}://${window.location.host}/ws/logger?access_token=${loggerToken || '<token>'}`
+	/** The token is on the screen only while the user asks for it; every visit starts without it. */
+	let tokenShown = $state(false);
+	/** What stands in place of the hidden token: says nothing about it, not even its length. */
+	const HIDDEN_TOKEN = '\u2022'.repeat(12);
+	const loggerUrlStart = `${wsProtocol}://${window.location.host}/ws/logger?access_token=`;
+	/** What a tool connects to: with the logger token, if there is one. This is what is copied. */
+	let loggerUrl = $derived(loggerUrlStart + (loggerToken || '<token>'));
+	/** The URL as the page shows it: without the token unless the user asked for it. */
+	let shownUrl = $derived(
+		loggerUrlStart + (loggerToken ? (tokenShown ? loggerToken : HIDDEN_TOKEN) : '<token>')
 	);
 
 	async function tokenRequest(method: 'GET' | 'POST' | 'DELETE') {
@@ -57,6 +67,7 @@
 			const response = await fetch('/rest/wslogger/token', { method, headers: headers() });
 			if (!response.ok) throw new Error(String(response.status));
 			loggerToken = ((await response.json()) as { token: string }).token;
+			tokenShown = false; // a new token is not put on the screen unasked either
 			if (method === 'POST') notifications.success('New logger token generated.', 3000);
 			if (method === 'DELETE') notifications.success('Logger token revoked.', 3000);
 		} catch (error) {
@@ -102,13 +113,9 @@
 		});
 	}
 
-	async function copyUrl() {
-		try {
-			await navigator.clipboard.writeText(loggerUrl);
-			notifications.success('URL copied.', 2000);
-		} catch {
-			notifications.error('Copying needs HTTPS - select the URL instead.', 4000);
-		}
+	async function copy(text: string, what: string) {
+		if (await copyText(text)) notifications.success(`${what} copied.`, 2000);
+		else notifications.error('Copying failed - show the token and select it instead.', 4000);
 	}
 
 	function headers(): HeadersInit {
@@ -223,7 +230,7 @@
 							<div class="min-w-0 flex-1">
 								<div class="font-bold">URL</div>
 								<div class="text-sm break-all opacity-75" data-testid="wslogger-url">
-									<code>{loggerUrl}</code>
+									<code>{shownUrl}</code>
 								</div>
 							</div>
 							{#if loggerToken}
@@ -231,7 +238,8 @@
 									<button
 										class="btn btn-ghost btn-sm btn-circle"
 										aria-label="Copy URL"
-										onclick={copyUrl}
+										onclick={() => copy(loggerUrl, 'URL')}
+										data-testid="wslogger-url-copy"
 									>
 										<IconCopy class="h-5 w-5" />
 									</button>
@@ -269,7 +277,7 @@
 									{#if loggerToken === null}
 										...
 									{:else if loggerToken}
-										<code>{loggerToken}</code>
+										<code>{tokenShown ? loggerToken : HIDDEN_TOKEN}</code>
 									{:else}
 										None - only signed-in users can connect
 									{/if}
@@ -277,6 +285,36 @@
 							</div>
 							<!-- Icon buttons as in the other rows; only the buttons at the end of a dialog carry text -->
 							<div class="flex shrink-0">
+								{#if loggerToken}
+									<div
+										class="tooltip tooltip-left"
+										data-tip={tokenShown ? 'Hide the token' : 'Show the token'}
+									>
+										<button
+											class="btn btn-ghost btn-sm btn-circle"
+											aria-label={tokenShown ? 'Hide the token' : 'Show the token'}
+											aria-pressed={tokenShown}
+											onclick={() => (tokenShown = !tokenShown)}
+											data-testid="wslogger-token-show"
+										>
+											{#if tokenShown}
+												<IconEyeOff class="h-5 w-5" />
+											{:else}
+												<IconEye class="h-5 w-5" />
+											{/if}
+										</button>
+									</div>
+									<div class="tooltip tooltip-left" data-tip="Copy the token">
+										<button
+											class="btn btn-ghost btn-sm btn-circle"
+											aria-label="Copy the token"
+											onclick={() => copy(loggerToken ?? '', 'Token')}
+											data-testid="wslogger-token-copy"
+										>
+											<IconCopy class="h-5 w-5" />
+										</button>
+									</div>
+								{/if}
 								<!-- Without a token the button is the one thing to do in this row: in the primary colour -->
 								<div
 									class="tooltip tooltip-left"

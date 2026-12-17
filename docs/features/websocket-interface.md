@@ -20,8 +20,10 @@ The WebSocket Logger acts as a bridge between the gateway's RF packet reception 
 The upper part of the WebSocket Logger card shows the state of the logger, the settings follow below. The status is updated every two seconds:
 
 - **Status** - *Active*, or *Disabled* when the logger refuses connections
-- **URL** - the address logging tools connect to, with the logger token in it; a button copies it (only while active)
-- **Logger Token** - the token for tools without a login, with the buttons to generate (:tabler-plus:), replace (:tabler-refresh:) and revoke (:tabler-trash:) it - see [Who gets the packet stream](#logger-token) (only while active)
+- **URL** - the address logging tools connect to, with the logger token in it; :tabler-copy: copies it with the token (only while active)
+- **Logger Token** - the token for tools without a login, with the buttons to show (:tabler-eye:), copy (:tabler-copy:), generate (:tabler-plus:), replace (:tabler-refresh:) and revoke (:tabler-trash:) it - see [Who gets the packet stream](#logger-token) (only while active)
+
+    The page does not show the token unless asked to: dots stand in its place, in its row and in the URL, until :tabler-eye: is clicked - and again at the next visit of the page. Both copy buttons work while it is hidden
 - **Connected Clients** - a heading with the number of connected clients, below it one entry per client - logging tools as well as open [Packet Visualizers](packet-visualizer.md), in this browser or elsewhere (only while active):
     - **Name** - *Packet Visualizer* for the built-in one, the name a tool gave itself (see [Naming a client](#naming-a-client)), otherwise the browser or tool from its User-Agent (e.g. *Chrome on Windows*, *Python/3.13 websockets/13.1*)
     - **Address** - IP address and port of the connection, followed by the browser or tool if the client has a name, and by how the client identified itself: *user* and the name, or *logger token*
