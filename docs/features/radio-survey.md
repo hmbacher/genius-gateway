@@ -129,7 +129,7 @@ The buttons above the map choose what it shows. A button in colour is switched o
 |-|--------|-|
 | View | :tabler-chart-dots-3: **Map**, :tabler-table: **Matrix** | See [The Matrix](#the-matrix) |
 | Filters | **Alarm line** | One alarm line or all of them. Each names its number of smoke detectors, unknown ones included |
-| | :tabler-circle-dashed: **Unknown detectors** | Also show the radio modules that are not registered; the number on the button counts them |
+| | :tabler-circle-dashed: **Unknown detectors** | Show the radio modules that are not registered; the number on the button counts them. Switched on unless you switch it off |
 | | :tabler-line: **Radio links** | Hide the links between smoke detectors to see the links of the gateway alone |
 | | :tabler-alert-triangle: **Weak spots** | Mark the [weak spots](#weak-spots) |
 | Map | :tabler-arrows-maximize: **Fit** | Show the whole map |
@@ -137,6 +137,8 @@ The buttons above the map choose what it shows. A button in colour is switched o
 | | :tabler-lock: **Lock** | Nothing can be dragged by mistake |
 
 The matrix has the view and the first two filters only.
+
+The view, the alarm line and the three filters are kept: the page opens the way you left it. They are kept in the browser, for each user of the gateway separately - another browser or device starts with the map, all alarm lines and every filter switched on.
 
 To forget an unknown smoke detector, select it and click :tabler-trash: **Remove from the survey**; it comes back when it is heard again. When the map is empty only because the unknown smoke detectors are hidden, it says so and offers to show them.
 

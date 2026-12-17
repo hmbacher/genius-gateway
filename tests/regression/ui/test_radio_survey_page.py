@@ -86,7 +86,24 @@ def page(webui, admin_credentials, detectors):
     return webui.sign_in(*admin_credentials, width=1500, height=1100)
 
 
-def open_map(webui, page):
+# The page keeps the view, the alarm line and the filters per user in the browser. The tests start from these:
+# as a first visit, but with the unknown smoke detectors hidden - Dev-GG hears radio modules by itself, and
+# they would be on the map of every test.
+AS_BEFORE = {"mode": "map", "filter": {"line": "all", "unknown": False, "links": True, "mark": True}}
+KEEP = object()  # open the page with what the browser has
+STORE = """(settings) => {
+    const name = JSON.parse(localStorage.getItem('user') || '{}').username || '';
+    const key = name ? 'gg-radio-survey:' + name : 'gg-radio-survey';
+    if (settings === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, typeof settings === 'string' ? settings : JSON.stringify(settings));
+    return key;
+}"""
+
+
+def open_map(webui, page, settings=AS_BEFORE):
+    """Open the map with these kept settings; None is a first visit, KEEP leaves what the browser has."""
+    if settings is not KEEP:
+        page.evaluate(STORE, settings)
     webui.goto(page, PAGE, STAGE, settle=500)
     page.wait_for_function("() => { const el = document.querySelector(\"[aria-label='Radio map']\");"
                            " return el && el._cyreg && el._cyreg.cy && el._cyreg.cy.nodes().length > 0; }",
@@ -876,6 +893,80 @@ def test_count_of_unknown_smoke_detectors_is_not_covered(webui, page, dev_gg, ow
     assert page.locator("[data-testid=survey-unknown-count]").inner_text() == "1"
     assert tool(page, "Radio links").is_visible(), "the button next to the count is there"
     assert page.evaluate(COUNT_ON_TOP) == "", "the right edge of the count is covered"
+
+
+# -- what the page keeps in the browser ---------------------------------------------------------------
+
+def pressed(page, *labels):
+    return [tool(page, label).get_attribute("aria-pressed") == "true" for label in labels]
+
+
+def chosen_line(page):
+    return page.locator("select[aria-label='Alarm line']").input_value()
+
+
+def answer_survey(page, dev_gg, modules):
+    answer = dev_gg.get(SURVEY)
+    answer["modules"], answer["runs"] = modules, []
+    page.unroute("**/rest/radio-survey")
+    page.route("**/rest/radio-survey", lambda route: route.fulfill(json=answer)
+               if route.request.method == "GET" else route.continue_())
+
+
+def test_first_visit_shows_the_unknown_smoke_detectors(webui, page, dev_gg, own_survey):
+    """Nobody notices radio modules that are not registered while they are hidden: they are shown unless the
+    user hid them."""
+    answer_survey(page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN), module(FOUND, rssi=-70, rssiTime=SEEN)])
+    open_map(webui, page, settings=None)
+    assert pressed(page, "Map", "Matrix", "Unknown detectors", "Radio links", "Weak spots") == \
+        [True, False, True, True, True]
+    assert chosen_line(page) == "all"
+    assert page.evaluate("(id) => %s.getElementById(id).length" % CY, str(FOUND)) == 1, "on the map without a click"
+    assert page.locator("[data-testid=survey-hidden-unknown]").count() == 0
+
+
+def test_view_alarm_line_and_filters_are_kept_per_user(webui, page, dev_gg, own_survey):
+    """What the user chose is there at the next visit, in this browser and for this user."""
+    answer_survey(page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN), module(FOUND, rssi=-70, rssiTime=SEEN)])
+    open_map(webui, page, settings=None)
+    switch(page, "Unknown detectors", False)
+    switch(page, "Radio links", False)
+    switch(page, "Weak spots", False)
+    page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_A))
+    page.wait_for_timeout(500)
+    show_matrix(page)
+
+    webui.goto(page, PAGE, "table.matrix", settle=1500)
+    assert pressed(page, "Map", "Matrix", "Unknown detectors") == [False, True, False]
+    assert chosen_line(page) == str(LINE_A)
+    tool(page, "Map").click()
+    page.wait_for_selector(MAP, timeout=10000)
+    page.wait_for_timeout(800)
+    assert pressed(page, "Radio links", "Weak spots") == [False, False]
+
+    # kept under the name of the user: another user of this browser starts with a first visit of his own
+    keys = page.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('gg-radio-survey'))")
+    assert len(keys) == 1 and keys[0].startswith("gg-radio-survey:") and len(keys[0]) > len("gg-radio-survey:"), keys
+    page.evaluate("(key) => localStorage.setItem('gg-radio-survey:somebody-else', localStorage.getItem(key))", keys[0])
+    open_map(webui, page, settings=None)
+    assert pressed(page, "Map", "Unknown detectors", "Radio links", "Weak spots") == [True, True, True, True]
+    assert chosen_line(page) == "all"
+    page.evaluate("() => localStorage.removeItem('gg-radio-survey:somebody-else')")
+
+
+@pytest.mark.parametrize("kept", [
+    {"mode": "map", "filter": {"line": NEW_LINE + 1, "unknown": False, "links": False, "mark": True}},
+    "no settings at all",
+    {"mode": "sideways", "filter": {"line": "none", "unknown": "yes", "links": 1}},
+], ids=["alarm line that is gone", "not readable", "values of no kind"])
+def test_kept_settings_that_do_not_fit_are_not_used(webui, page, dev_gg, own_survey, kept):
+    answer_survey(page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN)])
+    open_map(webui, page, settings=kept)
+    assert chosen_line(page) == "all", "an alarm line the gateway does not have is not chosen"
+    assert pressed(page, "Map", "Weak spots") == [True, True]
+    rest = isinstance(kept, dict) and kept["filter"]["unknown"] is False
+    assert pressed(page, "Unknown detectors", "Radio links") == ([False, False] if rest else [True, True]), \
+        "what fits is used, the rest is as at a first visit"
 
 
 # -- the discovery (its state and the answers to its requests come from the test: nothing is sent) ---

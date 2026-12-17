@@ -35,6 +35,7 @@
 		type MapHighlight,
 		type Placement
 	} from '$lib/genius/radioSurveyPlacement';
+	import { loadSurveySettings, saveSurveySettings } from '$lib/genius/radioSurveySettings';
 	import { authHeaders, fetchAlarmLines } from '../smoke-detectors/restApi';
 	import { openAddAlarmLine, openAddFoundDevice } from '../smoke-detectors/addFound';
 	import { openDeviceEditor } from '../smoke-detectors/deviceSave.svelte';
@@ -70,8 +71,17 @@
 	let alarmLines = $state<AlarmLine[]>([]);
 	let loadFailed = $state(false);
 
-	let filter = $state<SurveyFilter>({ line: 'all', unknown: false, links: true, mark: true });
-	let mode = $state<'map' | 'matrix'>('map');
+	// The view, the alarm line and the filters open the way this user left them in this browser
+	const keptSettings = loadSurveySettings($user.username);
+	let filter = $state<SurveyFilter>(keptSettings.filter);
+	let mode = $state<'map' | 'matrix'>(keptSettings.mode);
+	/** The survey and the alarm lines were asked for: only then an alarm line that is not there is gone */
+	let loaded = $state(false);
+
+	/** Keep what the user just chose. What the page changes by itself is not kept. */
+	function remember() {
+		saveSurveySettings($user.username, { mode, filter });
+	}
 	let selected = $state<string | null>(null);
 	let fitRequest = $state(0);
 	/** The drawing below the row of buttons: the details are placed on it */
@@ -240,7 +250,7 @@
 		if (selected && view && !view.byId[selected]) selected = null;
 	});
 	$effect(() => {
-		if (model && filter.line !== 'all' && !model.lines.some((l) => l.id === filter.line))
+		if (loaded && model && filter.line !== 'all' && !model.lines.some((l) => l.id === filter.line))
 			filter.line = 'all';
 	});
 
@@ -569,6 +579,7 @@
 	onMount(async () => {
 		socket.on<RadioSurveyEvent>('radio-survey', onSurveyEvent);
 		await Promise.all([fetchSurvey(), fetchLines()]);
+		loaded = true;
 		// Opened from "Find smoke detectors" on the page Smoke Detectors
 		if (page.url.searchParams.has('discover')) {
 			replaceState(page.url.pathname, page.state);
@@ -666,7 +677,10 @@
 										class="btn btn-sm btn-square shadow-sm {mode === 'map' ? 'btn-primary' : 'bg-base-100'}"
 										aria-label="Map"
 										aria-pressed={mode === 'map'}
-										onclick={() => (mode = 'map')}
+										onclick={() => {
+											mode = 'map';
+											remember();
+										}}
 									>
 										<SurveyIcon class="h-4 w-4" />
 									</button>
@@ -677,7 +691,10 @@
 											class="btn btn-sm btn-square shadow-sm {mode === 'matrix' ? 'btn-primary' : 'bg-base-100'}"
 											aria-label="Matrix"
 											aria-pressed={mode === 'matrix'}
-											onclick={() => (mode = 'matrix')}
+											onclick={() => {
+												mode = 'matrix';
+												remember();
+											}}
 										>
 											<Matrix class="h-4 w-4" />
 										</button>
@@ -686,7 +703,13 @@
 								</div>
 								<select
 									class="select select-sm bg-base-100 w-auto max-w-36 shadow-sm sm:max-w-64"
-									bind:value={filter.line}
+									bind:value={
+										() => filter.line,
+										(line) => {
+											filter.line = line;
+											remember();
+										}
+									}
 									aria-label="Alarm line"
 								>
 									<option value="all">All alarm lines</option>
@@ -705,7 +728,10 @@
 										class="btn btn-sm btn-square relative shadow-sm {filter.unknown ? 'btn-primary' : 'bg-base-100'}"
 										aria-label="Unknown detectors"
 										aria-pressed={filter.unknown}
-										onclick={() => (filter.unknown = !filter.unknown)}
+										onclick={() => {
+											filter.unknown = !filter.unknown;
+											remember();
+										}}
 									>
 										<Unknown class="h-4 w-4" />
 										{#if unknownCount}
@@ -722,7 +748,10 @@
 											class="btn btn-sm btn-square shadow-sm {filter.links ? 'btn-primary' : 'bg-base-100'}"
 											aria-label="Radio links"
 											aria-pressed={filter.links}
-											onclick={() => (filter.links = !filter.links)}
+											onclick={() => {
+												filter.links = !filter.links;
+												remember();
+											}}
 										>
 											<Links class="h-4 w-4" />
 										</button>
@@ -733,7 +762,10 @@
 												class="btn btn-sm btn-square shadow-sm {filter.mark ? 'btn-primary' : 'bg-base-100'}"
 												aria-label="Weak spots"
 												aria-pressed={filter.mark}
-												onclick={() => (filter.mark = !filter.mark)}
+												onclick={() => {
+													filter.mark = !filter.mark;
+													remember();
+												}}
 											>
 												<WeakSpots class="h-4 w-4" />
 											</button>
@@ -778,7 +810,13 @@
 										<p>
 											{hiddenUnknown} unknown detector{hiddenUnknown === 1 ? ' is' : 's are'} hidden.
 										</p>
-										<button class="btn btn-sm btn-primary" onclick={() => (filter.unknown = true)}>
+										<button
+											class="btn btn-sm btn-primary"
+											onclick={() => {
+												filter.unknown = true;
+												remember();
+											}}
+										>
 											<Eye class="h-4 w-4" /> Show unknown detectors
 										</button>
 									</div>
