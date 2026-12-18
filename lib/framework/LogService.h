@@ -112,7 +112,8 @@ public:
  *   a reader that connects gets what the buffer still holds.
  * - Files: a ring of LOG_FILE_TOTAL_BYTES in LOG_FILE_DIR, written block by block by the
  *   DeferredWriter task. Off by default.
- * - Syslog: one UDP datagram per line (RFC 5424). Off by default.
+ * - Syslog: one UDP datagram per line (RFC 5424). Off by default. While the network is away or the
+ *   server is not found, the lines wait in the buffer - those of the start reach the server too.
  * - Web interface: GET /rest/log for what the buffer holds, the events "log" and "log-guest"
  *   for what is new.
  *
@@ -205,6 +206,15 @@ private:
     String _syslogHostNow;
     String _syslogName; ///< The name of this device, as the server gets it
     std::atomic<uint32_t> _syslogSent{0}, _syslogDropped{0};
+    LogBuffer::Cursor _syslogCursor;  ///< The next line for the server: lines wait here while the network is away
+    bool _syslogStarted = false;      ///< A datagram went to the present server since it was found
+    uint32_t _syslogPauseUntil = 0;   ///< millis() up to which nothing is sent; 0: no pause
+    enum class SyslogResult
+    {
+        Sent,
+        Later, ///< The network does not take the line now: it is tried again
+        Failed
+    };
 
     // Web interface
     uint32_t _eventLines = 0;
@@ -223,7 +233,7 @@ private:
     void removeFilesLocked();
     String fileName(uint32_t number);
     void syslogPass();
-    void toSyslog(const LogBuffer::Line &line);
+    SyslogResult toSyslog(const LogBuffer::Line &line);
 
     esp_err_t handleRead(PsychicRequest *request);
     esp_err_t handleStatus(PsychicRequest *request);

@@ -16,6 +16,7 @@
 #include <ESPFS.h>
 #include <WiFi.h>
 #include <lwip/sockets.h>
+#include <errno.h>
 #include <memory>
 #include <sys/time.h>
 #include "esp_heap_caps.h"
@@ -29,6 +30,8 @@
 #define LOG_FILE_COUNT_BYTES 8192   ///< Of the files a start found, the task counts the lines of this much per pass
 #define LOG_SYSLOG_RETRY_MS 30000   ///< A server name that was not found is looked up again after this
 #define LOG_SYSLOG_REFRESH_MS 600000 ///< ... and one that was found, in case its address changed
+#define LOG_SYSLOG_LINES_PER_PASS 100 ///< Datagrams sent in one go, then the task pauses
+#define LOG_SYSLOG_FIRST_MS 300     ///< After the first datagram the network looks for the server: the next ones wait this long
 
 static const char *TAG = "log";
 
@@ -288,6 +291,7 @@ void LogService::_task()
 
     _serialCursor = LogBuffer::start();
     _fileCursor = LogBuffer::start();
+    _syslogCursor = LogBuffer::start();
     LogBuffer::Cursor cursor = LogBuffer::start();
     replayPreviousRun();
     uint32_t sinceStatus = 0;
@@ -313,10 +317,10 @@ void LogService::_task()
             }
         }
 
-        const uint8_t syslogLevel = _syslogLevel, guestLevel = _guestLevel;
+        const uint8_t guestLevel = _guestLevel;
         const bool toAdmins = _socket->hasSubscribers(LOG_EVENT);
         const bool toGuests = guestLevel > 0 && _socket->hasSubscribers(LOG_EVENT_GUEST);
-        if (syslogLevel == 0 && !toAdmins && !toGuests)
+        if (!toAdmins && !toGuests)
         { // nobody to carry lines to: only what comes from now on, once there is
             cursor = LogBuffer::end();
             _wasToAdmins = _wasToGuests = false;
@@ -366,8 +370,6 @@ void LogService::_task()
         {
             scanned = _line.seq;
             makePrintable(_line.text);
-            if (_line.level <= syslogLevel)
-                toSyslog(_line);
             if (toAdmins)
             {
                 add(forAdmins, adminLines);
@@ -835,14 +837,18 @@ void LogService::syslogPass()
         _syslogIsName = !address.fromString(_syslogHostNow);
         _syslogAddress = 0;
         _syslogLookupAt = 0;
+        _syslogStarted = false;
     }
-    if (_syslogLevel == 0 || _syslogHostNow.isEmpty())
+    const uint8_t level = _syslogLevel;
+    if (level == 0 || _syslogHostNow.isEmpty())
     {
         if (_syslogSocket >= 0)
         {
             closesocket(_syslogSocket);
             _syslogSocket = -1;
         }
+        _syslogCursor = LogBuffer::end(); // switched on later: what is logged from then on
+        _syslogStarted = false;
         return;
     }
     const uint32_t now = millis();
@@ -860,15 +866,51 @@ void LogService::syslogPass()
     }
     if (_syslogSocket < 0)
         _syslogSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-}
-
-void LogService::toSyslog(const LogBuffer::Line &line)
-{
     if (_syslogSocket < 0 || _syslogAddress == 0)
     {
-        _syslogDropped++;
+        // No network yet, or the server is not found: the lines wait in the buffer - the lines of the start
+        // above all, and those of the run before it that a crash ended. What the buffer gives up meanwhile
+        // is counted when the reading gets there.
+        _syslogStarted = false;
         return;
     }
+    if (_syslogPauseUntil != 0)
+    {
+        if ((int32_t)(now - _syslogPauseUntil) < 0)
+            return;
+        _syslogPauseUntil = 0;
+    }
+    for (int n = 0; n < LOG_SYSLOG_LINES_PER_PASS; n++)
+    {
+        uint32_t skipped = 0;
+        const bool more = LogBuffer::read(_syslogCursor, _line, &skipped, level);
+        _syslogDropped += skipped;
+        if (!more)
+            return;
+        makePrintable(_line.text);
+        const SyslogResult result = toSyslog(_line);
+        if (result == SyslogResult::Later)
+        { // the task does not wait for the network: the line is taken again at the next pass
+            LogBuffer::unread(_syslogCursor, _line);
+            return;
+        }
+        if (result == SyslogResult::Sent)
+            _syslogSent++;
+        else
+            _syslogDropped++;
+        if (!_syslogStarted)
+        {
+            // The first datagram to a server makes the network ask for its hardware address, and it keeps
+            // only a few datagrams until the answer is there: the lines that waited follow after a moment
+            _syslogStarted = true;
+            _syslogPauseUntil = (now + LOG_SYSLOG_FIRST_MS) | 1;
+            return;
+        }
+    }
+}
+
+LogService::SyslogResult LogService::toSyslog(const LogBuffer::Line &line)
+{
     // RFC 5424: <priority>1 time host application process message-id structured-data message
     static const uint8_t SEVERITY[] = {6, 3, 4, 6, 7, 7}; // error, warning, informational, debug, debug
     const int priority = 16 * 8 + SEVERITY[line.level <= ESP_LOG_VERBOSE ? line.level : ESP_LOG_INFO]; // facility local0
@@ -891,11 +933,24 @@ void LogService::toSyslog(const LogBuffer::Line &line)
     to.sin_family = AF_INET;
     to.sin_port = htons(_syslogPortNow);
     to.sin_addr.s_addr = _syslogAddress;
-    // Never waits: a datagram the network does not take now is one line less on the server
+    // Never waits for the network
     if (sendto(_syslogSocket, packet, length, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof(to)) == length)
-        _syslogSent++;
-    else
-        _syslogDropped++;
+        return SyslogResult::Sent;
+    switch (errno)
+    {
+    case ENOMEM: // no room in the buffers of the network right now
+    case ENOBUFS:
+    case EAGAIN:
+#if EWOULDBLOCK != EAGAIN
+    case EWOULDBLOCK:
+#endif
+    case ENETDOWN: // the network is away
+    case ENETUNREACH:
+    case EHOSTUNREACH:
+        return SyslogResult::Later;
+    default:
+        return SyslogResult::Failed;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

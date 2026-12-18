@@ -495,6 +495,7 @@ class SyslogServer:
         self.address = probe.getsockname()[0]
         probe.close()
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)  # holds what comes while nobody reads
         self.socket.bind((self.address, 0))
         self.socket.settimeout(1)
         self.port = self.socket.getsockname()[1]
@@ -540,10 +541,42 @@ def test_lines_are_sent_to_a_syslog_server(dev_gg, log_settings):
     assert [m for m in received if "to-syslog" in m and m.startswith("<135>")], "the debug line did not arrive"
 
 
+def test_lines_of_the_start_reach_the_syslog_server(dev_gg, log_settings):
+    """What the gateway logs before its network is there waits for it: the server gets the log of a start from
+    its first line - and with it the lines of the run before that a crash ended, which are logged first of all.
+    None of them is counted as not sent."""
+    server = SyslogServer(dev_gg)
+    try:
+        log_settings(level=INFO, syslog_level=INFO, syslog_host=server.address, syslog_port=server.port)
+        time.sleep(1)
+        dev_gg.restart()
+        server.receive(8)
+        status = dev_gg.get(STATUS)["syslog"]
+        lines, _ = read_after(dev_gg, 0)
+    finally:
+        log_settings(syslog_level=0)
+        server.close()
+    assert lines and lines[0][0] == 1, "the log of the gateway starts with its first line"
+    with_address = next((i for i, line in enumerate(lines) if "sta ip:" in line[3]), None)
+    assert with_address, "the line about the address of the gateway was not found: which lines came before the network?"
+    before_network = [line[3] for line in lines[:with_address]]
+    assert len(before_network) > 20, "a start logs more than %d lines before the network is there" % len(before_network)
+    assert status["address"] == server.address
+    assert status["dropped"] == 0, "%d lines were not sent" % status["dropped"]
+    assert status["sent"] >= len(before_network)
+    if not server.received:
+        pytest.skip("the gateway sent %d lines but none arrived - does a firewall of this PC block UDP port %d?"
+                    % (status["sent"], server.port))
+    missing = [text for text in before_network if not any(message.endswith(text) for message in server.received)]
+    # UDP: a datagram may get lost on the way, the lines of a start must not
+    assert len(missing) <= 2, "%d of the %d lines logged before the network was there did not arrive: %s" % (
+        len(missing), len(before_network), missing[:5])
+
+
 def test_a_syslog_server_that_is_not_found_holds_up_nothing(dev_gg, log_settings):
-    """A server name that does not resolve: its lines are counted as dropped, while the gateway answers as before
-    and the other outputs go on - also when the name is looked up again after 30 s. A server that is set then
-    gets the lines at once."""
+    """A server name that does not resolve: nothing is sent, while the gateway answers as before and the other
+    outputs go on - also when the name is looked up again after 30 s. The lines wait: a server that is set then
+    gets those the log still holds, and the new ones at once."""
     server = SyslogServer(dev_gg)
     try:
         before = dev_gg.get(STATUS)["syslog"]
@@ -564,7 +597,6 @@ def test_a_syslog_server_that_is_not_found_holds_up_nothing(dev_gg, log_settings
         status = dev_gg.get(STATUS)["syslog"]
         assert status["address"] == "", "a name that does not resolve has no address"
         assert status["sent"] == before["sent"], "nothing was sent"
-        assert status["dropped"] > before["dropped"], "the lines for the server are counted as dropped"
         assert slowest < 2, "a request took %.1f s" % slowest
         missing = [marker for marker in sent if not any(marker in text for text in texts)]
         assert not missing, "lines missing in the events: %s" % missing[:5]
@@ -577,6 +609,8 @@ def test_a_syslog_server_that_is_not_found_holds_up_nothing(dev_gg, log_settings
             pytest.skip("the gateway sent lines but none arrived - does a firewall of this PC block UDP port %d?"
                         % server.port)
         assert [m for m in server.received if "server-found" in m], "the server set afterwards got no line"
+        waited = [marker for marker in sent[-5:] if not any(marker in m for m in server.received)]
+        assert not waited, "lines logged while no server was found did not reach the one set afterwards: %s" % waited
     finally:
         log_settings(syslog_level=0)
         server.close()

@@ -256,8 +256,8 @@
 {#snippet syslogInfo()}
 	<InfoPopover label="About the syslog server">
 		<p>
-			Every line as a message to a syslog server in the network (UDP, RFC 5424). A line the network
-			does not take at once is not sent again.
+			Every line as a message to a syslog server in the network (UDP, RFC 5424). What is logged
+			while the network is away - right after a start, for example - is sent once it is there.
 		</p>
 	</InfoPopover>
 {/snippet}
