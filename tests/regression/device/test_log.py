@@ -567,6 +567,7 @@ def test_lines_of_the_start_reach_the_syslog_server(dev_gg, log_settings):
     if not server.received:
         pytest.skip("the gateway sent %d lines but none arrived - does a firewall of this PC block UDP port %d?"
                     % (status["sent"], server.port))
+    assert not [m for m in server.received if MISSING_NOTE in m], "no line was left out: the server is told of none"
     missing = [text for text in before_network if not any(message.endswith(text) for message in server.received)]
     # UDP: a datagram may get lost on the way, the lines of a start must not
     assert len(missing) <= 2, "%d of the %d lines logged before the network was there did not arrive: %s" % (
@@ -614,6 +615,49 @@ def test_a_syslog_server_that_is_not_found_holds_up_nothing(dev_gg, log_settings
     finally:
         log_settings(syslog_level=0)
         server.close()
+
+
+def test_the_syslog_server_is_told_where_lines_are_missing(dev_gg, log_settings):
+    """Lines the log has to give up while they wait for the server are counted as not sent, and the server gets
+    a line of its own where they are missing - as the log files and the serial port do. The lines the log still
+    holds follow it."""
+    server = SyslogServer(dev_gg)
+    padding = "x" * 120  # longer lines: the log is full sooner
+    try:
+        log_settings(level=DEBUG, syslog_level=DEBUG, syslog_host="gg-test-no-such-server.invalid", syslog_port=514)
+        time.sleep(1)
+        before = dev_gg.get(STATUS)
+        requests, end = 0, time.time() + 180
+        # until the log gave up 100 lines and more that were logged after the server was set
+        while dev_gg.get(READ, params={"after": 0})["lines"][0][0] < before["newest"] + 100:
+            assert time.time() < end, "the log did not get full within 3 minutes"
+            for _ in range(10):
+                provoke(dev_gg, "gap-%04d-%s" % (requests, padding))
+                requests += 1
+        provoke(dev_gg, "gap-last-")
+        waiting = dev_gg.get(STATUS)["syslog"]
+        log_settings(level=INFO, syslog_host=server.address, syslog_port=server.port)
+        server.receive(10)
+        status = dev_gg.get(STATUS)["syslog"]
+    finally:
+        log_settings(syslog_level=0)
+        server.close()
+    received = server.received
+    assert waiting["sent"] == before["syslog"]["sent"], "nothing was sent while no server was found"
+    not_sent = status["dropped"] - before["syslog"]["dropped"]
+    assert not_sent >= 100, "the lines the log gave up are counted as not sent: %s" % status
+    if not received:
+        pytest.skip("the gateway sent %d lines but none arrived - does a firewall of this PC block UDP port %d?"
+                    % (status["sent"] - waiting["sent"], server.port))
+    notes = [i for i, message in enumerate(received) if MISSING_NOTE in message]
+    assert notes, "the server was not told that lines are missing; it got %d lines" % len(received)
+    assert notes[0] == 0, "the note comes where the lines are missing: before the lines that follow them"
+    assert all(received[i].startswith("<132>") for i in notes), "the note is a warning"
+    told = sum(int(count) for i in notes for count in re.findall(r": (\d+) lines are missing here", received[i]))
+    assert told == not_sent, "the server was told of %d missing lines, %d were not sent" % (told, not_sent)
+    last = [i for i, message in enumerate(received) if "gap-last-" in message]
+    assert last and last[0] > notes[0], "the lines the log still held follow the note"
+    assert status["sent"] - waiting["sent"] >= len(received) - len(notes) > 0
 
 
 # --- lines about connections --------------------------------------------------------------------------------

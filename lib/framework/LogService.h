@@ -150,7 +150,7 @@ private:
 
     TaskHandle_t _taskHandle = nullptr;
     LogBuffer::Line _line; ///< The task's
-    LogBuffer::Line _noteLine; ///< ... and one for what the task itself has to say in a file
+    LogBuffer::Line _noteLine; ///< ... and one for what the task itself has to say in a file or to the syslog server
 
     // Serial port
     LogBuffer::Cursor _serialCursor;
@@ -206,6 +206,7 @@ private:
     String _syslogHostNow;
     String _syslogName; ///< The name of this device, as the server gets it
     std::atomic<uint32_t> _syslogSent{0}, _syslogDropped{0};
+    uint32_t _syslogMissing = 0;      ///< Lines not sent that the server was not told about yet
     LogBuffer::Cursor _syslogCursor;  ///< The next line for the server: lines wait here while the network is away
     bool _syslogStarted = false;      ///< A datagram went to the present server since it was found
     uint32_t _syslogPauseUntil = 0;   ///< millis() up to which nothing is sent; 0: no pause

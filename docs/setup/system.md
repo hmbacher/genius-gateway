@@ -213,7 +213,7 @@ A factory reset deletes the stored log as well.
 !!! warning "Not for good at Debug"
     Writing wears the flash memory. At Info the gateway writes a few lines a day, at Debug and Verbose all the time.
 
-**Syslog Server** - every line as a message to a syslog server in the network: UDP, in the format of RFC 5424, port 514 unless set otherwise. Off by default. The page shows the address the messages go to and how many were sent. What is logged while the network is away - right after a start, before the WiFi connection is there - is sent once it is, so the server gets the log from its first line. *Not sent* counts the lines that had to make room in the log before they could be sent.
+**Syslog Server** - every line as a message to a syslog server in the network: UDP, in the format of RFC 5424, port 514 unless set otherwise. Off by default. The page shows the address the messages go to and how many were sent. What is logged while the network is away - right after a start, before the WiFi connection is there - is sent once it is, so the server gets the log from its first line. *Not sent* counts the lines that had to make room in the log before they could be sent; the server gets a line of its own that says where they are missing.
 
 ### Guests
 

@@ -848,6 +848,7 @@ void LogService::syslogPass()
             _syslogSocket = -1;
         }
         _syslogCursor = LogBuffer::end(); // switched on later: what is logged from then on
+        _syslogMissing = 0;
         _syslogStarted = false;
         return;
     }
@@ -880,11 +881,39 @@ void LogService::syslogPass()
             return;
         _syslogPauseUntil = 0;
     }
+    // The first datagram to a server makes the network ask for its hardware address, and it keeps only a few
+    // datagrams until the answer is there: the lines that waited follow after a moment
+    auto firstOfServer = [this, now]()
+    {
+        if (_syslogStarted)
+            return false;
+        _syslogStarted = true;
+        _syslogPauseUntil = (now + LOG_SYSLOG_FIRST_MS) | 1;
+        return true;
+    };
     for (int n = 0; n < LOG_SYSLOG_LINES_PER_PASS; n++)
     {
         uint32_t skipped = 0;
         const bool more = LogBuffer::read(_syslogCursor, _line, &skipped, level);
         _syslogDropped += skipped;
+        _syslogMissing += skipped;
+        if (_syslogMissing > 0)
+        { // the server is told where lines are missing, as the files and the serial port are
+            LogBuffer::Line &note = _noteLine;
+            note.level = ESP_LOG_WARN;
+            note.ms = more ? _line.ms : nowMs();
+            note.length = snprintf(note.text, sizeof(note.text), "%s: %lu lines are missing here - they could not be sent",
+                                   TAG, (unsigned long)_syslogMissing);
+            const SyslogResult told = toSyslog(note);
+            if (told == SyslogResult::Sent)
+                _syslogMissing = 0;
+            if (told == SyslogResult::Later || (told == SyslogResult::Sent && firstOfServer()))
+            { // the line that follows the note is taken again at the next pass
+                if (more)
+                    LogBuffer::unread(_syslogCursor, _line);
+                return;
+            }
+        }
         if (!more)
             return;
         makePrintable(_line.text);
@@ -897,15 +926,12 @@ void LogService::syslogPass()
         if (result == SyslogResult::Sent)
             _syslogSent++;
         else
-            _syslogDropped++;
-        if (!_syslogStarted)
         {
-            // The first datagram to a server makes the network ask for its hardware address, and it keeps
-            // only a few datagrams until the answer is there: the lines that waited follow after a moment
-            _syslogStarted = true;
-            _syslogPauseUntil = (now + LOG_SYSLOG_FIRST_MS) | 1;
-            return;
+            _syslogDropped++;
+            _syslogMissing++;
         }
+        if (firstOfServer())
+            return;
     }
 }
 
