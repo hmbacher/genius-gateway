@@ -537,7 +537,7 @@
 				</button>
 			</div>
 			<div class="tooltip tooltip-left" data-tip="Clear packets log">
-				<button class="btn btn-primary btn-md" onclick={handleClearPacketsLog} disabled={packets.length === 0}>
+				<button class="btn btn-error btn-md" onclick={handleClearPacketsLog} disabled={packets.length === 0}>
 					<IconTrash class="h-6 w-6" />
 				</button>
 			</div>
