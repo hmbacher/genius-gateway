@@ -162,7 +162,8 @@ def test_a_guest_reads_up_to_the_guest_level_and_has_no_settings(webui, guest, d
 
 
 def test_settings_are_saved_from_the_page(webui, admin, dev_gg, log_settings):
-    log_settings(level=INFO, serial_level=INFO, syslog_level=0, guest_level=INFO)
+    # no syslog server set, whatever Dev-GG holds: the page asks for one further down
+    log_settings(level=INFO, serial_level=INFO, syslog_level=0, syslog_host="", guest_level=INFO)
     webui.goto(admin, "/system/log", "[data-testid=log-settings-save]")
     save = admin.locator("[data-testid=log-settings-save]")
     assert save.is_disabled(), "nothing changed yet"
