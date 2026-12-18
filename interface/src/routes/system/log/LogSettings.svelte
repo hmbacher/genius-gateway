@@ -395,9 +395,9 @@
 							</div>
 						</div>
 						<div class="min-w-0 flex-1">
-							<!-- First what the stored log holds that is worth a look - grey while there is none, in
-							     the colour of the text otherwise: no red and yellow, the card stays calm -,
-							     below it since when it reaches back -->
+							<!-- First what the stored log holds that is worth a look - grey while there is none; with a
+							     count the icon is filled red or yellow, its outline dark in every theme so that the sign
+							     inside stays readable. Below it since when the log reaches back -->
 							<div class="flex flex-wrap items-center gap-x-4" data-testid="log-file-counts">
 								{#if status.file.errors === undefined || status.file.warnings === undefined}
 									<span class="opacity-50">...</span>
@@ -408,7 +408,11 @@
 										class="inline-flex items-center gap-1 {errors > 0 ? '' : 'opacity-50'}"
 										data-testid="log-file-errors"
 									>
-										<IconError class="h-5 w-5 shrink-0" />
+										<IconError
+											class="h-5 w-5 shrink-0 {errors > 0
+												? 'text-neutral-900 [&>path]:fill-error'
+												: ''}"
+										/>
 										{errors.toLocaleString('en')}
 										{errors === 1 ? 'error' : 'errors'}
 									</span>
@@ -416,7 +420,11 @@
 										class="inline-flex items-center gap-1 {warnings > 0 ? '' : 'opacity-50'}"
 										data-testid="log-file-warnings"
 									>
-										<IconWarning class="h-5 w-5 shrink-0" />
+										<IconWarning
+											class="h-5 w-5 shrink-0 {warnings > 0
+												? 'text-neutral-900 [&>path]:fill-warning'
+												: ''}"
+										/>
 										{warnings.toLocaleString('en')}
 										{warnings === 1 ? 'warning' : 'warnings'}
 									</span>

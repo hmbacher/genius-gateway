@@ -205,7 +205,8 @@ def test_settings_are_saved_from_the_page(webui, admin, dev_gg, log_settings):
 
 def test_stored_log_tells_its_errors_and_warnings(webui, admin, dev_gg, log_settings):
     """Flash Memory: nothing below the level while no log is stored. With a stored log the block tells how
-    many errors and warnings it holds and since when, next to the download and the delete button."""
+    many errors and warnings it holds and since when, next to the download and the delete button. A count
+    fills its icon with colour; without one the icon stays an outline."""
     if dev_gg.get(STATUS)["file"]["files"]:
         pytest.skip("Dev-GG holds log files and this test deletes all of them - delete them yourself "
                     "(System > Log) to have it run")
@@ -213,6 +214,10 @@ def test_stored_log_tells_its_errors_and_warnings(webui, admin, dev_gg, log_sett
 
     def text_of(part):
         return " ".join(admin.locator(f"[data-testid=log-file-{part}]").inner_text().split())
+
+    def icon_of(part):
+        return admin.locator(f"[data-testid=log-file-{part}] svg path").first.evaluate(
+            "path => [getComputedStyle(path).fill, getComputedStyle(path).stroke]")
 
     try:
         log_settings(level=INFO, file_level=INFO)
@@ -232,6 +237,12 @@ def test_stored_log_tells_its_errors_and_warnings(webui, admin, dev_gg, log_sett
                 (text_of("errors"), text_of("warnings")), wanted)
             time.sleep(1)
         assert text_of("detail").startswith("since ")
+        filled, outline = icon_of("warnings")
+        assert filled != "none", "the icon of a count is filled"
+        assert (icon_of("errors")[0] == "none") == (stored["errors"] == 0), "no count, no colour"
+        admin.emulate_media(color_scheme="dark")
+        assert icon_of("warnings")[1] == outline, "the outline of a filled icon is the same dark one in every theme"
+        admin.emulate_media(color_scheme=None)
         assert admin.locator("[data-testid=log-file-gauge]").inner_text().strip().endswith("%")
         assert not re.search(r"\d\s*(B|KB|MB|bytes|lines|files)\b", row.inner_text()), "sizes and counts of lines are not told"
     finally:
