@@ -277,6 +277,9 @@ def test_errors_and_warnings_are_counted_and_a_click_shows_them_only(webui, admi
     assert told("warnings") == "%d warning%s" % (count, "" if count == 1 else "s")
     assert told("errors") == "%d error%s" % (rows(1), "" if rows(1) == 1 else "s")
     assert errors.is_disabled() == (rows(1) == 0), "nothing to show: nothing to click"
+    fill = "button => getComputedStyle(button.querySelector('svg path')).fill"
+    assert warnings.evaluate(fill) != "none", "the icon of a count is filled"
+    assert (errors.evaluate(fill) == "none") == (rows(1) == 0), "no count, no colour"
     assert rows() > count, "the client that connected is logged at info"
 
     warnings.click()

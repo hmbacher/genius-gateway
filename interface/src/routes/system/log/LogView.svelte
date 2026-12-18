@@ -266,6 +266,8 @@
 	level: number,
 	count: number,
 	name: string,
+	/** The class that fills the icon while there is a count. */
+	filled: string,
 	Icon: Component<{ class?: string }>
 )}
 	{@const active = onlyLevel === level}
@@ -283,7 +285,7 @@
 			onclick={() => showOnly(active ? 0 : level)}
 			data-testid="log-only-{name}s"
 		>
-			<Icon class="h-5 w-5 shrink-0" />
+			<Icon class="h-5 w-5 shrink-0 {count > 0 ? `text-neutral-900 ${filled}` : ''}" />
 			{count.toLocaleString('en')}
 			{count === 1 ? name : `${name}s`}
 		</button>
@@ -406,10 +408,10 @@
 		<!-- w-0 min-w-full: the card sizes itself to its content - the footer wraps instead of widening it -->
 		<div class="flex w-0 min-w-full flex-wrap items-center justify-between gap-x-4 gap-y-1">
 			<!-- The errors and warnings among the lines held, as under Flash Memory: grey while there are
-			     none. A click shows the lines of that level only, a second one all again -->
+			     none, the icon filled with colour otherwise. A click shows the lines of that level only, a second one all again -->
 			<div class="flex items-center gap-1">
-				{@render quickFilter(1, found.errors, 'error', IconError)}
-				{@render quickFilter(2, found.warnings, 'warning', IconWarning)}
+				{@render quickFilter(1, found.errors, 'error', '[&>path]:fill-error', IconError)}
+				{@render quickFilter(2, found.warnings, 'warning', '[&>path]:fill-warning', IconWarning)}
 			</div>
 			<div class="text-sm opacity-75" data-testid="log-count">
 				{#if drawn.length < shown.length}
