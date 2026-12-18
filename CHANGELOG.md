@@ -3,7 +3,7 @@
 ## Log
 The gateway now has a log that can be read and set while it runs - on the new page **System > Log**. Up to v1.7.0 the log went to the serial port only, at the one level the firmware was built with.
 
-- **Log page**: the lines the gateway holds and new ones as they are logged, with a filter by level and by text and a download. Every signed-in user can read it
+- **Log page**: the lines the gateway holds and new ones as they are logged, with a filter by level and by text and a download. Above the lines: how many errors and warnings are among them, and since when the list reaches back. Every signed-in user can read it
 - **Log level, set on the running gateway**: Error, Warning, Info (the default), Debug or Verbose - for the application and for the libraries it is built on alike (WiFi, HTTP server, MQTT, TLS). The libraries log up to Debug; Verbose adds every step of the application. Takes effect when saved, without a restart
 - **Outputs with a level of their own**: the serial port, the flash memory of the gateway (off by default; 512 KB, the oldest lines make room, still there after a restart or a power cut - the page tells how many errors and warnings the stored log holds), and a syslog server in the network (off by default; UDP, RFC 5424 - what is logged before the WiFi connection is there is sent once it is)
 - **What guests read**: users without administrator rights read the log up to a level an administrator sets (Info by default), or not at all

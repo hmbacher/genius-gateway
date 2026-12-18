@@ -9,6 +9,8 @@
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import NoteBox from '$lib/components/NoteBox.svelte';
+	import InfoPopover from '$lib/components/InfoPopover.svelte';
+	import { formatDateTime } from '$lib/utils/formatDate';
 	import IconLog from '~icons/tabler/logs';
 	import IconDownload from '~icons/tabler/download';
 	import IconClear from '~icons/tabler/eraser';
@@ -74,6 +76,9 @@
 		return matching;
 	});
 	const drawn = $derived(shown.length > MAX_DRAWN ? shown.slice(shown.length - MAX_DRAWN) : shown);
+
+	/** The time of the oldest line the page holds: the list does not reach back further. */
+	const since = $derived(entries.length > 0 ? formatDateTime(new Date(entries[0].time)) : '');
 
 	/** Errors and warnings among the lines the page holds - whatever the filters show of them. */
 	const found = $derived.by(() => {
@@ -271,10 +276,7 @@
 	Icon: Component<{ class?: string }>
 )}
 	{@const active = onlyLevel === level}
-	<div
-		class="tooltip tooltip-right"
-		data-tip={active ? 'Show all lines again' : `Show the ${name}s only`}
-	>
+	<div class="tooltip" data-tip={active ? 'Show all lines again' : `Show the ${name}s only`}>
 		<button
 			type="button"
 			class="btn btn-ghost btn-sm gap-1 px-2 font-normal {active ? 'btn-active' : ''} {count > 0
@@ -292,12 +294,26 @@
 	</div>
 {/snippet}
 
-<SettingsCard collapsible={false} maxwidth="max-w-6xl">
+<SettingsCard collapsible={false} maxwidth="max-w-6xl" overflowX="visible" overflowY="visible">
 	{#snippet icon()}
 		<IconLog class="h-6 w-6" />
 	{/snippet}
 	{#snippet title()}
-		<span>Log</span>
+		<span class="inline-flex items-center gap-2">
+			Log
+			<InfoPopover label="About the log">
+				<p>
+					What the gateway logged since its last start - the newest lines of it, if there were many.
+				</p>
+				<!-- The settings are for administrators -->
+				{#if isAdmin}
+					<p class="mt-2">
+						A log that reaches further back is kept once Flash Memory is switched on in the Log
+						Settings.
+					</p>
+				{/if}
+			</InfoPopover>
+		</span>
 	{/snippet}
 	{#snippet actions()}
 		<div class="tooltip tooltip-left" data-tip="Save the lines shown to a file">
@@ -334,7 +350,7 @@
 		</NoteBox>
 	{:else}
 		<div class="flex flex-wrap items-center gap-2">
-			<!-- Dimmed while a quick filter below decides what is shown; choosing a level here ends it -->
+			<!-- Dimmed while a quick filter next to it decides what is shown; choosing a level here ends it -->
 			<label class="input input-sm w-auto pl-2 {onlyLevel > 0 ? 'opacity-50' : ''}">
 				<span class="opacity-60">Show up to</span>
 				<select
@@ -350,11 +366,35 @@
 			</label>
 			<input
 				type="search"
-				class="input input-sm min-w-0 flex-1"
+				class="input input-sm min-w-40 flex-1"
 				placeholder="Filter by text"
 				bind:value={filterText}
 				data-testid="log-filter"
 			/>
+			<!-- The errors and warnings among the lines held, as under Flash Memory: grey while there are
+			     none, the icon filled with colour otherwise. A click shows the lines of that level only,
+			     a second one all again -->
+			<div class="flex items-center gap-1">
+				{@render quickFilter(1, found.errors, 'error', '[&>path]:fill-error', IconError)}
+				{@render quickFilter(2, found.warnings, 'warning', '[&>path]:fill-warning', IconWarning)}
+			</div>
+		</div>
+
+		<!-- How many lines, and since when: the list holds what the gateway still has, not every line it
+		     ever logged - said above the list, where it is read first.
+		     w-0 min-w-full: the card sizes itself to its content - the text wraps instead of widening it -->
+		<div class="w-0 min-w-full text-sm opacity-75" data-testid="log-count">
+			{#if drawn.length < shown.length}
+				The last {drawn.length} of {shown.length} lines
+			{:else}
+				{shown.length} {shown.length === 1 ? 'line' : 'lines'}
+			{/if}
+			{#if since}
+				<span data-testid="log-since">since {since}</span>
+			{/if}
+			{#if shown.length < entries.length}
+				({entries.length - shown.length} hidden by the filter)
+			{/if}
 		</div>
 
 		<!-- w-0 min-w-full: a long word in a line must not make the card wider than the screen -->
@@ -403,26 +443,6 @@
 					Newest
 				</button>
 			{/if}
-		</div>
-
-		<!-- w-0 min-w-full: the card sizes itself to its content - the footer wraps instead of widening it -->
-		<div class="flex w-0 min-w-full flex-wrap items-center justify-between gap-x-4 gap-y-1">
-			<!-- The errors and warnings among the lines held, as under Flash Memory: grey while there are
-			     none, the icon filled with colour otherwise. A click shows the lines of that level only, a second one all again -->
-			<div class="flex items-center gap-1">
-				{@render quickFilter(1, found.errors, 'error', '[&>path]:fill-error', IconError)}
-				{@render quickFilter(2, found.warnings, 'warning', '[&>path]:fill-warning', IconWarning)}
-			</div>
-			<div class="text-sm opacity-75" data-testid="log-count">
-				{#if drawn.length < shown.length}
-					The last {drawn.length} of {shown.length} lines
-				{:else}
-					{shown.length} {shown.length === 1 ? 'line' : 'lines'}
-				{/if}
-				{#if shown.length < entries.length}
-					({entries.length - shown.length} hidden by the filter)
-				{/if}
-			</div>
 		</div>
 	{/if}
 </SettingsCard>

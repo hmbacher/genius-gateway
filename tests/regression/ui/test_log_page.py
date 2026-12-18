@@ -253,9 +253,10 @@ def test_stored_log_tells_its_errors_and_warnings(webui, admin, dev_gg, log_sett
 
 
 def test_errors_and_warnings_are_counted_and_a_click_shows_them_only(webui, admin, dev_gg, log_settings):
-    """The foot of the Log card tells how many errors and warnings are among the lines the page holds. A click
-    on one of the two shows the lines of that level only, a second click - or a level chosen in "Show up to" -
-    all of them again."""
+    """Next to its filters, the Log card tells how many errors and warnings are among the lines the page holds.
+    A click on one of the two shows the lines of that level only, a second click - or a level chosen in "Show
+    up to" - all of them again. Below the filters: how many lines the list holds and since when - all of it
+    above the lines, where it is read before them."""
     log_settings(level=INFO)
     marker = "quick%d" % (time.time() % 100000)
     webui.goto(admin, "/system/log", LINES)
@@ -277,6 +278,12 @@ def test_errors_and_warnings_are_counted_and_a_click_shows_them_only(webui, admi
     assert told("warnings") == "%d warning%s" % (count, "" if count == 1 else "s")
     assert told("errors") == "%d error%s" % (rows(1), "" if rows(1) == 1 else "s")
     assert errors.is_disabled() == (rows(1) == 0), "nothing to show: nothing to click"
+    first_line = admin.locator(LINES).bounding_box()["y"]
+    for above in (warnings, errors, admin.locator("[data-testid=log-count]")):
+        assert above.bounding_box()["y"] < first_line, "counts and filters are above the lines"
+    since = admin.locator("[data-testid=log-since]").inner_text()
+    assert re.fullmatch(r"since \S.*\d{4}.*\d\d:\d\d.*", since), "the time of the oldest line: %r" % since
+    assert admin.locator("[aria-label='About the log']").count() == 1, "why the list does not hold every line"
     fill = "button => getComputedStyle(button.querySelector('svg path')).fill"
     assert warnings.evaluate(fill) != "none", "the icon of a count is filled"
     assert (errors.evaluate(fill) == "none") == (rows(1) == 0), "no count, no colour"
