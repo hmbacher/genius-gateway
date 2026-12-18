@@ -169,10 +169,10 @@ The Log page shows what the gateway writes down about its own work, live, and se
 
 The page starts with the lines the gateway still holds and adds new ones as they are logged. A line has the time of day, the level - **E**rror, **W**arning, **I**nfo, **D**ebug or **V**erbose -, the part of the firmware it comes from and the message.
 
-- **Show up to** hides the lines above a level, **Filter by text** all lines that do not contain the text. Both only change what the page shows.
+- **Show up to** hides the lines above a level - the page starts at Info, so choose Debug or Verbose to see those lines -, **Filter by text** all lines that do not contain the text. Both only change what the page shows.
 - Next to them the page tells how many **errors** and **warnings** are among the lines. A click on one of the two shows the lines of that level only; a second click, or a level chosen in **Show up to**, shows all again.
 - Below the lines the page tells how many lines the list holds and **since** when. The list is not every line ever logged: it reaches back to the last start of the gateway at most. The log stored under **Flash Memory** reaches further back - that is why it can count errors the list does not show.
-- The view follows the newest line. Scroll up to read on in peace; **Newest** takes you back.
+- The view follows the newest line. Scroll up to read on in peace; :tabler-arrow-bar-to-down: takes you back.
 - :tabler-download: saves the lines shown as a text file - the thing to attach to a bug report.
 - :tabler-eraser: empties the view. The gateway keeps its lines.
 

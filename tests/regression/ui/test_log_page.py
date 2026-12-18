@@ -49,6 +49,11 @@ def warn(dev_gg, marker):
         time.sleep(0.5)
 
 
+def show_up_to(page, level):
+    """Choose the level in "Show up to": the page starts at Info."""
+    page.locator("[data-testid=log-show-level]").select_option(str(level))
+
+
 def shown(page, text):
     return page.locator(ROWS, has_text=text)
 
@@ -68,9 +73,13 @@ def test_lines_held_by_the_gateway_are_shown_and_new_ones_follow(webui, admin, d
     webui.goto(admin, "/system/log", LINES)
     shown(admin, "ui-before-open").first.wait_for(timeout=15000)
     assert shown(admin, "ui-before-open").first.get_attribute("data-level") == "2"
+    assert admin.locator("[data-testid=log-show-level]").input_value() == str(INFO), "the page starts at Info"
 
     log_settings(level=DEBUG)
     provoke(dev_gg, "ui-while-open")
+    admin.wait_for_timeout(2000)
+    assert shown(admin, "ui-while-open").count() == 0, "a debug line is shown although the page shows up to Info"
+    show_up_to(admin, DEBUG)
     shown(admin, "ui-while-open").first.wait_for(timeout=15000)  # no reload: it came as an event
     row = shown(admin, "ui-while-open").first
     assert row.get_attribute("data-level") == str(DEBUG)
@@ -96,6 +105,7 @@ def test_at_debug_level_the_page_reads_the_log_once_and_then_asks_for_nothing(we
     admin.on("request", note)
     try:
         webui.goto(admin, "/system/log", LINES)
+        show_up_to(admin, DEBUG)
         for _ in range(5):
             provoke(dev_gg, "ui-read-once")
             admin.wait_for_timeout(1000)
@@ -112,6 +122,7 @@ def test_at_debug_level_the_page_reads_the_log_once_and_then_asks_for_nothing(we
 def test_filters_change_what_is_shown_only(webui, admin, dev_gg, log_settings):
     log_settings(level=DEBUG)
     webui.goto(admin, "/system/log", LINES)
+    show_up_to(admin, 5)
     provoke(dev_gg, "ui-filter-me")
     shown(admin, "ui-filter-me").first.wait_for(timeout=15000)
     everything = admin.locator(ROWS).count()
@@ -154,7 +165,7 @@ def test_a_guest_reads_up_to_the_guest_level_and_has_no_settings(webui, guest, d
     assert guest.locator("[data-testid=log-settings-save]").count() == 0, "a guest has the log settings"
     assert guest.locator("[data-testid=log-show-level] option").all_inner_texts() == ["Error", "Warning", "Info"]
     assert guest.locator("[data-testid=log-show-level]").input_value() == str(INFO), \
-        "the filter does not start at the highest level the guest gets"
+        "the filter starts at Info - or at the highest level the guest gets, if that is lower"
 
     log_settings(guest_level=0)
     webui.goto(guest, "/system/log", "[data-testid=log-not-allowed]")
@@ -313,6 +324,6 @@ def test_errors_and_warnings_are_counted_and_a_click_shows_them_only(webui, admi
     assert warnings.get_attribute("aria-pressed") == "false"
 
     warnings.click()
-    admin.locator("[data-testid=log-show-level]").select_option(str(INFO))
+    show_up_to(admin, DEBUG)
     assert warnings.get_attribute("aria-pressed") == "false", "a level chosen in the field ends the quick filter"
     assert rows() > rows(2)

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { scale } from 'svelte/transition';
+	import { backOut, cubicIn } from 'svelte/easing';
 	import type { Component } from 'svelte';
 	import { page } from '$app/state';
 	import { user } from '$lib/stores/user';
@@ -48,7 +50,8 @@
 	/** The highest level this user may read; null until the gateway answered. */
 	let allowed = $state<number | null>(null);
 
-	let showLevel = $state(5);
+	/** Up to Info to begin with: Debug and Verbose are many lines, shown when asked for. */
+	let showLevel = $state(3);
 	/** The quick filter: only the lines of this one level (1 = error, 2 = warning); 0 = off. */
 	let onlyLevel = $state(0);
 	let filterText = $state('');
@@ -162,8 +165,8 @@
 			const arrived = Date.now();
 			const data = (await response.json()) as LogRead;
 			allowed = data.allowed;
-			// The filter starts at the highest level this user gets - a level that is not on offer would
-			// leave the field empty
+			// A user who gets less than Info starts at the highest level on offer - a level that is not
+			// on offer would leave the field empty
 			if (allowed > 0 && showLevel > allowed) showLevel = allowed;
 			if (noteClock(data.now, arrived) && position > 0) {
 				restarted(); // the answer is for a number of the run before: ask again from the start
@@ -197,6 +200,15 @@
 		if (!viewport) return;
 		follow = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 40;
 	}
+
+	/**
+	 * The button to the newest line comes as a dot that grows a little past its size and settles, and
+	 * goes by shrinking to a dot. At once for a user who asked the system for less motion.
+	 */
+	const calm =
+		typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const popIn = { start: 0, opacity: 1, duration: calm ? 0 : 350, easing: backOut };
+	const popOut = { start: 0, opacity: 1, duration: calm ? 0 : 200, easing: cubicIn };
 
 	function jumpToNewest() {
 		follow = true;
@@ -334,7 +346,7 @@
 		</div>
 		<div class="tooltip tooltip-left" data-tip="Empty this view - the gateway keeps its lines">
 			<button
-				class="btn btn-primary btn-md"
+				class="btn btn-error btn-md"
 				aria-label="Empty this view"
 				onclick={clear}
 				disabled={entries.length === 0}
@@ -422,20 +434,27 @@
 				{/each}
 			</div>
 			{#if !follow}
-				<button
-					class="btn btn-primary btn-sm absolute right-4 bottom-3 gap-1 shadow-lg"
-					onclick={jumpToNewest}
-					data-testid="log-newest"
+				<div
+					class="tooltip tooltip-left absolute right-6 bottom-4"
+					data-tip="Go to the newest line"
+					in:scale={popIn}
+					out:scale={popOut}
 				>
-					<IconNewest class="h-4 w-4" />
-					Newest
-				</button>
+					<button
+						class="btn btn-primary btn-circle btn-md shadow-lg"
+						aria-label="Go to the newest line"
+						onclick={jumpToNewest}
+						data-testid="log-newest"
+					>
+						<IconNewest class="h-6 w-6" />
+					</button>
+				</div>
 			{/if}
 		</div>
 		<!-- How many lines, and since when: the list holds what the gateway still has, not every line it
 		     ever logged.
 		     w-0 min-w-full: the card sizes itself to its content - the text wraps instead of widening it -->
-		<div class="w-0 min-w-full text-right text-sm opacity-75" data-testid="log-count">
+		<div class="w-0 min-w-full text-sm opacity-75" data-testid="log-count">
 			{#if drawn.length < shown.length}
 				The last {drawn.length} of {shown.length} lines
 			{:else}
