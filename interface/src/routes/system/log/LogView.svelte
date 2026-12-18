@@ -276,12 +276,17 @@
 	Icon: Component<{ class?: string }>
 )}
 	{@const active = onlyLevel === level}
+	<!-- With a count: the frame of the two fields next to it, so that it reads as something to click;
+	     darker while it is the filter. Without one there is nothing to click: no frame, grey -->
+	{@const look = active
+		? 'border-base-content/40 bg-base-300'
+		: count > 0
+			? 'border-base-content/20 bg-base-100 hover:bg-base-200'
+			: 'btn-ghost opacity-50'}
 	<div class="tooltip" data-tip={active ? 'Show all lines again' : `Show the ${name}s only`}>
 		<button
 			type="button"
-			class="btn btn-ghost btn-sm gap-1 px-2 font-normal {active ? 'btn-active' : ''} {count > 0
-				? ''
-				: 'opacity-50'}"
+			class="btn btn-sm gap-1 px-2 font-normal shadow-none {look}"
 			aria-pressed={active}
 			disabled={count === 0 && !active}
 			onclick={() => showOnly(active ? 0 : level)}
@@ -380,29 +385,12 @@
 			</div>
 		</div>
 
-		<!-- How many lines, and since when: the list holds what the gateway still has, not every line it
-		     ever logged - said above the list, where it is read first.
-		     w-0 min-w-full: the card sizes itself to its content - the text wraps instead of widening it -->
-		<div class="w-0 min-w-full text-sm opacity-75" data-testid="log-count">
-			{#if drawn.length < shown.length}
-				The last {drawn.length} of {shown.length} lines
-			{:else}
-				{shown.length} {shown.length === 1 ? 'line' : 'lines'}
-			{/if}
-			{#if since}
-				<span data-testid="log-since">since {since}</span>
-			{/if}
-			{#if shown.length < entries.length}
-				({entries.length - shown.length} hidden by the filter)
-			{/if}
-		</div>
-
 		<!-- w-0 min-w-full: a long word in a line must not make the card wider than the screen -->
 		<div class="relative w-0 min-w-full">
 			<div
 				bind:this={viewport}
 				onscroll={onScroll}
-				class="rounded-box bg-base-100 h-[60vh] overflow-auto px-2 py-1 font-mono text-xs leading-5"
+				class="rounded-box border-base-content/20 bg-base-100 h-[60vh] overflow-auto border px-2 py-1 font-mono text-xs leading-5"
 				data-testid="log-lines"
 			>
 				{#each drawn as entry (entry.key)}
@@ -442,6 +430,22 @@
 					<IconNewest class="h-4 w-4" />
 					Newest
 				</button>
+			{/if}
+		</div>
+		<!-- How many lines, and since when: the list holds what the gateway still has, not every line it
+		     ever logged.
+		     w-0 min-w-full: the card sizes itself to its content - the text wraps instead of widening it -->
+		<div class="w-0 min-w-full text-right text-sm opacity-75" data-testid="log-count">
+			{#if drawn.length < shown.length}
+				The last {drawn.length} of {shown.length} lines
+			{:else}
+				{shown.length} {shown.length === 1 ? 'line' : 'lines'}
+			{/if}
+			{#if since}
+				<span data-testid="log-since">since {since}</span>
+			{/if}
+			{#if shown.length < entries.length}
+				({entries.length - shown.length} hidden by the filter)
 			{/if}
 		</div>
 	{/if}

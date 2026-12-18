@@ -243,8 +243,15 @@ def test_stored_log_tells_its_errors_and_warnings(webui, admin, dev_gg, log_sett
         assert (icon_of("errors")[0] == "none") == (stored["errors"] == 0), "no count, no colour"
         admin.emulate_media(color_scheme="dark")
         assert icon_of("warnings")[1] == outline, "the outline of a filled icon is the same dark one in every theme"
-        admin.emulate_media(color_scheme=None)
+        admin.emulate_media(color_scheme="light")
         assert admin.locator("[data-testid=log-file-gauge]").inner_text().strip().endswith("%")
+        # On a phone the page is as wide as the screen: the tooltip of the gauge reached out to the right
+        size = admin.viewport_size
+        admin.set_viewport_size({"width": 390, "height": 800})
+        admin.wait_for_timeout(500)
+        wider = admin.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        admin.set_viewport_size(size)
+        assert wider <= 0, "the page is %d px wider than a phone screen" % wider
         assert not re.search(r"\d\s*(B|KB|MB|bytes|lines|files)\b", row.inner_text()), "sizes and counts of lines are not told"
     finally:
         log_settings(file_level=0)
@@ -255,8 +262,7 @@ def test_stored_log_tells_its_errors_and_warnings(webui, admin, dev_gg, log_sett
 def test_errors_and_warnings_are_counted_and_a_click_shows_them_only(webui, admin, dev_gg, log_settings):
     """Next to its filters, the Log card tells how many errors and warnings are among the lines the page holds.
     A click on one of the two shows the lines of that level only, a second click - or a level chosen in "Show
-    up to" - all of them again. Below the filters: how many lines the list holds and since when - all of it
-    above the lines, where it is read before them."""
+    up to" - all of them again. Below the lines: how many of them the list holds and since when."""
     log_settings(level=INFO)
     marker = "quick%d" % (time.time() % 100000)
     webui.goto(admin, "/system/log", LINES)
@@ -278,9 +284,13 @@ def test_errors_and_warnings_are_counted_and_a_click_shows_them_only(webui, admi
     assert told("warnings") == "%d warning%s" % (count, "" if count == 1 else "s")
     assert told("errors") == "%d error%s" % (rows(1), "" if rows(1) == 1 else "s")
     assert errors.is_disabled() == (rows(1) == 0), "nothing to show: nothing to click"
-    first_line = admin.locator(LINES).bounding_box()["y"]
-    for above in (warnings, errors, admin.locator("[data-testid=log-count]")):
-        assert above.bounding_box()["y"] < first_line, "counts and filters are above the lines"
+    lines = admin.locator(LINES).bounding_box()
+    for above in (warnings, errors):
+        assert above.bounding_box()["y"] < lines["y"], "the counts are filters: with the other filters, above the lines"
+    assert admin.locator("[data-testid=log-count]").bounding_box()["y"] >= lines["y"] + lines["height"]
+    border = "button => getComputedStyle(button).borderTopWidth"
+    assert warnings.evaluate(border) != "0px", "a count that can be clicked has a frame"
+    assert admin.locator(LINES).evaluate(border) != "0px", "the lines have the frame of the fields above them"
     since = admin.locator("[data-testid=log-since]").inner_text()
     assert re.fullmatch(r"since \S.*\d{4}.*\d\d:\d\d.*", since), "the time of the oldest line: %r" % since
     assert admin.locator("[aria-label='About the log']").count() == 1, "why the list does not hold every line"

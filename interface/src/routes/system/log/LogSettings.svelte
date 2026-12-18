@@ -371,7 +371,7 @@
 						<!-- Never a warning colour and no "100%": a log that reached its size is not full,
 						     it goes on and lets its oldest lines go -->
 						<div
-							class="tooltip tooltip-right shrink-0"
+							class="tooltip tooltip-right shrink-0 before:max-w-[min(20rem,calc(100vw-6rem))]"
 							data-tip={status.file.rotating
 								? 'The log has reached its size: the oldest lines make room for new ones. Nothing has to be deleted'
 								: `${stored}% of the room for the log is used. Beyond it the oldest lines make room for new ones`}
