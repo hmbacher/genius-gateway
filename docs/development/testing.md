@@ -172,6 +172,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_jwt_secret.py` | The secret the tokens are signed with is changed: every old token stops working at once |
 | `test_release_check_messages.py` | A release check that fails says why: GitHub not reachable, or its request limit used up |
 | `test_breaking_changes.py` | Breaking changes before a firmware update, with made-up release lists: the icon per release and its link, the dialog with the changes of the chosen release and of those the update skips (not the installed one, older ones or pre-releases in between), the notes shown as text and never as HTML, no update before the switch is on, the plain question without breaking changes and when going back, the update button of the header, the warning for an uploaded file, the dialog at phone width |
+| `test_firmware_update_dialog.py` | The firmware update dialog ends when an update could not be started: an upload or a download that is turned away before it reaches the update (made-up answers 431, 401, 502) shows the failure and can be closed, a second attempt starts afresh, a file the gateway itself refuses keeps the text of the gateway |
 | `test_version_label.py` | The version of the firmware in the web interface, on every page |
 | `test_log_page.py` | The Log page: the lines of the gateway live, filters, the log settings, what a non-admin user reads |
 | `test_wslogger_page.py` | The WebSocket Logger page: the logger token generated, replaced and revoked |

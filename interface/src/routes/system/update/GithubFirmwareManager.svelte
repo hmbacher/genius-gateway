@@ -89,15 +89,13 @@
 				},
 				body: JSON.stringify({ download_url: url })
 			});
+			// The update dialog is open and waits for the gateway's reports: it is told, or it would wait for ever
 			if (!apiResponse.ok) {
-				notifications.error(
-					`Failed to start firmware download (HTTP ${apiResponse.status}).`,
-					5000
-				);
+				telemetry.otaStartFailed(`Failed to start firmware download (HTTP ${apiResponse.status})`);
 			}
 		} catch (error) {
 			console.error('Error:', error);
-			notifications.error('Failed to start firmware download.', 5000);
+			telemetry.otaStartFailed('Failed to start firmware download');
 		}
 	}
 

@@ -18,6 +18,7 @@
 	import CloudCheck from '~icons/tabler/cloud-check';
 	import Loader from '~icons/tabler/loader-2';
 	import FirmwareUpdateDialog from '$lib/components/FirmwareUpdateDialog.svelte';
+	import { telemetry } from '$lib/stores/telemetry';
 	import { firmware } from '$lib/stores/firmware';
 	import { onMount } from 'svelte';
 
@@ -104,6 +105,8 @@
 	}
 
 	async function postGithubDownload(url: string) {
+		// What an update before this one left behind is not what the dialog of this one shows
+		telemetry.setOTAStatus({ status: 'none', progress: 0, error: '' });
 		try {
 			const apiResponse = await fetch('/rest/downloadUpdate', {
 				method: 'POST',
@@ -113,8 +116,13 @@
 				},
 				body: JSON.stringify({ download_url: url })
 			});
+			// The update dialog is open and waits for the gateway's reports: it is told, or it would wait for ever
+			if (!apiResponse.ok) {
+				telemetry.otaStartFailed(`Failed to start firmware download (HTTP ${apiResponse.status})`);
+			}
 		} catch (error) {
 			console.error('Error:', error);
+			telemetry.otaStartFailed('Failed to start firmware download');
 		}
 	}
 
