@@ -39,6 +39,10 @@ def pytest_addoption(parser):
                          "skipped. release: every stage; one that cannot run (radio tests while Prod-GG "
                          "listens, the upgrade stage without firmware file or serial port) fails")
     group.addoption("--release", action="store_true", help="The same as --profile=release")
+    group.addoption("--ui-base", help="Address the tests of the web interface open in place of Dev-GG's own, "
+                                      "e.g. http://localhost:5173 of a vite dev server that passes the "
+                                      "requests on to Dev-GG: a change of the interface is checked without "
+                                      "a build. Not for a release run")
 
 
 def _keep_awake(on):

@@ -20,9 +20,14 @@ def browser(playwright_instance):
 
 
 @pytest.fixture(scope="module")
-def webui(browser, dev_gg):
-    """The web interface of Dev-GG for the tests of one file. Sign in with webui.sign_in(*credentials)."""
-    ui = WebUi(browser, dev_gg.base, firmware=dev_gg.system_status())
+def webui(request, browser, dev_gg):
+    """The web interface of Dev-GG for the tests of one file. Sign in with webui.sign_in(*credentials).
+    With --ui-base the pages come from that address - a dev server in front of Dev-GG - in place of the
+    interface the firmware holds."""
+    base = request.config.getoption("--ui-base")
+    if base and (request.config.getoption("--release") or request.config.getoption("--profile") == "release"):
+        pytest.fail("--ui-base in a release run: a release is tested with the interface its firmware holds")
+    ui = WebUi(browser, (base or dev_gg.base).rstrip("/"), firmware=dev_gg.system_status())
     yield ui
     ui.close()
 

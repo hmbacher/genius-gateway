@@ -65,6 +65,8 @@ Three profiles decide how much of the suite runs:
 | `full` | Every stage, about two hours | is skipped |
 | `release` | Every stage | fails |
 
+While a change of the web interface is being worked on, `--ui-base=<address>` lets the tests of the web interface open the pages of a vite dev server that passes its requests on to the test gateway, in place of the interface the firmware holds: the change is checked without a build. A release run refuses the option.
+
 A release run names the firmware file under test. The upgrade stage installs that file over old releases by an OTA upload, as a user does it, and the summary of the run carries its checksum - the file that is released is exactly the one that was tested.
 
 The gateway asks GitHub for the latest release, and GitHub answers a limited number of requests per hour and internet connection. A test that needs GitHub's answer is not skipped when that limit is used up: the run waits until the hour is over and goes on.
