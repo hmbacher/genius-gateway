@@ -109,8 +109,10 @@ void setup()
     server.config.max_open_sockets = 16;  // Default is 7. Several pages and tools at once; lwIP has 24 sockets (platformio.ini)
     // Enable LRU purge to automatically close idle connections when needed
     server.config.lru_purge_enable = true;  // Critical for handling multiple parallel requests
-    // Increase max header length
-    server.config.max_req_hdr_len = 2048; // Default is 1024
+    // All header fields of a request together. A browser behind a reverse proxy sends, with every request,
+    // the cookies of all services of that domain and what the proxy adds: 2 KB were not enough for that.
+    // The server takes the memory as the headers come in, so a request with few headers costs no more.
+    server.config.max_req_hdr_len = 8192; // Default is 1024
     // Increase max URI length
     server.config.max_uri_len = 1024; // Default is 512
     // Enable SO_LINGER so that close() on each session socket blocks
