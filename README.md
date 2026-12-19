@@ -17,6 +17,10 @@ The **Genius Gateway** is a reverse-engineered interface for [Hekatron Genius Pl
 - **Open interfaces** - MQTT value tree and simple alarm and fault topics for other smart home systems, REST and WebSocket API
 - **Packet visualizer** - Capture, decode and analyze the radio packets
 
+![Radio Survey](docs/assets/images/software/gg-radio-survey.png)
+
+*The Radio Survey: how well the gateway hears each smoke detector, and which smoke detectors hear each other.*
+
 ## ⚠️ Important Disclaimer
 
 > **⚠️ USE AT YOUR OWN RISK**
