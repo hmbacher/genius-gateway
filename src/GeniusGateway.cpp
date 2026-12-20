@@ -177,6 +177,12 @@ void GeniusGateway::begin()
                                         return _geniusDevices.lineCodeOfLine(lineId, code, mixed); });
     _alarmLines.begin();
     _alarmLines.refreshLineCodeCache();
+    // An adopted line gets its Home Assistant entities from the task that publishes what was added.
+    // No adoption while a discovery of the radio survey runs: both wait for line tests.
+    _alarmLines.setAdoptedHook([this]()
+                               { _requestHaPublishOfAdded(); });
+    _alarmLines.setAdoptionRefusal([this]() -> const char *
+                                   { return _radioSurvey.isRunning() ? "A discovery is running." : nullptr; });
     /* Smoke detectors and alarm lines that were removed while the broker was not reachable are
      * still in Home Assistant. With both lists read, the gateway looks for what the broker retains
      * for sub-devices it does not have and clears it - now, should MQTT be connected already, and
@@ -871,7 +877,7 @@ void GeniusGateway::_mqttPublishTask()
         {
             // Sub-devices for what the packet reception added; published at once if MQTT is up,
             // else with everything else on the next connect
-            ESP_LOGI(TAG, "Publishing smoke detectors and alarm lines added from radio packets.");
+            ESP_LOGI(TAG, "Publishing smoke detectors added from radio packets and adopted alarm lines.");
             _geniusDevices.mqttPublishAllDevices();
             _alarmLines.syncHaSubDevices();
         }
@@ -882,12 +888,6 @@ void GeniusGateway::_requestHaPublishOfAdded()
 {
     if (_mqttPublishTaskHandle != nullptr)
         xTaskNotify(_mqttPublishTaskHandle, MQTT_PUBLISH_NOTIFY_ADDED, eSetBits);
-}
-
-void GeniusGateway::_addAlarmLineFromPacket(uint32_t lineId, int lineCode)
-{
-    if (_alarmLines.addAlarmLineFromPacket(lineId, lineCode) == ESP_OK)
-        _requestHaPublishOfAdded();
 }
 
 void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
@@ -947,10 +947,6 @@ void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
     {
         /* Emit alarm state to front end */
         _requestAlarmStateEmit(); // sent by the alarm event task, not from the reception task
-
-        /* Store alarm line id */
-        if (_gatewaySettings.isAddAlarmLineFromAlarmPacketEnabled())
-            _addAlarmLineFromPacket(details.line_id, details.origin_id != GATEWAY_ID ? details.origin_line_code : -1);
     }
 
     /* ---- Every other status flag: battery low, faults, ... including flags not known yet ---- */
@@ -1043,6 +1039,11 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
                 _alarmLines.learnLineCode(packet_details.line_id, packet_details.origin_line_code);
             // The radio survey keeps the line of the modules it holds, registered or not
             _radioSurvey.learnLine(packet_details.origin_id, packet_details.line_id);
+            // Every line that is heard is put on the list of alarm lines - as a line that was
+            // heard, not as one of the gateway (no line setting from a gateway, see above)
+            _alarmLines.noteLineHeard(packet_details.line_id, packet_details.origin_id != GATEWAY_ID
+                                                                  ? packet_details.origin_line_code
+                                                                  : -1);
             break;
         default:
             break;
@@ -1050,30 +1051,23 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
 
         if (packet_details.type == HPT_COMMISSIONING)
         {
-            /* Store new alarm line id */
-            if (_gatewaySettings.isAddAlarmLineFromCommissioningPacketEnabled())
-            {
-                uint32_t newLineID = EXTRACT32(packet.data, DATAPOS_COMISSIONING_NEW_LINE_ID);
-                _addAlarmLineFromPacket(newLineID, packet_details.origin_id != GATEWAY_ID
-                                                       ? packet_details.origin_line_code
-                                                       : -1);
-            }
+            // The line a smoke detector is being assigned to was heard as well
+            uint32_t newLineID = EXTRACT32(packet.data, DATAPOS_COMISSIONING_NEW_LINE_ID);
+            _alarmLines.noteLineHeard(newLineID, packet_details.origin_id != GATEWAY_ID
+                                                     ? packet_details.origin_line_code
+                                                     : -1);
         }
         else if (packet_details.type == HPT_STATUS_CHANGE)
         {
             _handleStatusChange(packet_details);
         }
         else if (packet_details.type == HPT_LINE_TEST_START ||
-                 packet_details.type == HPT_NETWORK_TEST_START ||
-                 packet_details.type == HPT_LINE_TEST_STOP)
+                 packet_details.type == HPT_NETWORK_TEST_START)
         {
-            if (_gatewaySettings.isAddAlarmLineFromLineTestPacketEnabled())
-            {
-                uint32_t lineID = EXTRACT32(packet.data, DATAPOS_GENERAL_LINE_ID);
-                _addAlarmLineFromPacket(lineID, packet_details.origin_id != GATEWAY_ID
-                                                    ? packet_details.origin_line_code
-                                                    : -1);
-            }
+            // A test started at a smoke detector of the line is the proof an adoption waits for.
+            // The start a gateway sends is none: it proves nothing about who has the detectors.
+            if (packet_details.origin_id != GATEWAY_ID)
+                _alarmLines.testStartHeard(packet_details.line_id, packet_details.origin_line_code);
         }
         else if (packet_details.type == HPT_MODULE_MISSING)
         {

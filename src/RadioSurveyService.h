@@ -184,7 +184,7 @@ private:
     {
         uint32_t lineId = 0;
         uint8_t lineCode = 0;    ///< Line setting the test is sent with
-        bool registered = false; ///< An alarm line of the gateway (else one the Signal Probe found)
+        bool registered = false; ///< A registered alarm line of the gateway (only those are tested)
         LineStep step = LineStep::Waiting;
         std::string reason;      ///< Why it failed (empty: it did not)
         bool started = false;    ///< Its test was sent
@@ -251,11 +251,8 @@ private:
     /// Why a discovery must not start now, or nullptr
     const char *_startRefusal();
     /// The alarm lines of the body as lines of a discovery: nullptr, or why they cannot be tested.
-    /// The line setting of a line the gateway does not have is taken from the answers of the last
-    /// Signal Probe, else from the survey.
+    /// Only registered alarm lines are tested.
     const char *_linesFromJson(JsonVariant lines, std::vector<DiscoveryLine> &out);
-    /// The line setting of a line the gateway does not have, as its modules told it
-    bool _surveyLineCode(uint32_t lineId, uint8_t &lineCode);
     uint16_t _nextRun();
 
     /// The discovery as JSON. `live`: with the times that run on (for the web clients); else as its

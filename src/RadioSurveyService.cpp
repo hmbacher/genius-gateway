@@ -72,7 +72,7 @@ void RadioSurveyService::begin()
         DiscoveryLine line;
         line.lineId = open.lineId;
         line.lineCode = open.lineCode;
-        line.registered = _alarmLines->hasLine(open.lineId);
+        line.registered = _alarmLines->isRegistered(open.lineId);
         line.step = LineStep::Failed;
         line.reason = "The gateway restarted during the test.";
         line.started = true;
@@ -438,6 +438,13 @@ static const char *const WHY_ALARM = "A smoke detector is alarming.";
 static const char *const WHY_RADIO_OFF = "The radio was switched off.";
 static const char *const WHY_RADIO = "The radio is not ready.";
 static const char *const LINE_NOT_KNOWN = "Alarm line not known.";
+static const char *const LINE_NOT_REGISTERED = "Alarm line is not registered.";
+
+/// HTTP status of a refusal of _linesFromJson()
+static int linesRefusalStatus(const char *refusal)
+{
+    return refusal == LINE_NOT_KNOWN ? 404 : refusal == LINE_NOT_REGISTERED ? 409 : 400;
+}
 
 static esp_err_t replyRefused(PsychicRequest *request, int code, const char *reason)
 {
@@ -643,24 +650,9 @@ const char *RadioSurveyService::_startRefusal()
         return "A smoke detector is alarming.";
     if (_hooks.probeActive && _hooks.probeActive())
         return "A Signal Probe is running.";
+    if (_alarmLines->isAdoptionActive())
+        return "An alarm line is being adopted.";
     return nullptr;
-}
-
-bool RadioSurveyService::_surveyLineCode(uint32_t lineId, uint8_t &lineCode)
-{
-    bool found = false;
-    read([&](RadioSurveyMap &map)
-         {
-             for (const RadioSurveyModule &module : map.modules)
-             {
-                 if (module.lineId == lineId && module.hasLineCode && genius_line_code_valid(module.lineCode))
-                 {
-                     lineCode = module.lineCode;
-                     found = true;
-                     break;
-                 }
-             } });
-    return found;
 }
 
 const char *RadioSurveyService::_linesFromJson(JsonVariant lines, std::vector<DiscoveryLine> &out)
@@ -682,29 +674,13 @@ const char *RadioSurveyService::_linesFromJson(JsonVariant lines, std::vector<Di
         if (twice)
             continue;
 
+        // The gateway tests its own lines only: a line that was heard has to be adopted first
         DiscoveryLine line;
         line.lineId = lineId;
-        line.registered = _alarmLines->hasLine(lineId);
-        if (line.registered)
-            line.lineCode = _alarmLines->effectiveLineCode(lineId);
-        else
-        {
-            // A line the gateway does not have: tested with the line setting its modules told
-            bool found = false;
-            xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
-            for (const RadioSurveyResponder &responder : _discovery.responders)
-            {
-                if (responder.lineId == lineId && genius_line_code_valid(responder.lineCode))
-                {
-                    line.lineCode = responder.lineCode;
-                    found = true;
-                    break;
-                }
-            }
-            xSemaphoreGive(_discoveryMutex);
-            if (!found && !_surveyLineCode(lineId, line.lineCode))
-                return LINE_NOT_KNOWN;
-        }
+        line.registered = _alarmLines->isRegistered(lineId);
+        if (!line.registered)
+            return LINE_NOT_REGISTERED;
+        line.lineCode = _alarmLines->effectiveLineCode(lineId);
         out.push_back(line);
     }
     return nullptr;
@@ -735,7 +711,7 @@ esp_err_t RadioSurveyService::_handleStartDiscovery(PsychicRequest *request, Jso
     {
         const char *invalid = _linesFromJson(json["lines"], lines);
         if (invalid != nullptr)
-            return replyRefused(request, invalid == LINE_NOT_KNOWN ? 404 : 400, invalid);
+            return replyRefused(request, linesRefusalStatus(invalid), invalid);
         if (lines.empty())
             return replyRefused(request, 400, "No alarm line chosen.");
     }
@@ -781,7 +757,7 @@ esp_err_t RadioSurveyService::_handleChooseLines(PsychicRequest *request, JsonVa
     std::vector<DiscoveryLine> lines;
     const char *invalid = _linesFromJson(json["lines"], lines);
     if (invalid != nullptr)
-        return replyRefused(request, invalid == LINE_NOT_KNOWN ? 404 : 400, invalid);
+        return replyRefused(request, linesRefusalStatus(invalid), invalid);
 
     bool taken = false;
     xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
@@ -821,13 +797,11 @@ esp_err_t RadioSurveyService::_handleEndTest(PsychicRequest *request, JsonVarian
         return replyRefused(request, 409, "Radio not ready.");
 
     bool found = false;
-    uint8_t lineCode = 0;
     xSemaphoreTake(_discoveryMutex, portMAX_DELAY);
     for (const DiscoveryLine &line : _discovery.lines)
     {
         if (line.lineId == lineId && line.started && !line.endSent)
         {
-            lineCode = line.lineCode;
             found = true;
             break;
         }
@@ -836,9 +810,11 @@ esp_err_t RadioSurveyService::_handleEndTest(PsychicRequest *request, JsonVarian
     if (!found)
         return replyRefused(request, 404, "No line test of this alarm line to end.");
 
-    const esp_err_t sent = _alarmLines->triggerLineTest(lineId, false, _alarmLines->hasLine(lineId) ? -1 : lineCode);
+    const esp_err_t sent = _alarmLines->triggerLineTest(lineId, false);
     if (sent == ESP_ERR_INVALID_STATE)
         return replyRefused(request, 409, "Radio busy transmitting.");
+    if (sent == ESP_ERR_NOT_FOUND)
+        return replyRefused(request, 409, LINE_NOT_REGISTERED);
     if (sent == ESP_ERR_NOT_ALLOWED)
         return replyRefused(request, 409, "Radio is switched off.");
     if (sent != ESP_OK)
@@ -1075,7 +1051,7 @@ bool RadioSurveyService::_sendEnd(uint32_t lineId, uint8_t lineCode, int attempt
     bool sent = false;
     for (int attempt = 0; attempt < attempts && !sent; attempt++)
     {
-        const esp_err_t result = _alarmLines->triggerLineTest(lineId, false, _alarmLines->hasLine(lineId) ? -1 : lineCode);
+        const esp_err_t result = _alarmLines->triggerLineTest(lineId, false);
         if (result == ESP_OK)
             sent = true;
         else if (result == ESP_ERR_INVALID_STATE)
@@ -1217,7 +1193,7 @@ RadioSurveyService::Step RadioSurveyService::_testLine(size_t index, const char 
     {
         if ((why = _stopReason()) != nullptr)
             return ending(why); // not started: the line counts as skipped
-        started = _alarmLines->triggerLineTest(lineId, true, _alarmLines->hasLine(lineId) ? -1 : lineCode);
+        started = _alarmLines->triggerLineTest(lineId, true);
         if (started != ESP_ERR_INVALID_STATE)
             break;
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -1226,7 +1202,7 @@ RadioSurveyService::Step RadioSurveyService::_testLine(size_t index, const char 
     {
         const char *failure = started == ESP_ERR_NOT_ALLOWED     ? WHY_RADIO_OFF
                               : started == ESP_ERR_INVALID_STATE ? "The radio stayed busy with another transmission."
-                              : started == ESP_ERR_NOT_FOUND     ? "The alarm line is not known any more."
+                              : started == ESP_ERR_NOT_FOUND     ? "The alarm line is not registered any more."
                                                                  : "The line test could not be sent.";
         setLine([&](DiscoveryLine &line)
                 {

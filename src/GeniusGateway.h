@@ -244,7 +244,6 @@ private:
   void _requestHaPublishOfAdded();
 
   /// Add an alarm line learned from a packet (packet reception task) and have it published elsewhere
-  void _addAlarmLineFromPacket(uint32_t lineId, int lineCode);
 
   /// Static wrapper for HA publish task
   static void _mqttPublishTaskImpl(void *_this) { static_cast<GeniusGateway *>(_this)->_mqttPublishTask(); }

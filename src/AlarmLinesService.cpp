@@ -201,24 +201,40 @@ void AlarmLinesService::begin()
                                          root["haInformed"] = false;
                                  });
     _lineCodeCacheMutex = xSemaphoreCreateMutex();
-    _fsPersistence.readFromFS(); // Load the persisted packet sequence number from NVS
+
+    // Which lines are registered is kept in NVS, not in the file: a file can be edited and put
+    // back. Without the entry this firmware runs for the first time on this gateway - the lines
+    // its file holds are taken over as registered, once. Every line that comes later (heard,
+    // created, imported) has to be adopted.
+    const bool registeredStored = _loadRegistered();
+    _state.takeOverAll = !registeredStored;
+    _fsPersistence.readFromFS();
+    _state.takeOverAll = false;
+    // A registered ID without a line: the list was given up (factory reset) or lost. Its lines
+    // have to be adopted again.
+    const size_t registeredBefore = _state.registeredIds.size();
+    _state.registeredIds.erase(std::remove_if(_state.registeredIds.begin(), _state.registeredIds.end(),
+                                              [this](uint32_t id)
+                                              {
+                                                  for (const auto &line : _state.lines)
+                                                      if (line.id == id)
+                                                          return false;
+                                                  return true;
+                                              }),
+                               _state.registeredIds.end());
+    if (!registeredStored || _state.registeredIds.size() != registeredBefore)
+    {
+        if (_saveRegistered() == ESP_OK && !registeredStored)
+            ESP_LOGI(TAG, "%u alarm lines taken over as registered.", (unsigned)_state.registeredIds.size());
+    }
+    _state.registeredChanged = false;
+
+    // Load the persisted packet sequence number from NVS
     if (loadPcktSeqNum() != ESP_OK)
     {
         ESP_LOGE(TAG, "Failed to load packet sequence number from NVS. Using default value: %u.", ALARMLINES_NVS_SEQ_DEFAULT);
         _packet_sequence_number = ALARMLINES_NVS_SEQ_DEFAULT;
     }
-
-#if FT_ENABLED(FT_ALLOW_BROADCAST)
-    _featureService->addFeature("allow_broadcast", true);
-    // Ensure broadcast alarm line is always present when feature is enabled
-    if (!_alarmLineExists(ALARMLINES_ID_BROADCAST))
-        addAlarmLine(ALARMLINES_ID_BROADCAST, "Broadcast", ALA_MANUAL, true);
-#else
-    _featureService->addFeature("allow_broadcast", false);
-    // Ensure broadcast alarm line is removed when feature is disabled
-    if (_alarmLineExists(ALARMLINES_ID_BROADCAST))
-        _removeAlarmLine(ALARMLINES_ID_BROADCAST);
-#endif
 
     // Initialize the semaphore for TX task synchronization
     _txSemaphore = xSemaphoreCreateBinary();
@@ -249,6 +265,7 @@ void AlarmLinesService::begin()
 
     ESP_LOGI(TAG, "TX task created (%p).", _txTaskHandle);
     _sveltekit->addLoopFunction([this]() { _watchTxTask(); });
+    _sveltekit->addLoopFunction([this]() { _adoptionLoop(); });
 
     // Configure ESP timer for accurate transmission intervals
     const esp_timer_create_args_t timer_args = {
@@ -267,7 +284,22 @@ void AlarmLinesService::begin()
                 _securityManager->wrapCallback(std::bind(&AlarmLinesService::_performAction, this, std::placeholders::_1, std::placeholders::_2),
                                                AuthenticationPredicates::IS_ADMIN));
 
+    // Adoption of an alarm line
+    _server->on(ALARMLINES_PATH_ADOPT,
+                HTTP_POST,
+                _securityManager->wrapCallback(std::bind(&AlarmLinesService::_handleAdopt, this, std::placeholders::_1, std::placeholders::_2),
+                                               AuthenticationPredicates::IS_ADMIN));
+    _server->on(ALARMLINES_PATH_ADOPT,
+                HTTP_GET,
+                _securityManager->wrapRequest(std::bind(&AlarmLinesService::_handleAdoptState, this, std::placeholders::_1),
+                                              AuthenticationPredicates::IS_ADMIN));
+    _server->on(ALARMLINES_PATH_ADOPT_CANCEL,
+                HTTP_POST,
+                _securityManager->wrapRequest(std::bind(&AlarmLinesService::_handleAdoptCancel, this, std::placeholders::_1),
+                                              AuthenticationPredicates::IS_ADMIN));
+
     // Register WebSocket events for real-time notifications
+    _eventSocket->registerEvent(ALARMLINES_EVENT_ADOPTION);
     _eventSocket->registerEvent(ALARMLINES_EVENT_NEW_LINE);
     _eventSocket->registerEvent(ALARMLINES_EVENT_ACTION_STARTED);
     _eventSocket->registerEvent(ALARMLINES_EVENT_ACTION_FINISHED);
@@ -280,6 +312,14 @@ void AlarmLinesService::begin()
      * would hold up reception. Its caller has syncHaSubDevices() run elsewhere. */
     this->addUpdateHandler([this](const String &originId)
                           {
+                              // A registered line was removed: it is not registered any more
+                              beginTransaction();
+                              const bool registeredChanged = _state.registeredChanged;
+                              _state.registeredChanged = false;
+                              endTransaction();
+                              if (registeredChanged)
+                                  _saveRegistered();
+
                               if (originId != ALARMLINES_ORIGIN_ID_PACKET)
                                   _syncAlarmLineSubDevices(originId == HTTP_ENDPOINT_ORIGIN_ID);
                               refreshLineCodeCache();
@@ -306,8 +346,12 @@ bool AlarmLinesService::haLeftoversMayBeCleared()
     if (!_haSubDevicesReady.load())
         return false;
 
+    // Lines that were only heard have nothing in Home Assistant: they do not tell that the list
+    // was not lost
+    bool any = false;
     beginTransaction();
-    const bool any = !_state.lines.empty();
+    for (const auto &line : _state.lines)
+        any = any || line.registered;
     endTransaction();
     return any;
 }
@@ -574,6 +618,8 @@ esp_err_t AlarmLinesService::_performAction(PsychicRequest *request, JsonVariant
             return request->reply(503, "application/json", "{\"success\": false, \"reason\": \"Previous action is still performed.\"}");
         if (ret == ESP_ERR_NOT_ALLOWED)
             return request->reply(409, "application/json", "{\"success\": false, \"reason\": \"Radio is switched off.\"}");
+        if (ret == ESP_ERR_NOT_FOUND)
+            return request->reply(404, "application/json", "{\"success\": false, \"reason\": \"Alarm line is not registered.\"}");
         return request->reply(500, "application/json", "{\"success\": false, \"reason\": \"Failed to trigger action.\"}");
     }
 
@@ -627,6 +673,12 @@ esp_err_t AlarmLinesService::addAlarmLine(uint32_t id, String name, alarm_line_a
         return ESP_ERR_INVALID_ARG;
     }
 
+    if (id == ALARMLINES_ID_BROADCAST)
+    {
+        ESP_LOGE(TAG, "Cannot add a line with ID %lu. This ID is reserved.", id);
+        return ESP_ERR_INVALID_ARG;
+    }
+
     if (_alarmLineExists(id))
     {
         ESP_LOGV(TAG, "Alarm line with ID %lu already exists.", id);
@@ -639,6 +691,8 @@ esp_err_t AlarmLinesService::addAlarmLine(uint32_t id, String name, alarm_line_a
     newLine.created = time(nullptr);
     newLine.acquisition = acquisition;
     newLine.published = false;
+    newLine.registered = false; // see genius_alarm_line_t::registered
+    newLine.color = ALARMLINES_COLOR_NONE;
     newLine.lineCode = GENIUS_LINE_CODE_A0;
     newLine.lineCodeSource = LCS_AUTOMATIC;
     if (packetLineCode >= 0 && packetLineCode < 0xFF && genius_line_code_valid((uint8_t)packetLineCode))
@@ -647,16 +701,30 @@ esp_err_t AlarmLinesService::addAlarmLine(uint32_t id, String name, alarm_line_a
         newLine.lineCodeSource = LCS_PACKET;
     }
 
+    bool full = false;
     beginTransaction();
-    if (toFront)
-        _state.lines.insert(_state.lines.begin(), newLine);
+    if (_state.lines.size() >= ALARMLINES_MAX_NUM)
+        full = true;
     else
-        _state.lines.push_back(newLine);
+    {
+        newLine.color = AlarmLines::nextColor(_state.lines);
+        if (toFront)
+            _state.lines.insert(_state.lines.begin(), newLine);
+        else
+            _state.lines.push_back(newLine);
+    }
     endTransaction();
+    if (full)
+    {
+        if (!_listFullLogged.exchange(true))
+            ESP_LOGW(TAG, "Alarm line %lu not added: the list holds %d alarm lines already.", id, ALARMLINES_MAX_NUM);
+        return ESP_ERR_NO_MEM;
+    }
+    _listFullLogged = false;
 
     ESP_LOGI(TAG, "Added alarm line '%s' with id %lu", newLine.name.c_str(), newLine.id);
 
-    // A line from a packet is added by the packet reception task (see addAlarmLineFromPacket())
+    // A line from a packet is added by the packet handling (see noteLineHeard())
     callUpdateHandlers(acquisition == ALA_GENIUS_PACKET ? ALARMLINES_ORIGIN_ID_PACKET : ALARMLINES_ORIGIN_ID);
 
     if (acquisition == ALA_GENIUS_PACKET) // Alarm line has been added from a genius packet
@@ -665,11 +733,20 @@ esp_err_t AlarmLinesService::addAlarmLine(uint32_t id, String name, alarm_line_a
     return ESP_OK;
 }
 
-esp_err_t AlarmLinesService::addAlarmLineFromPacket(uint32_t id, int lineCode)
+void AlarmLinesService::noteLineHeard(uint32_t id, int lineCode)
 {
+    if (id == ALARMLINES_ID_NONE || id == ALARMLINES_ID_BROADCAST)
+        return;
+
+    xSemaphoreTake(_lineCodeCacheMutex, portMAX_DELAY);
+    const bool known = std::binary_search(_knownLineIds.begin(), _knownLineIds.end(), id);
+    xSemaphoreGive(_lineCodeCacheMutex);
+    if (known)
+        return;
+
     char name[40];
     snprintf(name, sizeof(name), ALARMLINES_AUTO_NAME_FORMAT, (unsigned long)id);
-    return addAlarmLine(id, String(name), ALA_GENIUS_PACKET, false, lineCode);
+    addAlarmLine(id, String(name), ALA_GENIUS_PACKET, false, lineCode);
 }
 
 uint8_t AlarmLinesService::effectiveLineCode(uint32_t lineId)
@@ -699,9 +776,12 @@ uint8_t AlarmLinesService::effectiveLineCode(uint32_t lineId)
 void AlarmLinesService::refreshLineCodeCache()
 {
     std::vector<uint32_t> automatic;
+    std::vector<uint32_t> all;
     beginTransaction();
+    all.reserve(_state.lines.size());
     for (const auto &line : _state.lines)
     {
+        all.push_back(line.id);
         if (line.lineCodeSource == LCS_AUTOMATIC && line.id != ALARMLINES_ID_NONE && line.id != ALARMLINES_ID_BROADCAST)
             automatic.push_back(line.id);
     }
@@ -716,8 +796,11 @@ void AlarmLinesService::refreshLineCodeCache()
             awaiting.push_back(id);
     }
 
+    std::sort(all.begin(), all.end());
+
     xSemaphoreTake(_lineCodeCacheMutex, portMAX_DELAY);
     _linesAwaitingCode.swap(awaiting);
+    _knownLineIds.swap(all);
     xSemaphoreGive(_lineCodeCacheMutex);
 }
 
@@ -763,7 +846,8 @@ std::vector<std::pair<uint32_t, std::string>> AlarmLinesService::getLineNames()
     beginTransaction();
     names.reserve(_state.lines.size());
     for (const auto &line : _state.lines)
-        names.emplace_back(line.id, std::string(line.name.c_str()));
+        if (line.registered) // a line that was only heard is not published anywhere
+            names.emplace_back(line.id, std::string(line.name.c_str()));
     endTransaction();
 
     return names;
@@ -806,23 +890,18 @@ void AlarmLinesService::_emitActionFinishedEvent(bool timedOut)
 // Private Methods - Action Triggering
 // ============================================================================
 
-bool AlarmLinesService::hasLine(uint32_t lineId)
+bool AlarmLinesService::isRegistered(uint32_t lineId)
 {
     bool found = false;
     beginTransaction();
     for (const auto &line : _state.lines)
-        found = found || line.id == lineId;
+        found = found || (line.id == lineId && line.registered);
     endTransaction();
     return found;
 }
 
-esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const String &action, int lineCodeGiven)
+esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const String &action)
 {
-    // A line setting given by the caller is for a line test of an alarm line found by a Signal Probe
-    const bool givenCode = lineCodeGiven >= 0 && (action == "line-test-start" || action == "line-test-stop");
-    if (lineCodeGiven >= 0 && (!givenCode || !genius_line_code_valid((uint8_t)lineCodeGiven)))
-        return ESP_ERR_INVALID_ARG;
-
     if (_cc1101Ctrl != nullptr && _cc1101Ctrl->isRadioOff())
     {
         ESP_LOGW(TAG, "Radio is switched off: action '%s' not sent.", action.c_str());
@@ -845,7 +924,7 @@ esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const Stri
         if (line.id == lineIdHostOrder)
         {
             lineName = line.name;
-            registered = true;
+            registered = line.registered;
             break;
         }
     }
@@ -853,9 +932,9 @@ esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const Stri
 
     ESP_LOGI(TAG, "Action triggered: '%s' for Alarm Line ID=%lu", action.c_str(), lineIdHostOrder);
 
-    if (!registered && givenCode)
-        lineName = "not registered";
-    else if (!registered)
+    // The gateway sends for its own lines only: a line that was heard, created or imported has to
+    // be adopted first
+    if (!registered)
     {
         ESP_LOGW(TAG, "Alarm Line ID=%lu not registered in Genius Gateway, ignoring.", lineIdHostOrder);
         return ESP_ERR_NOT_FOUND;
@@ -931,16 +1010,15 @@ esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const Stri
 
     // For the line setting (rotary position) of the line: radio modules set to another one would
     // neither accept nor forward the packet
-    const uint8_t lineCode = givenCode ? (uint8_t)lineCodeGiven : effectiveLineCode(lineIdHostOrder);
+    const uint8_t lineCode = effectiveLineCode(lineIdHostOrder);
     _txBuffer[DATAPOS_GENERAL_DEST_LINE_CODE] = lineCode;
     _txBuffer[DATAPOS_GENERAL_ORIGIN_LINE_CODE] = lineCode;
     _txBuffer[DATAPOS_GENERAL_SENDER_LINE_CODE] = lineCode;
     ESP_LOGI(TAG, "Action '%s' is sent for the line setting %c.%u.", action.c_str(), genius_line_code_letter(lineCode),
              genius_line_code_number(lineCode));
 
-    // Record last action context for MQTT result publishing. A line the gateway does not have has
-    // no entity in Home Assistant.
-    _lastActionLineId = registered ? lineIdHostOrder : 0;
+    // Record last action context for MQTT result publishing
+    _lastActionLineId = lineIdHostOrder;
     _lastActionType = action;
     _txIsProbeSweep = false;
 
@@ -966,8 +1044,7 @@ esp_err_t AlarmLinesService::_triggerAction(uint32_t lineIdHostOrder, const Stri
     else
         state = action;
 
-    if (registered)
-        _publishAlarmLineTransmissionState(lineIdHostOrder, state);
+    _publishAlarmLineTransmissionState(lineIdHostOrder, state);
 
     // Notify any connected Web UI clients so they can show the running
     // spinner even when the trigger came from HA / MQTT / another tab.
@@ -1131,6 +1208,9 @@ void AlarmLinesService::_syncAlarmLineSubDevices(bool forHttpRequest)
     // Add or refresh sub-devices for current lines
     for (auto &line : _state.lines)
     {
+        // Home Assistant is told about registered lines only
+        if (!line.registered)
+            continue;
         if (!_haDevices.count(line.id))
         {
             // New line - add sub-device
@@ -1231,6 +1311,293 @@ esp_err_t AlarmLinesService::_removeAlarmLine(uint32_t id)
     callUpdateHandlers(ALARMLINES_ORIGIN_ID);
 
     return ESP_OK;
+}
+
+// ============================================================================
+// Registered lines (NVS)
+// ============================================================================
+
+bool AlarmLinesService::_loadRegistered()
+{
+    _state.registeredIds.clear();
+
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(ALARMLINES_NVS_NAMESPACE, NVS_READONLY, &handle);
+    if (err == ESP_ERR_NVS_NOT_FOUND)
+        return false; // no entry of this gateway yet
+    if (err != ESP_OK)
+    {
+        // Not readable is not "never stored": nothing is taken over, nothing is registered this time
+        ESP_LOGE(TAG, "Registered alarm lines could not be read: %s.", esp_err_to_name(err));
+        return true;
+    }
+
+    uint8_t initialised = 0;
+    err = nvs_get_u8(handle, ALARMLINES_NVS_REG_INIT_KEY, &initialised);
+    if (err == ESP_ERR_NVS_NOT_FOUND)
+    {
+        nvs_close(handle);
+        return false;
+    }
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(TAG, "Registered alarm lines could not be read: %s.", esp_err_to_name(err));
+        nvs_close(handle);
+        return true;
+    }
+
+    size_t bytes = 0;
+    err = nvs_get_blob(handle, ALARMLINES_NVS_REG_LINES_KEY, nullptr, &bytes);
+    if (err == ESP_OK && bytes >= sizeof(uint32_t))
+    {
+        std::vector<uint32_t> ids(bytes / sizeof(uint32_t));
+        bytes = ids.size() * sizeof(uint32_t);
+        err = nvs_get_blob(handle, ALARMLINES_NVS_REG_LINES_KEY, ids.data(), &bytes);
+        if (err == ESP_OK)
+            _state.registeredIds = ids;
+    }
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
+        ESP_LOGE(TAG, "Registered alarm lines could not be read: %s.", esp_err_to_name(err));
+    nvs_close(handle);
+
+    ESP_LOGI(TAG, "%u registered alarm lines.", (unsigned)_state.registeredIds.size());
+    return true;
+}
+
+esp_err_t AlarmLinesService::_saveRegistered()
+{
+    beginTransaction();
+    const std::vector<uint32_t> ids = _state.registeredIds;
+    endTransaction();
+
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(ALARMLINES_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (err == ESP_OK)
+    {
+        if (ids.empty())
+        {
+            err = nvs_erase_key(handle, ALARMLINES_NVS_REG_LINES_KEY);
+            if (err == ESP_ERR_NVS_NOT_FOUND)
+                err = ESP_OK;
+        }
+        else
+            err = nvs_set_blob(handle, ALARMLINES_NVS_REG_LINES_KEY, ids.data(), ids.size() * sizeof(uint32_t));
+        if (err == ESP_OK)
+            err = nvs_set_u8(handle, ALARMLINES_NVS_REG_INIT_KEY, 1);
+        if (err == ESP_OK)
+            err = nvs_commit(handle);
+        nvs_close(handle);
+    }
+    if (err != ESP_OK)
+        ESP_LOGE(TAG, "Registered alarm lines could not be stored: %s.", esp_err_to_name(err));
+    return err;
+}
+
+// ============================================================================
+// Adoption
+// ============================================================================
+
+static esp_err_t replyRefused(PsychicRequest *request, int code, const char *reason)
+{
+    JsonDocument doc;
+    doc["success"] = false;
+    doc["reason"] = reason;
+    String body;
+    serializeJson(doc, body);
+    return request->reply(code, "application/json", body.c_str());
+}
+
+void AlarmLinesService::_adoptionToJson(JsonObject root)
+{
+    const AdoptPhase phase = (AdoptPhase)_adoptPhase.load();
+    root["active"] = phase != AdoptPhase::Idle;
+    root["state"] = phase == AdoptPhase::Waiting ? "waiting" : phase == AdoptPhase::Ending ? "ending" : "idle";
+    root["lineId"] = phase == AdoptPhase::Idle ? 0 : _adoptLineId.load();
+    uint32_t secondsLeft = 0;
+    if (phase == AdoptPhase::Waiting)
+    {
+        const uint32_t elapsed = millis() - _adoptSinceMs.load();
+        secondsLeft = elapsed < ALARMLINES_ADOPT_WINDOW_MS ? (ALARMLINES_ADOPT_WINDOW_MS - elapsed + 999) / 1000 : 0;
+    }
+    root["secondsLeft"] = secondsLeft;
+}
+
+void AlarmLinesService::_emitAdoptionEvent(uint32_t lineId, const char *state, uint32_t secondsLeft)
+{
+    JsonDocument jsonDoc;
+    JsonObject jsonRoot = jsonDoc.to<JsonObject>();
+    jsonRoot["lineId"] = lineId;
+    jsonRoot["state"] = state;
+    jsonRoot["secondsLeft"] = secondsLeft;
+    _eventSocket->emitEvent(ALARMLINES_EVENT_ADOPTION, jsonRoot);
+}
+
+esp_err_t AlarmLinesService::_handleAdopt(PsychicRequest *request, JsonVariant &json)
+{
+    if (!json.is<JsonObject>() || !json["lineId"].is<uint32_t>())
+        return replyRefused(request, 400, "Alarm line missing.");
+    const uint32_t lineId = json["lineId"].as<uint32_t>();
+
+    bool known = false, registered = false;
+    beginTransaction();
+    for (const auto &line : _state.lines)
+    {
+        if (line.id == lineId)
+        {
+            known = true;
+            registered = line.registered;
+        }
+    }
+    endTransaction();
+    if (!known)
+        return replyRefused(request, 404, "Alarm line not known.");
+    if (registered)
+        return replyRefused(request, 409, "Alarm line is registered already.");
+
+    if (_cc1101Ctrl != nullptr && _cc1101Ctrl->isRadioOff())
+        return replyRefused(request, 409, "Radio is switched off.");
+    if (_cc1101Ctrl != nullptr && _cc1101Ctrl->getRadioState() != CC1101_RADIO_OK)
+        return replyRefused(request, 409, "Radio not ready.");
+    const char *refusal = _adoptionRefusal ? _adoptionRefusal() : nullptr;
+    if (refusal != nullptr)
+        return replyRefused(request, 409, refusal);
+
+    // One adoption at a time. Asked again for the line that is waiting, its time starts anew.
+    uint8_t idle = (uint8_t)AdoptPhase::Idle;
+    if (!_adoptPhase.compare_exchange_strong(idle, (uint8_t)AdoptPhase::Waiting) &&
+        !(idle == (uint8_t)AdoptPhase::Waiting && _adoptLineId.load() == lineId))
+        return replyRefused(request, 409, "Another alarm line is being adopted.");
+
+    _adoptLineId = lineId;
+    _adoptProof = false;
+    _adoptCancel = false;
+    _adoptSinceMs = millis();
+    ESP_LOGI(TAG, "Adoption of alarm line %lu started: waiting %lu s for a line test or network test started at one of its smoke detectors.",
+             (unsigned long)lineId, (unsigned long)(ALARMLINES_ADOPT_WINDOW_MS / 1000));
+    _emitAdoptionEvent(lineId, "waiting", ALARMLINES_ADOPT_WINDOW_MS / 1000);
+
+    PsychicJsonResponse response = PsychicJsonResponse(request, false);
+    JsonObject root = response.getRoot();
+    root["success"] = true;
+    _adoptionToJson(root);
+    return response.send();
+}
+
+esp_err_t AlarmLinesService::_handleAdoptCancel(PsychicRequest *request)
+{
+    // Nothing waiting: the caller has what it asked for. An adoption that got its proof stays.
+    if (_adoptPhase.load() == (uint8_t)AdoptPhase::Waiting)
+        _adoptCancel = true;
+    return request->reply(200, "application/json", "{\"success\":true}");
+}
+
+esp_err_t AlarmLinesService::_handleAdoptState(PsychicRequest *request)
+{
+    PsychicJsonResponse response = PsychicJsonResponse(request, false);
+    JsonObject root = response.getRoot();
+    _adoptionToJson(root);
+    return response.send();
+}
+
+void AlarmLinesService::testStartHeard(uint32_t lineId, uint8_t lineCode)
+{
+    if (_adoptPhase.load() != (uint8_t)AdoptPhase::Waiting || _adoptLineId.load() != lineId)
+        return;
+    _adoptProofCode = lineCode;
+    _adoptProof = true;
+}
+
+void AlarmLinesService::_registerLine(uint32_t lineId, uint8_t lineCode)
+{
+    bool found = false;
+    beginTransaction();
+    for (auto &line : _state.lines)
+    {
+        if (line.id != lineId)
+            continue;
+        found = true;
+        line.registered = true;
+        line.published = false;
+        // The test is ended with the line setting of the module that started it
+        if (line.lineCodeSource == LCS_AUTOMATIC && genius_line_code_valid(lineCode))
+        {
+            line.lineCode = lineCode;
+            line.lineCodeSource = LCS_PACKET;
+        }
+    }
+    if (found && !_state.isRegistered(lineId))
+        _state.registeredIds.push_back(lineId);
+    endTransaction();
+    if (!found)
+        return;
+
+    _saveRegistered();
+    ESP_LOGI(TAG, "Alarm line %lu adopted: the start of a test was heard from one of its smoke detectors.",
+             (unsigned long)lineId);
+
+    // Persist and refresh the lists. Home Assistant is told by the task that publishes what the
+    // packet handling added.
+    callUpdateHandlers(ALARMLINES_ORIGIN_ID_PACKET);
+    if (_adoptedHook)
+        _adoptedHook();
+    else
+        _syncAlarmLineSubDevices();
+}
+
+void AlarmLinesService::_adoptionLoop()
+{
+    const AdoptPhase phase = (AdoptPhase)_adoptPhase.load();
+    if (phase == AdoptPhase::Idle)
+        return;
+
+    const uint32_t lineId = _adoptLineId.load();
+    const uint32_t elapsed = millis() - _adoptSinceMs.load();
+
+    if (phase == AdoptPhase::Waiting)
+    {
+        if (_adoptCancel.exchange(false))
+        {
+            _adoptPhase = (uint8_t)AdoptPhase::Idle;
+            ESP_LOGI(TAG, "Adoption of alarm line %lu ended by the user.", (unsigned long)lineId);
+            _emitAdoptionEvent(lineId, "cancelled");
+            return;
+        }
+        if (_adoptProof.exchange(false))
+        {
+            if (!_alarmLineExists(lineId)) // removed while it was waiting
+            {
+                _adoptPhase = (uint8_t)AdoptPhase::Idle;
+                _emitAdoptionEvent(lineId, "cancelled");
+                return;
+            }
+            _registerLine(lineId, _adoptProofCode.load());
+            _adoptSinceMs = millis();
+            _adoptPhase = (uint8_t)AdoptPhase::Ending;
+            _emitAdoptionEvent(lineId, "adopted");
+            return;
+        }
+        if (elapsed >= ALARMLINES_ADOPT_WINDOW_MS)
+        {
+            _adoptPhase = (uint8_t)AdoptPhase::Idle;
+            ESP_LOGI(TAG, "Adoption of alarm line %lu ended: no test of the line was heard in time.", (unsigned long)lineId);
+            _emitAdoptionEvent(lineId, "expired");
+        }
+        return;
+    }
+
+    // Adopted: end the test that proved it, once the copies of its start are off the air
+    if (elapsed < ALARMLINES_ADOPT_STOP_DELAY_MS)
+        return;
+    const bool mayRetry = elapsed < ALARMLINES_ADOPT_STOP_DELAY_MS + ALARMLINES_ADOPT_STOP_RETRY_MS;
+    if (_isTransmitting && mayRetry)
+        return;
+    const esp_err_t sent = _triggerAction(lineId, "line-test-stop");
+    if (sent == ESP_ERR_INVALID_STATE && mayRetry)
+        return;
+    if (sent != ESP_OK)
+        ESP_LOGW(TAG, "The test of the adopted alarm line %lu could not be ended: %s. It ends by itself.",
+                 (unsigned long)lineId, esp_err_to_name(sent));
+    _adoptPhase = (uint8_t)AdoptPhase::Idle;
 }
 
 // ============================================================================
