@@ -251,23 +251,23 @@ To save your current alarm lines configuration:
 1. Click the :tabler-device-floppy: **Save alarm lines to file** button in the top-right corner
 2. Rename and save the file to the desired location
 
-This file contains all alarm lines of the list - the registered ones and the others - with name, line setting and colour, and can be used for backup or migration to another gateway.
+This file contains the alarm lines of the gateway - the registered ones - with name, line setting and colour, and can be used for backup or migration to another gateway. Lines that are [not registered](#not-registered) are not written: they are no lines of the gateway.
 
 ### Importing Alarm Lines from File
 
 !!! warning "Import Replaces All Alarm Lines"
-    Importing alarm lines **replaces** the current configuration entirely. All existing alarm lines will be overwritten with the imported data. An alarm line that is not in the file is removed - and with it its device in Home Assistant.
+    Importing alarm lines **replaces** the alarm lines of the gateway entirely. All registered alarm lines will be overwritten with the imported data. A registered alarm line that is not in the file is removed - and with it its device in Home Assistant. Lines that are [not registered](#not-registered) stay on their list.
 
 To restore alarm lines from a previously exported file:
 
 1. Click the :tabler-folder-open: **Load alarm lines from file** button in the top-right corner
 2. Select a valid alarm lines file from your computer
-3. If the gateway already has alarm lines, a dialog asks before anything is replaced. It tells how many alarm lines the file holds and lists the alarm lines of the gateway that would be **removed** (not in the file) or **renamed**. **Abort** leaves everything as it is
+3. If the gateway already has registered alarm lines, a dialog asks before anything is replaced. It tells how many alarm lines the file holds, lists the alarm lines of the gateway that would be **removed** (not in the file) or **renamed**, and names the lines of the file that will be **not registered**. **Abort** leaves everything as it is
 
     ![Question before the alarm lines are replaced](../assets/images/software/gg-gateway-alarm-lines-replace.png){ .off-glb }
 
 4. The gateway validates and imports the configuration
-5. All existing alarm lines are replaced with the imported ones
+5. The alarm lines of the gateway are replaced with the imported ones
 
 !!! info "Registered is not in the file"
     Whether an alarm line is one of the gateway is kept in the gateway, not in the file - a file is easily changed. A line of the file that is registered on the gateway stays registered. Every other line of the file is listed as not registered and has to be [adopted](#adopting-an-alarm-line): after an import into another gateway, or after a factory reset, that is every line. The dialog names these lines before anything is replaced.
