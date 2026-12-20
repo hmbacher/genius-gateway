@@ -193,6 +193,36 @@ def test_forget_asks_first(webui, admin, dev_gg, made_up):
     assert line(dev_gg, NEW) is not None and line(dev_gg, LEARNED) is not None, "only that one"
 
 
+def test_lines_that_are_not_registered_fit_a_phone(webui, admin_credentials, dev_gg, made_up):
+    if line(dev_gg, HEARD) is None:  # forgotten by the test before
+        dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Line %d" % HEARD, HEARD, LINE_FROM_PACKET, 0x24) |
+                                           {"acquisition": PACKET}])
+    try:
+        phone = webui.sign_in(*admin_credentials, width=390, height=1400)
+        open_page(webui, phone)
+        row = phone.locator(NOT_REGISTERED % HEARD)
+        row.wait_for(timeout=10000)
+        phone.wait_for_timeout(5000)  # the notification about the connection is gone
+        overflow = phone.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        assert overflow <= 1, "the page scrolls sideways by %d px" % overflow
+        assert "Line %d" % HEARD in row.inner_text() and "C.4" in row.inner_text()
+        for part in (row, row.locator("button[aria-label='Adopt alarm line']"),
+                     row.locator("button[aria-label='Forget alarm line']")):
+            box = part.bounding_box()
+            assert part.is_visible() and box["x"] >= 0 and box["x"] + box["width"] <= 390, box
+        # the adoption dialog fits as well
+        row.locator("button[aria-label='Adopt alarm line']").click()
+        waiting = phone.locator(ADOPT_DIALOG + "[data-phase=waiting]")
+        waiting.wait_for(timeout=10000)
+        box = phone.locator(ADOPT_DIALOG + " > div").bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= 390 and box["y"] >= 0, box
+        waiting.get_by_role("button", name="Cancel").click()
+        phone.locator(ADOPT_DIALOG).wait_for(state="detached")
+    finally:
+        dev_gg.request("POST", adoption.CANCEL)
+        adoption.wait_idle(dev_gg)
+
+
 def test_registered_line_keeps_its_id(webui, admin, dev_gg, made_up):
     open_page(webui, admin)
     assert admin.evaluate(CLICK_IN_ROW, [LEARNED, "Edit alarm line"])

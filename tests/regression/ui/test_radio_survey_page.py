@@ -1431,6 +1431,33 @@ def test_page_fits_a_phone(webui, admin_credentials, dev_gg, detectors):
         assert overflow <= 1, "%s makes the page scroll sideways by %d px" % (label, overflow)
 
 
+def test_alarm_lines_of_the_legend_fit_a_phone(webui, admin_credentials, dev_gg, detectors, heard_line):
+    """Three alarm lines, one of them not registered: bullets, names and Adopt stay on the screen."""
+    phone = webui.sign_in(*admin_credentials, width=390, height=844)
+    with_survey(webui, phone, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN), module(ATTIC),
+                                       module(ANNEX, line=LINE_B),
+                                       module(FOUND, line=NEW_LINE, code=0x24, rssi=-75, rssiTime=SEEN)])
+    phone.locator("select[aria-label='Alarm line']").select_option(value="all")
+    switch(phone, "Unknown detectors", True)
+    phone.wait_for_timeout(5000)  # the notification about the connection is gone
+    overflow = phone.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+    assert overflow <= 1, "the page scrolls sideways by %d px" % overflow
+    assert [(entry[0], entry[1]) for entry in legend_lines(phone)] == [(LINE_A, True), (LINE_B, True),
+                                                                       (NEW_LINE, False)]
+    entries = phone.locator(LEGEND_LINES)
+    for i in range(entries.count()):
+        box = entries.nth(i).bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= 390, "alarm line %d of the legend: %r" % (i, box)
+    for name in ("Edit alarm line Regression Survey House", "Adopt alarm line Line %d" % NEW_LINE):
+        button = phone.locator(LEGEND).get_by_role("button", name=name)
+        box = button.bounding_box()
+        assert button.is_visible() and box["x"] >= 0 and box["x"] + box["width"] <= 390, "%s: %r" % (name, box)
+    info(phone, LEGEND, "About alarm lines that are not registered")
+    box = phone.locator(INFO_TEXT).bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390, box
+    phone.keyboard.press("Escape")
+
+
 def test_non_admin_user_does_not_get_the_page(webui, guest):
     """Like the other pages of the Gateway menu it is listed there for everybody and opens for administrators."""
     guest.goto(webui.base + PAGE, wait_until="domcontentloaded")
