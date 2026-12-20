@@ -128,7 +128,8 @@ public:
 
     /**
      * A switch of an older firmware that is gone: whenever the switches are published, its
-     * retained config is cleared, so Home Assistant drops the entity.
+     * retained config is cleared, so Home Assistant drops the entity - under the topic of today
+     * and, like for the switches that stay, under the one of a firmware before v1.6.0.
      *
      * @param objectId  object id the switch had
      */
@@ -167,7 +168,11 @@ public:
             _subscribe(sw);
         }
         for (const String &objectId : _retired)
+        {
+            // A firmware that announced its entities under another topic left the config there
+            _haService->purgeLegacyConfig("switch", objectId, _haService->getDeviceId());
             _haService->publish(_configTopic(objectId), String(), 0, true, false);
+        }
 
         publishState();
     }

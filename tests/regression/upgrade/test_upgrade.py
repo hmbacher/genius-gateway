@@ -179,13 +179,21 @@ def own_configs(upgrade, retained):
             if topic.endswith("/config") and pattern.search(topic)}
 
 
+GONE = ("line_commissioning", "line_alarm", "line_test")  # switches of the three settings v1.8.0 removed
+
+
+def gone(topic):
+    """Whether this is the config topic of a switch that is gone."""
+    return topic.endswith(tuple("/%s/config" % switch for switch in GONE))
+
+
 def test_switches_of_the_removed_settings_leave_home_assistant(upgrade):
     """The old release announced a switch for each of the three settings that are gone: nothing of them is
-    left on the broker, so Home Assistant removes the entities."""
-    gone = ("line_commissioning", "line_alarm", "line_test")
+    left on the broker, so Home Assistant removes the entities - also where the old release announced them
+    under the topics of before v1.6.0."""
     old, new = own_configs(upgrade, upgrade.old_retained), own_configs(upgrade, upgrade.new_retained)
-    assert [t for t in old if t.endswith(tuple("/%s/config" % s for s in gone))], "the old release announced them"
-    assert [t for t in new if t.endswith(tuple("/%s/config" % s for s in gone))] == []
+    assert len([t for t in old if gone(t)]) == 3, "the old release announced them"
+    assert [t for t in new if gone(t)] == []
     assert [t for t in new if t.endswith("/alert_unknown/config")], "the switch that stays is announced"
 
 
@@ -208,6 +216,7 @@ def test_gateway_entities_are_not_created_anew(upgrade):
     set there would be lost with every update."""
     old, new = own_configs(upgrade, upgrade.old_retained), own_configs(upgrade, upgrade.new_retained)
     assert old, "the old release announced the gateway's entities"
+    old = {topic: config for topic, config in old.items() if not gone(topic)}  # a test of their own
     for topic, config in old.items():
         assert topic in new and new[topic]["unique_id"] == config["unique_id"], topic
     cleared = [m["topic"] for m in upgrade.traffic
@@ -217,7 +226,7 @@ def test_gateway_entities_are_not_created_anew(upgrade):
 
 def test_gateway_entities_get_unique_ids_of_their_own(upgrade):
     new = own_configs(upgrade, upgrade.new_retained)
-    assert len(new) >= len(own_configs(upgrade, upgrade.old_retained))
+    assert len(new) >= len([t for t in own_configs(upgrade, upgrade.old_retained) if not gone(t)])
     for topic, config in new.items():
         assert config["unique_id"].startswith("genius-gateway-%s_main_" % upgrade.mac), topic
         assert config["device"]["identifiers"] == ["genius-gateway-%s" % upgrade.mac], topic
@@ -325,7 +334,10 @@ def test_entity_ids__gateway_only_known_from_the_old_release(history, upgrade):
     before = history.by_object("")
     assert before, "Home Assistant registered the entities of the old release"
     assert_entity_ids_after_the_upgrade(history, upgrade)
-    assert {obj: history.by_object("_main_").get(obj) for obj in before} == before
+    after = history.by_object("_main_")
+    assert set(GONE) <= set(before) and not set(GONE) & set(after), "the three switches that are gone left"
+    stay = {obj: entity_id for obj, entity_id in before.items() if obj not in GONE}
+    assert {obj: after.get(obj) for obj in stay} == stay
 
 
 @pytest.mark.ha
