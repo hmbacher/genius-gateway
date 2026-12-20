@@ -26,10 +26,13 @@ export type DiscoveryContext = {
 	readonly radioOff: boolean;
 };
 
-/** An alarm line to choose for a line test: one of the gateway, or one the Signal Probe found. */
+/**
+ * An alarm line after the Signal Probe: a registered one of the gateway, which can be chosen for a
+ * line test, or one the Signal Probe found that is not registered (it has to be adopted first).
+ */
 export type ChoiceLine = {
 	lineId: number;
-	/** An alarm line of the gateway */
+	/** A registered alarm line of the gateway */
 	registered: boolean;
 	name: string;
 	/** Line setting its radio modules told, e.g. "B.2"; empty if none answered */
@@ -52,8 +55,8 @@ export function alarmLineName(lineId: number, alarmLines: AlarmLine[]): string {
 }
 
 /**
- * The alarm lines to choose from after the Signal Probe: those of the gateway first, in their
- * order, then the ones only the Signal Probe found, most answers first.
+ * The alarm lines after the Signal Probe: the registered ones of the gateway first, in their
+ * order, then the ones the Signal Probe found that are not registered, most answers first.
  */
 export function choiceLines(
 	responders: DiscoveryResponder[],
@@ -62,6 +65,7 @@ export function choiceLines(
 ): ChoiceLine[] {
 	const lines = new Map<number, ChoiceLine>();
 	for (const line of alarmLines) {
+		if (!line.registered) continue; // listed below only if one of its radio modules answered
 		const id = line.id >>> 0;
 		lines.set(id, {
 			lineId: id,
@@ -82,7 +86,7 @@ export function choiceLines(
 			line = {
 				lineId: id,
 				registered: false,
-				name: `Alarm line ${id}`,
+				name: alarmLineName(id, alarmLines),
 				setting: '',
 				answered: 0,
 				detectors: 0,

@@ -22,8 +22,7 @@
 	import Add from '~icons/tabler/circle-plus';
 	import Edit from '~icons/tabler/pencil';
 	import Remove from '~icons/tabler/trash';
-	import Ring from '~icons/tabler/topology-ring-2';
-	import Plus from '~icons/tabler/plus';
+	import Adopt from '~icons/tabler/shield-check';
 	import Close from '~icons/tabler/x';
 	import Down from '~icons/tabler/chevron-down';
 
@@ -36,7 +35,7 @@
 		onAddDevice?: (id: string) => void;
 		/** Edit a registered detector */
 		onEditDevice?: (id: string) => void;
-		/** Add the alarm line of a detector to the gateway */
+		/** Adopt the alarm line of a detector */
 		onAddLine?: (lineId: number) => void;
 		onClose?: () => void;
 	}
@@ -147,12 +146,8 @@
 				{@render action('Edit detector', 'btn-primary', () => onEditDevice(module.id), editIcon)}
 			{/if}
 			{#if newLine && onAddLine}
-				{#snippet lineIcon()}<span class="relative inline-flex"
-						><Ring class="h-6 w-6" /><Plus
-							class="bg-primary absolute -right-1.5 -bottom-1 h-3.5 w-3.5 rounded-full"
-						/></span
-					>{/snippet}
-				{@render action('Add alarm line', 'btn-primary', () => onAddLine(newLine.id), lineIcon)}
+				{#snippet lineIcon()}<Adopt class="h-6 w-6" />{/snippet}
+				{@render action('Adopt alarm line', 'btn-primary', () => onAddLine(newLine.id), lineIcon)}
 			{/if}
 			{#if !module.known && onForget}
 				{#snippet removeIcon()}<Remove class="h-6 w-6" />{/snippet}

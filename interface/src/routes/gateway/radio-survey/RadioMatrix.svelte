@@ -8,7 +8,7 @@
 		type SurveyLink,
 		type SurveyView
 	} from '$lib/genius/radioSurvey';
-	import { WEAK_RING } from '$lib/genius/radioSurveyDrawing';
+	import { WEAK_RING, lineColor } from '$lib/genius/radioSurveyDrawing';
 
 	interface Props {
 		view: SurveyView;
@@ -57,7 +57,12 @@
 					<th><div>Gateway</div></th>
 					{#each list as column (column.id)}
 						<th class:sel={column.id === selected}>
-							<button type="button" onclick={() => toggle(column.id)}><div>{column.name}</div></button>
+							<button type="button" onclick={() => toggle(column.id)}
+								><div>
+									<span class="line-dot" style="background-color: {lineColor(view, column) ?? 'transparent'}"></span
+									>{column.name}
+								</div></button
+							>
 						</th>
 					{/each}
 				</tr>
@@ -68,7 +73,13 @@
 					{@const signal = value !== null ? rssiClass(value) : null}
 					<tr class:sel={row.id === selected}>
 						<th class="name" class:unknown={!row.known}>
-							<button type="button" onclick={() => toggle(row.id)}>{row.name}</button>
+							<button type="button" onclick={() => toggle(row.id)}
+								><span
+									class="line-dot"
+									style="background-color: {lineColor(view, row) ?? 'transparent'}"
+									data-testid="matrix-line-colour"
+								></span>{row.name}</button
+							>
 							{#if row.alarm}
 								<span class="text-error">(alarm)</span>
 							{:else if row.faults.length}
@@ -126,6 +137,15 @@
 </div>
 
 <style>
+	/* The colour of the alarm line of a smoke detector, as on the map */
+	.line-dot {
+		display: inline-block;
+		width: 0.55rem;
+		height: 0.55rem;
+		margin-right: 0.35rem;
+		border-radius: 9999px;
+		vertical-align: baseline;
+	}
 	table.matrix {
 		--cell: #257de0; /* the blue of the smoke detectors on the map */
 		border-collapse: separate;

@@ -14,7 +14,6 @@
 	import Cancel from '~icons/tabler/x';
 	import Start from '~icons/tabler/player-play';
 	import Skip from '~icons/tabler/player-skip-forward';
-	import Warning from '~icons/tabler/alert-triangle';
 
 	interface Props extends ModalProps {
 		ctx: DiscoveryContext;
@@ -26,9 +25,10 @@
 
 	const lines = $derived(choiceLines(ctx.discovery.responders ?? [], ctx.alarmLines, ctx.devices));
 
-	// Alarm lines of the gateway are chosen, the ones only the Signal Probe found are not: they
-	// may be a neighbour's. Until a line is switched by hand it follows that rule - the alarm lines
-	// of the gateway may arrive after the dialog opened.
+	// The registered alarm lines are chosen. The ones the Signal Probe found that are not
+	// registered cannot be tested: the gateway sends for its own lines only. Until a line is
+	// switched by hand it follows that rule - the alarm lines of the gateway may arrive after the
+	// dialog opened.
 	let chosen = $state<Record<number, boolean>>({});
 	const touched = new Set<number>();
 	$effect(() => {
@@ -39,7 +39,7 @@
 			});
 		}
 	});
-	const chosenIds = $derived(lines.filter((l) => chosen[l.lineId]).map((l) => l.lineId));
+	const chosenIds = $derived(lines.filter((l) => l.registered && chosen[l.lineId]).map((l) => l.lineId));
 
 	let now = $state(Date.now());
 	$effect(() => {
@@ -93,14 +93,16 @@
 			<ul class="min-h-0 flex-1 space-y-2 overflow-y-auto" data-testid="discovery-choice-lines">
 				{#each lines as line (line.lineId)}
 					<li class="rounded-box bg-base-200 p-3" data-line={line.lineId}>
-						<label class="flex cursor-pointer items-start gap-3">
-							<input
-								type="checkbox"
-								class="toggle toggle-primary mt-0.5 shrink-0"
-								bind:checked={chosen[line.lineId]}
-								onchange={() => touched.add(line.lineId)}
-								aria-label={`Test ${line.name}`}
-							/>
+						<label class="flex items-start gap-3 {line.registered ? 'cursor-pointer' : ''}">
+							{#if line.registered}
+								<input
+									type="checkbox"
+									class="toggle toggle-primary mt-0.5 shrink-0"
+									bind:checked={chosen[line.lineId]}
+									onchange={() => touched.add(line.lineId)}
+									aria-label={`Test ${line.name}`}
+								/>
+							{/if}
 							<span class="min-w-0 grow">
 								<span class="flex flex-wrap items-center gap-2 font-semibold">
 									<span class="break-words">{line.name}</span>
@@ -121,12 +123,10 @@
 								</span>
 							</span>
 						</label>
-						{#if !line.registered && chosen[line.lineId]}
-							<div class="text-warning mt-2 flex items-start gap-2 text-xs" data-testid="discovery-choice-neighbour">
-								<Warning class="mt-px h-4 w-4 shrink-0" />
-								<span>
-									Only if it is yours: if it is a neighbour's, their detectors signal the test as well.
-								</span>
+						{#if !line.registered}
+							<div class="text-base-content/60 mt-2 text-xs" data-testid="discovery-choice-not-registered">
+								Not tested: the gateway tests its own alarm lines only. If this alarm line is yours, adopt
+								it from the result of the discovery.
 							</div>
 						{/if}
 					</li>

@@ -14,22 +14,15 @@
 	import { createDirtyState } from '$lib/utils/dirtyState.svelte';
 	import IconSettings from '~icons/tabler/adjustments';
 	import IconAlarm from '~icons/tabler/alert-hexagon';
-	import IconAlarmLine from '~icons/tabler/topology-ring-2';
 	import IconSave from '~icons/tabler/device-floppy';
 	import IconReport from '~icons/tabler/file-type-pdf';
 
 	type GatewaySettings = {
 		alert_on_unknown_detectors: boolean;
-		add_alarm_line_from_commissioning_packet: boolean;
-		add_alarm_line_from_alarm_packet: boolean;
-		add_alarm_line_from_line_test_packet: boolean;
 	};
 
 	const defaultSettings: GatewaySettings = {
-		alert_on_unknown_detectors: false,
-		add_alarm_line_from_commissioning_packet: false,
-		add_alarm_line_from_alarm_packet: false,
-		add_alarm_line_from_line_test_packet: false
+		alert_on_unknown_detectors: false
 	};
 
 	const f = createDirtyState<GatewaySettings>({ ...defaultSettings });
@@ -170,48 +163,6 @@
 								<div class="flex items-center gap-2 min-w-0">
 									<span>Process alerts from unknown smoke detectors</span>
 									<DirtyMarker dirty={f.isDirty('alert_on_unknown_detectors')} onrevert={() => f.revert('alert_on_unknown_detectors')} />
-								</div>
-							</label>
-						</div>
-					</div>
-					<div class="divider my-2"></div>
-				</div>
-				<div class="flex w-full flex-col gap-2 px-2">
-					<div>
-						<span class="inline-flex items-center gap-2">
-							<IconAlarmLine class="h-6 w-6" />
-							<span class="font-medium">Alarm lines</span>
-						</span>
-					</div>
-					<!-- "fieldset" as in the other forms: it sets the size of the labels -->
-					<div class="fieldset gap-2 py-0">
-						<div class="flex items-center w-full">
-							<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_commissioning_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
-							<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
-								<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_commissioning_packet} />
-								<div class="flex items-center gap-2 min-w-0">
-									<span>Add alarm line ID of received <em>comissioning</em> packets automatically</span>
-									<DirtyMarker dirty={f.isDirty('add_alarm_line_from_commissioning_packet')} onrevert={() => f.revert('add_alarm_line_from_commissioning_packet')} />
-								</div>
-							</label>
-						</div>
-						<div class="flex items-center w-full">
-							<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_alarm_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
-							<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
-								<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_alarm_packet} />
-								<div class="flex items-center gap-2 min-w-0">
-									<span>Add alarm line ID of received <em>alarming/silencing</em> packets automatically</span>
-									<DirtyMarker dirty={f.isDirty('add_alarm_line_from_alarm_packet')} onrevert={() => f.revert('add_alarm_line_from_alarm_packet')} />
-								</div>
-							</label>
-						</div>
-						<div class="flex items-center w-full">
-							<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_line_test_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
-							<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
-								<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_line_test_packet} />
-								<div class="flex items-center gap-2 min-w-0">
-									<span>Add alarm line ID of received <em>line test</em> packets automatically</span>
-									<DirtyMarker dirty={f.isDirty('add_alarm_line_from_line_test_packet')} onrevert={() => f.revert('add_alarm_line_from_line_test_packet')} />
 								</div>
 							</label>
 						</div>

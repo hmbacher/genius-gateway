@@ -15,7 +15,9 @@ import { getSmokeDetectorFaults, getRadioModuleFaults } from '$lib/utils/deviceS
 import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 import InfoDialog from '$lib/components/InfoDialog.svelte';
 import EditSmokeDetector from './EditSmokeDetector.svelte';
-import { authHeaders, fetchRegisteredLineIds, registerAlarmLine } from './restApi';
+import { authHeaders, fetchRegisteredLineIds } from './restApi';
+import { adoptAlarmLine } from '$lib/genius/adoptLine';
+import { AlarmLineAcquisition } from '$lib/types/enums';
 import Cancel from '~icons/tabler/x';
 import Check from '~icons/tabler/check';
 import Edit from '~icons/tabler/pencil';
@@ -46,7 +48,7 @@ export async function apiPutDevice(device: GeniusDevice): Promise<boolean> {
 	}
 }
 
-/** Check if the device's alarm line ID is already configured; if not, offer to add it */
+/** A smoke detector on an alarm line that is not registered: offer to adopt the line */
 async function checkAndOfferAlarmLine(device: GeniusDevice) {
 	const lineId = device.radioModule.lineId;
 	// 0x00000000 = unassigned (ALARMLINES_ID_NONE), 0xFFFFFFFF = broadcast - neither is a user line
@@ -56,15 +58,17 @@ async function checkAndOfferAlarmLine(device: GeniusDevice) {
 	if (registeredIds.includes(lineId >>> 0)) return;
 
 	modals.open(ConfirmDialog, {
-		title: 'Unknown Alarm Line detected',
-		message: `The device contains Alarm Line ID ${lineId} which is not yet configured. Would you like to add it?`,
+		title: 'Alarm line not registered',
+		message:
+			`The smoke detector is on alarm line ${lineId}, which is not registered: the gateway sends nothing ` +
+			'for it. Would you like to adopt it?',
 		labels: {
 			cancel: { label: 'Skip', icon: Cancel },
-			confirm: { label: 'Add alarm line', icon: Check }
+			confirm: { label: 'Adopt alarm line', icon: Check }
 		},
 		onConfirm: async () => {
-			await registerAlarmLine(lineId);
 			modals.close();
+			await adoptAlarmLine(lineId, AlarmLineAcquisition.Acoustic);
 		}
 	});
 }

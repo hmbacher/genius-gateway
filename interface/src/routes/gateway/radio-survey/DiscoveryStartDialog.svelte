@@ -119,9 +119,9 @@
 				{:else if noLines}
 					<div class="alert alert-info alert-soft flex flex-col items-start gap-2" data-testid="discovery-start-no-lines">
 						<span>
-							No alarm line is registered yet. The detectors of your neighbours answer as well, and a
-							line test makes every detector of the tested line signal it. Read out one of your
-							detectors first, acoustically on the page Smoke Detectors: it brings your alarm line along.
+							No alarm line is registered yet, so no line test is run: the gateway tests its own alarm
+							lines only. The Signal Probe still finds the radio modules in range - adopt your alarm line
+							from its result, or read out one of your detectors acoustically on the page Smoke Detectors.
 						</span>
 						<button class="btn btn-sm" onclick={onSmokeDetectors}>
 							<SmokeDetector class="h-4 w-4" /> Smoke Detectors

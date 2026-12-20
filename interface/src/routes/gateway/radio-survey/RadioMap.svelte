@@ -5,6 +5,7 @@
 	import { GATEWAY_NODE, nodeTip, positions, type SurveyView } from '$lib/genius/radioSurvey';
 	import {
 		buildIcons,
+		lineColors,
 		currentPalette,
 		mapElements,
 		mapStyle,
@@ -171,7 +172,7 @@
 			container,
 			elements: mapElements(current, places),
 			layout: { name: 'preset', fit: false },
-			style: mapStyle(palette, buildIcons(palette)),
+			style: mapStyle(palette, buildIcons(palette), lineColors(current)),
 			minZoom: 0.2,
 			maxZoom: 3,
 			autoungrabify: untrack(() => locked)

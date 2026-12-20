@@ -199,8 +199,10 @@ export type SurveyLine = {
 	name: string;
 	/** Line setting, e.g. "A.3"; empty when not known. */
 	setting: string;
-	/** An alarm line of the gateway (as opposed to one only named by an unknown module). */
+	/** A registered alarm line of the gateway (as opposed to one that was only heard). */
 	registered: boolean;
+	/** Its colour (#rrggbb); undefined for a line the gateway does not list */
+	color?: string;
 	/** The radio modules of the line have been seen probing each other. */
 	surveyed: boolean;
 };
@@ -434,14 +436,19 @@ export function buildModel(
 		};
 	});
 
-	// Alarm lines: those of the gateway, and those only an unknown module names
-	const lines: SurveyLine[] = alarmLines.map((line) => ({
-		id: line.id >>> 0,
-		name: line.name,
-		setting: lineCodeText(resolveLineSetting(line, devices).code),
-		registered: true,
-		surveyed: false
-	}));
+	// Alarm lines: the registered ones of the gateway, and of the others those a radio module of
+	// the survey is on (the gateway lists every line it hears; a line it does not list any more is
+	// named by its ID)
+	const lines: SurveyLine[] = alarmLines
+		.filter((line) => line.registered || modules.some((m) => m.lineId === line.id >>> 0))
+		.map((line) => ({
+			id: line.id >>> 0,
+			name: line.name,
+			setting: lineCodeText(resolveLineSetting(line, devices).code),
+			registered: line.registered === true,
+			color: line.color,
+			surveyed: false
+		}));
 	for (const module of modules) {
 		if (module.lineId === 0 || lines.some((l) => l.id === module.lineId)) continue;
 		const code = surveyed.get(module.sn)?.code;

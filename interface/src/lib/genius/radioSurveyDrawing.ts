@@ -1,10 +1,12 @@
 /**
  * Radio survey: the symbols and the look of the map (drawn with Cytoscape.js).
  *
- * A smoke detector is the web interface's own smoke detector icon on a disc with a ring. The ring
- * tells its state - blue registered, grey dashed unknown, red (medium) fault, red (thick) alarm -
- * and small signs sit at its upper corners: fault or alarm at the right, weak spot at the left.
- * A weak spot has a thick amber ring around the ring of its state as well.
+ * A smoke detector is the web interface's own smoke detector icon on a disc with a ring. Icon and
+ * ring have the colour of its alarm line - the same in the light and in the dark design - so the
+ * smoke detectors of one line are told at a glance, wherever they sit on the map. The ring tells
+ * its state: solid registered, dashed unknown, red (medium) fault, red (thick) alarm. Small signs
+ * sit at its upper corners: fault or alarm at the right, weak spot at the left. A weak spot has a
+ * thick amber ring around the ring of its state as well.
  */
 import type { StylesheetJson } from 'cytoscape';
 import logo from '$lib/assets/logo.png';
@@ -13,8 +15,10 @@ import {
 	gatewayLink,
 	linkTip,
 	rssiClass,
+	type SurveyModule,
 	type SurveyView
 } from '$lib/genius/radioSurvey';
+import { isColor } from '$lib/genius/lineColors';
 
 export const ICON_LINE = 1.5; // line width of the symbols
 export const FAULT_RING = 2.25; // ring of a fault: thicker than the plain ring, thinner than the alarm's
@@ -140,9 +144,37 @@ function weakSign(surface: string): string {
 	);
 }
 
+/** The smoke detector icon in a colour (of an alarm line) */
+export function detectorIcon(color: string): string {
+	return symbol(color);
+}
+
+/**
+ * The colour of the alarm line of a module; undefined if its line is not known or not on the list
+ * of the gateway - it is drawn in the plain colours of the design then.
+ */
+export function lineColor(view: SurveyView, module: SurveyModule): string | undefined {
+	if (!module.lineId) return undefined;
+	const color = view.model.lines.find((line) => line.id === module.lineId)?.color;
+	return isColor(color) ? color.toLowerCase() : undefined;
+}
+
+/** The line colours of the modules on screen */
+export function lineColors(view: SurveyView): string[] {
+	const colors = new Set<string>();
+	for (const module of view.modules) {
+		const color = lineColor(view, module);
+		if (color) colors.add(color);
+	}
+	return [...colors];
+}
+
 export type MapIcons = {
 	gateway: string;
+	/** For a smoke detector whose alarm line has no colour */
 	detector: string;
+	/** In the ink of the text: for the legend, where the symbol stands for every alarm line */
+	plain: string;
 	unknown: string;
 	alarm: string;
 	flame: string;
@@ -155,6 +187,7 @@ export function buildIcons(palette: MapPalette): MapIcons {
 	return {
 		gateway: logo,
 		detector: symbol(palette.node),
+		plain: symbol(palette.text2),
 		unknown: symbol(palette.unknown),
 		alarm: symbol(palette.red),
 		flame: sign(FLAME, palette.red, palette.surface),
@@ -183,7 +216,15 @@ function withSigns(icon: string, right: string | null, left: string | null): Rec
 	};
 }
 
-export function mapStyle(palette: MapPalette, icons: MapIcons): StylesheetJson {
+/**
+ * @param colors The line colours on the map (lineColors()): a node with `color` is drawn in it
+ */
+export function mapStyle(palette: MapPalette, icons: MapIcons, colors: string[] = []): StylesheetJson {
+	const inLineColor = (suffix: string, build: (icon: string, color: string) => Record<string, unknown>) =>
+		colors.map((color) => ({
+			selector: `node[color = "${color}"]${suffix}`,
+			style: build(detectorIcon(color), color)
+		}));
 	const style = [
 		{
 			selector: 'node',
@@ -229,6 +270,8 @@ export function mapStyle(palette: MapPalette, icons: MapIcons): StylesheetJson {
 				'border-style': 'dashed'
 			}
 		},
+		// icon and ring in the colour of the alarm line, registered or not
+		...inLineColor('', (icon, color) => ({ 'background-image': icon, 'border-color': color })),
 		// a fault: the sign of the detector list and a ring in its red - the thick red ring is the alarm
 		{
 			selector: 'node[?fault]',
@@ -238,6 +281,7 @@ export function mapStyle(palette: MapPalette, icons: MapIcons): StylesheetJson {
 				'border-width': FAULT_RING
 			}
 		},
+		...inLineColor('[?fault]', (icon) => withSigns(icon, icons.fault, null)),
 		{
 			selector: 'node[?alarm]',
 			style: {
@@ -260,7 +304,9 @@ export function mapStyle(palette: MapPalette, icons: MapIcons): StylesheetJson {
 			}
 		},
 		{ selector: 'node[?flag][kind = "unknown"]', style: withSigns(icons.unknown, null, icons.weak) },
+		...inLineColor('[?flag]', (icon) => withSigns(icon, null, icons.weak)),
 		{ selector: 'node[?flag][?fault]', style: withSigns(icons.detector, icons.fault, icons.weak) },
+		...inLineColor('[?flag][?fault]', (icon) => withSigns(icon, icons.fault, icons.weak)),
 		{ selector: 'node[?flag][?alarm]', style: withSigns(icons.alarm, icons.flame, icons.weak) },
 		{ selector: 'edge', style: { 'curve-style': 'straight', width: 1.5, 'line-color': palette.link } },
 		// reported missing by the radio link supervision: the link is gone, a cross sits on it
@@ -325,6 +371,7 @@ export function mapElements(
 				id: m.id,
 				label: m.name,
 				kind: m.known ? 'own' : 'unknown',
+				...(lineColor(view, m) ? { color: lineColor(view, m) } : {}),
 				flag: m.id in view.flagged,
 				alarm: m.alarm,
 				fault: !m.alarm && m.faults.length > 0

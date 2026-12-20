@@ -682,6 +682,14 @@ export type AlarmLine = {
 	lineCodeSource?: number;
 	/** Line setting (line code, see lib/genius/line.ts) unless the source is automatic. */
 	lineCode?: number;
+	/** Colour of the line (#rrggbb): proposed by the gateway, or set by the user. */
+	color?: string;
+	/**
+	 * The line is one of the gateway. A line that is not was only heard, created or imported: no
+	 * actions, nothing in Home Assistant, until it is adopted. Told by the gateway, never taken
+	 * from a request or a file.
+	 */
+	registered?: boolean;
 };
 
 export type AlarmLines = {

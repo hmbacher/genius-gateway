@@ -4,6 +4,7 @@
 	import { fly } from 'svelte/transition';
 	import { discoveryRunning, type SurveyModule } from '$lib/genius/radioSurvey';
 	import {
+		choiceLines,
 		clockText,
 		lineResult,
 		lineStepText,
@@ -14,6 +15,7 @@
 	import ListDetails from '~icons/tabler/list-details';
 	import Close from '~icons/tabler/x';
 	import Add from '~icons/tabler/circle-plus';
+	import Adopt from '~icons/tabler/shield-check';
 	import Again from '~icons/tabler/reload';
 	import Warning from '~icons/tabler/alert-triangle';
 
@@ -21,7 +23,7 @@
 		ctx: DiscoveryContext;
 		/** Add a radio module that was found as a smoke detector; resolves to true once saved */
 		onAddDevice: (module: SurveyModule) => Promise<boolean>;
-		/** Add an alarm line that was found; resolves to true once it is registered */
+		/** Adopt an alarm line that was found; resolves to true once it is registered */
 		onAddLine: (lineId: number) => Promise<boolean>;
 		/** End a line test that is still on; resolves to the reason if it failed */
 		onEndTest: (lineId: number) => Promise<string | null>;
@@ -36,6 +38,11 @@
 		ctx.model ? (d.lines ?? []).map((line) => lineResult(line, ctx.model!, ctx.alarmLines)) : []
 	);
 	const tested = $derived((d.lines ?? []).filter((l) => l.started).map((l) => l.line));
+	// Alarm lines whose radio modules answered the Signal Probe and that are not registered: they
+	// were not tested. Yours among them can be adopted from here.
+	const others = $derived(
+		choiceLines(d.responders ?? [], ctx.alarmLines, ctx.devices).filter((line) => !line.registered)
+	);
 
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
@@ -44,7 +51,7 @@
 	async function addAll(result: LineResult) {
 		busy = true;
 		try {
-			if (!result.line.registered && !lineRegistered(result.line.line)) {
+			if (!lineRegistered(result.line.line)) {
 				if (!(await onAddLine(result.line.line))) return;
 			}
 			const modules = [...result.found];
@@ -57,7 +64,7 @@
 	}
 
 	function lineRegistered(lineId: number): boolean {
-		return ctx.alarmLines.some((l) => l.id >>> 0 === lineId >>> 0);
+		return ctx.alarmLines.some((l) => l.id >>> 0 === lineId >>> 0 && l.registered);
 	}
 
 	async function act(action: () => Promise<string | null>, closeAfter = false) {
@@ -98,7 +105,7 @@
 			<div class="min-h-0 flex-1 space-y-3 overflow-y-auto text-sm">
 				{#each results as result (result.line.line)}
 					{@const line = result.line}
-					{@const registered = line.registered || lineRegistered(line.line)}
+					{@const registered = lineRegistered(line.line)}
 					{@const open = line.started && !line.endSent && line.testLeftMs !== 0 && !discoveryRunning(d)}
 					<section class="rounded-box bg-base-200 space-y-2 p-3" data-testid="discovery-result-line" data-line={line.line}>
 						<div class="flex flex-wrap items-center gap-2">
@@ -136,7 +143,7 @@
 
 						{#if !registered && line.started && line.modules > 0}
 							<div class="text-base-content/70">
-								If these detectors are yours, add the alarm line and the detectors.
+								If these detectors are yours, adopt the alarm line and add the detectors.
 							</div>
 						{/if}
 
@@ -159,13 +166,13 @@
 						<div class="flex flex-wrap gap-2">
 							{#if !registered && line.started && line.modules > 0}
 								<button class="btn btn-sm btn-primary" disabled={busy} onclick={() => onAddLine(line.line)}>
-									<Add class="h-4 w-4" /> Add alarm line
+									<Adopt class="h-4 w-4" /> Adopt alarm line
 								</button>
 							{/if}
 							{#if result.found.length > 1 || (result.found.length && !registered)}
 								<button class="btn btn-sm btn-primary" disabled={busy} onclick={() => addAll(result)}>
 									<Add class="h-4 w-4" />
-									{registered ? `Add all ${result.found.length}` : `Add the alarm line and its ${result.found.length}`}
+									{registered ? `Add all ${result.found.length}` : `Adopt the alarm line and add its ${result.found.length}`}
 								</button>
 							{/if}
 						</div>
@@ -192,6 +199,36 @@
 				{:else}
 					<p class="text-base-content/70">No line test was run.</p>
 				{/each}
+				{#if others.length && !discoveryRunning(d)}
+					<section class="rounded-box bg-base-200 space-y-2 p-3" data-testid="discovery-result-others">
+						<h3 class="font-semibold">Alarm lines that are not registered</h3>
+						<p class="text-base-content/70">
+							Their radio modules answered the Signal Probe. They were not tested: the gateway tests its
+							own alarm lines only. If one of them is yours, adopt it.
+						</p>
+						<ul class="space-y-1">
+							{#each others as other (other.lineId)}
+								<li class="bg-base-100 rounded-box flex flex-wrap items-center gap-2 px-2 py-1" data-line={other.lineId}>
+									<span class="min-w-0 grow">
+										<span class="break-words">{other.name}</span>
+										<span class="text-base-content/60 block text-xs">
+											{other.answered} radio module{other.answered === 1 ? '' : 's'} answered
+											{#if other.setting}· line setting {other.setting}{/if}
+											{#if other.best !== null}· strongest {other.best} dBm{/if}
+										</span>
+									</span>
+									<button
+										class="btn btn-xs btn-primary"
+										disabled={busy || ctx.radioOff}
+										onclick={() => onAddLine(other.lineId)}
+									>
+										<Adopt class="h-3.5 w-3.5" /> Adopt
+									</button>
+								</li>
+							{/each}
+						</ul>
+					</section>
+				{/if}
 				{#if problem}
 					<div class="alert alert-error alert-soft">{problem}</div>
 				{/if}

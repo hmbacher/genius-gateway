@@ -5,7 +5,6 @@
 import { modals } from 'svelte-modals';
 import { notifications } from '$lib/components/toasts/notifications';
 import type {
-	AlarmLine,
 	GeniusDevice,
 	GeniusRadioModuleInfo,
 	GeniusSmokeDetectorInfo
@@ -16,9 +15,8 @@ import {
 	GeniusRadioModule,
 	GeniusSmokeDetector
 } from '$lib/types/enums';
-import EditAlarmLine from '../alarm-lines/EditAlarmLine.svelte';
 import { openDeviceEditor } from './deviceSave.svelte';
-import { fetchAlarmLines, postAlarmLines } from './restApi';
+import { adoptAlarmLine } from '$lib/genius/adoptLine';
 import Add from '~icons/tabler/circle-plus';
 
 /** A radio module that was heard and belongs to no registered smoke detector. */
@@ -78,42 +76,16 @@ export function openAddFoundDevice(
 }
 
 /**
- * Open the alarm line editor for an alarm line that was heard. Its ID is fixed; only the name is
- * edited.
+ * Adopt an alarm line that was heard (see lib/genius/adoptLine.ts).
  *
- * @returns Once the editor is closed: whether the alarm line is registered now - also when it
+ * @returns Once the dialog is closed: whether the alarm line is registered now - also when it
  *          was already.
  */
 export async function openAddAlarmLine(
 	lineId: number,
 	options: { onRegistered?: () => void } = {}
 ): Promise<boolean> {
-	if (!isAlarmLineId(lineId)) return false;
-	const alarmLines = await fetchAlarmLines();
-	if (!alarmLines) {
-		notifications.error('Could not load alarm lines.', 3000);
-		return false;
-	}
-	if (alarmLines.lines.some((l) => l.id >>> 0 === lineId >>> 0)) {
-		options.onRegistered?.();
-		return true;
-	}
-	let added = false;
-	await modals.open(EditAlarmLine, {
-		title: 'Add alarm line',
-		titleIcon: Add,
-		existingAlarmLines: alarmLines.lines,
-		alarmLine: {
-			id: lineId >>> 0,
-			name: `Line ${lineId >>> 0}`,
-			created: new Date(),
-			acquisition: AlarmLineAcquisition.SignalProbe
-		},
-		onSaveAlarmLine: async (newAlarmLine: AlarmLine) => {
-			added = await postAlarmLines({ ...alarmLines, lines: [...alarmLines.lines, newAlarmLine] });
-			modals.close();
-			if (added) options.onRegistered?.();
-		}
-	});
-	return added;
+	const registered = await adoptAlarmLine(lineId, AlarmLineAcquisition.SignalProbe);
+	if (registered) options.onRegistered?.();
+	return registered;
 }

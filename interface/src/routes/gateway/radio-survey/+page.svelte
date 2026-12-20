@@ -36,7 +36,9 @@
 		type Placement
 	} from '$lib/genius/radioSurveyPlacement';
 	import { loadSurveySettings, saveSurveySettings } from '$lib/genius/radioSurveySettings';
-	import { authHeaders, fetchAlarmLines } from '../smoke-detectors/restApi';
+	import { authHeaders, fetchAlarmLines, postAlarmLines } from '../smoke-detectors/restApi';
+	import EditAlarmLine from '../alarm-lines/EditAlarmLine.svelte';
+	import EditIcon from '~icons/tabler/pencil';
 	import { openAddAlarmLine, openAddFoundDevice } from '../smoke-detectors/addFound';
 	import { openDeviceEditor } from '../smoke-detectors/deviceSave.svelte';
 	import RadioMap from './RadioMap.svelte';
@@ -366,7 +368,7 @@
 		modals.open(DiscoveryStartDialog, {
 			radioOff: cc1101Status.off,
 			alarming: geniusDevices.devices.some((d) => d.isAlarming),
-			noLines: alarmLines.length === 0,
+			noLines: !alarmLines.some((line) => line.registered),
 			onStart: async () => {
 				const result = await post(DISCOVERY, {});
 				if (!result.ok) return result.reason ?? 'The discovery could not be started.';
@@ -470,10 +472,35 @@
 		if (device) openDeviceEditor(device);
 	}
 
+	/** Adopt an alarm line that is not registered; the list is read anew whatever came of it */
 	async function addLine(lineId: number): Promise<boolean> {
 		const added = await openAddAlarmLine(lineId);
-		if (added) await fetchLines();
+		await fetchLines();
 		return added;
+	}
+
+	/** Edit a registered alarm line - its name, line setting and colour */
+	async function editLine(lineId: number) {
+		const lines = await fetchAlarmLines();
+		const line = lines?.lines.find((l) => l.id >>> 0 === lineId >>> 0);
+		if (!lines || !line) {
+			notifications.error('Could not load alarm lines.', 3000);
+			return;
+		}
+		modals.open(EditAlarmLine, {
+			title: 'Edit alarm line',
+			titleIcon: EditIcon,
+			alarmLine: line,
+			existingAlarmLines: lines.lines,
+			onSaveAlarmLine: async (edited: AlarmLine) => {
+				modals.close();
+				const saved = await postAlarmLines(
+					{ ...lines, lines: lines.lines.map((l) => (l.id >>> 0 === lineId >>> 0 ? edited : l)) },
+					'Alarm line updated.'
+				);
+				if (saved) await fetchLines();
+			}
+		});
 	}
 
 	function onSurveyEvent(event: RadioSurveyEvent) {
@@ -885,7 +912,7 @@
 								{#snippet title()}
 									<span>Legend</span>
 								{/snippet}
-								<div class="px-4"><SurveyLegend {view} /></div>
+								<div class="px-4"><SurveyLegend {view} onAdoptLine={addLine} onEditLine={editLine} /></div>
 							</Collapsible>
 						</div>
 					{/if}

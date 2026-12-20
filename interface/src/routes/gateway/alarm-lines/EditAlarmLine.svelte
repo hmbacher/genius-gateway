@@ -8,6 +8,8 @@
 	import { geniusDevices } from '$lib/stores/geniusDevices.svelte';
 	import { LINE_SETTING_CODES, detectorLineCodes, isValidLineCode, lineCodeText } from '$lib/genius/line';
 	import FieldError from '$lib/components/FieldError.svelte';
+	import ColorPicker from '$lib/components/ColorPicker.svelte';
+	import { LINE_COLORS, isColor } from '$lib/genius/lineColors';
 	import { inRange, hasLength } from '$lib/utils/validators';
 	import Cancel from '~icons/tabler/x';
 	import Save from '~icons/tabler/device-floppy';
@@ -80,7 +82,19 @@
 		existingAlarmLines.some((line) => line.id === alarmLine.id) && alarmLine.id !== _orgID
 	);
 	const nameError = $derived(!hasLength(alarmLine.name, minNameLength, maxNameLength));
-	const hasErrors = $derived(idRangeError || idExistsError || nameError);
+	// Colour: offered for a line the gateway has (it proposed one); a new line gets its colour from
+	// the gateway
+	const hasColor = isColor(alarmLine.color);
+	let color = $state(hasColor ? (alarmLine.color as string) : LINE_COLORS[0]);
+	let colorError = $state(false);
+	const takenColors = $derived(
+		Object.fromEntries(
+			existingAlarmLines
+				.filter((line) => line.id !== _orgID && isColor(line.color))
+				.map((line) => [(line.color as string).toLowerCase(), line.name])
+		)
+	);
+	const hasErrors = $derived(idRangeError || idExistsError || nameError || (hasColor && colorError));
 
 	/** For auto-discovered lines the ID is fixed and cannot be edited. Resolves to a human-readable
 	 *  source label when so (used for the lock hint), or null when the ID is freely editable. */
@@ -125,6 +139,7 @@
 				onsubmit={(e) => {
 					e.preventDefault();
 					applyLineSetting();
+					if (hasColor) alarmLine.color = color;
 					onSaveAlarmLine(alarmLine);
 				}}
 				novalidate
@@ -142,14 +157,18 @@
 								min={minID}
 								max={maxID}
 								required
-								disabled={discoveredVia !== null}
+								disabled={discoveredVia !== null || alarmLine.registered === true}
 								class=""
 								bind:value={alarmLine.id}
 								id="AlarmLineID"
 								use:focus
 							/>
 						</label>
-						{#if discoveredVia !== null}
+						{#if alarmLine.registered === true}
+							<label for="AlarmLineID" class="label">
+								<span class="text-wrap pl-1">The ID of a registered alarm line cannot be changed.</span>
+							</label>
+						{:else if discoveredVia !== null}
 							<label for="AlarmLineID" class="label">
 								<span class="text-wrap pl-1">
 									IDs of alarm lines discovered via {discoveredVia} cannot be changed.
@@ -157,7 +176,7 @@
 							</label>
 						{:else}
 							<FieldError show={idRangeError} message="The alarm line ID must be a valid number between {minID} and {maxID}." />
-							<FieldError show={idExistsError} message="This alarm line ID is already registered." />
+							<FieldError show={idExistsError} message="An alarm line with this ID is on the list already." />
 						{/if}
 					</div>
 					<div class="flex-1">
@@ -194,6 +213,23 @@
 							</span>
 						</label>
 					</div>
+					{#if hasColor}
+						<div class="flex-1">
+							<label class="label" for="AlarmLineColor">Colour</label>
+							<ColorPicker
+								id="AlarmLineColor"
+								bind:value={color}
+								bind:invalid={colorError}
+								swatches={LINE_COLORS}
+								taken={takenColors}
+							/>
+							<FieldError show={colorError} message="Please give the colour as #rrggbb." />
+						</div>
+					{:else}
+						<p class="text-base-content/60 pl-1 text-xs" data-testid="new-line-note">
+							A new alarm line is not registered yet: you are asked to adopt it next.
+						</p>
+					{/if}
 				</div>
 
 				<div class="divider my-2"></div>
