@@ -9,7 +9,7 @@
 	import { LINE_SETTING_CODES, detectorLineCodes, isValidLineCode, lineCodeText } from '$lib/genius/line';
 	import FieldError from '$lib/components/FieldError.svelte';
 	import ColorPicker from '$lib/components/ColorPicker.svelte';
-	import { LINE_COLORS, isColor } from '$lib/genius/lineColors';
+	import { LINE_COLORS, hardToSeeWarning, isColor } from '$lib/genius/lineColors';
 	import { inRange, hasLength } from '$lib/utils/validators';
 	import Cancel from '~icons/tabler/x';
 	import Save from '~icons/tabler/device-floppy';
@@ -222,6 +222,7 @@
 								bind:invalid={colorError}
 								swatches={LINE_COLORS}
 								taken={takenColors}
+								warn={hardToSeeWarning}
 							/>
 							<FieldError show={colorError} message="Please give the colour as #rrggbb." />
 						</div>

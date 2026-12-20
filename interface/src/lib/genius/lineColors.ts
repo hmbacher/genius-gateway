@@ -7,6 +7,8 @@
  * red of a fault and the amber of a weak spot.
  */
 
+import { contrast, isColor } from '$lib/utils/color';
+
 /** The table of the gateway (src/AlarmLinesService.h), in its order */
 export const LINE_COLORS = [
 	'#257de0', '#3fad1e', '#a30877', '#516000', '#6a37bf', '#04a19b', '#9e5cad', '#1746f4',
@@ -19,22 +21,7 @@ const DARK_GROUND = '#1c1c1c';
 /** Below this contrast to a ground a colour is hard to see on it (the table keeps 2.3) */
 const MIN_CONTRAST = 2;
 
-export function isColor(text: string | undefined | null): text is string {
-	return typeof text === 'string' && /^#[0-9a-f]{6}$/i.test(text);
-}
-
-function luminance(color: string): number {
-	const channel = (index: number) => {
-		const c = parseInt(color.slice(index, index + 2), 16) / 255;
-		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-	};
-	return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
-}
-
-export function contrast(a: string, b: string): number {
-	const [low, high] = [luminance(a), luminance(b)].sort((p, q) => p - q);
-	return (high + 0.05) / (low + 0.05);
-}
+export { isColor } from '$lib/utils/color';
 
 /** The designs a colour is hard to see in: 'light', 'dark' or both; empty if it is fine */
 export function hardToSee(color: string): ('light' | 'dark')[] {
@@ -43,4 +30,13 @@ export function hardToSee(color: string): ('light' | 'dark')[] {
 	if (contrast(color, LIGHT_GROUND) < MIN_CONTRAST) designs.push('light');
 	if (contrast(color, DARK_GROUND) < MIN_CONTRAST) designs.push('dark');
 	return designs;
+}
+
+/** What the colour picker says about a colour that is hard to see; empty if it is fine */
+export function hardToSeeWarning(color: string): string {
+	const designs = hardToSee(color);
+	if (designs.length === 0) return '';
+	return designs.length === 2
+		? 'Hard to see in the light and in the dark design.'
+		: `Hard to see in the ${designs[0]} design.`;
 }

@@ -3,7 +3,7 @@
 	 * Colour picker: a row of proposed colours, any other colour from the colour dialog of the
 	 * browser or as #rrggbb.
 	 */
-	import { contrast, hardToSee, isColor } from '$lib/genius/lineColors';
+	import { contrast, isColor } from '$lib/utils/color';
 	import Check from '~icons/tabler/check';
 	import Palette from '~icons/tabler/palette';
 
@@ -17,9 +17,18 @@
 		id?: string;
 		/** The value is no colour */
 		invalid?: boolean;
+		/** What to say about a colour that is taken, but better not used; empty for nothing */
+		warn?: (color: string) => string;
 	}
 
-	let { value = $bindable(), swatches, taken = {}, id = 'color-picker', invalid = $bindable(false) }: Props = $props();
+	let {
+		value = $bindable(),
+		swatches,
+		taken = {},
+		id = 'color-picker',
+		invalid = $bindable(false),
+		warn
+	}: Props = $props();
 
 	let text = $state(value);
 	$effect(() => {
@@ -42,13 +51,7 @@
 	const current = $derived(isColor(value) ? value.toLowerCase() : '');
 	/** White or black, whichever reads better on the colour */
 	const ink = (color: string) => (!isColor(color) || contrast(color, '#ffffff') >= 3 ? 'text-white' : 'text-black');
-	const warning = $derived.by(() => {
-		const designs = hardToSee(current);
-		if (designs.length === 0) return '';
-		return designs.length === 2
-			? 'Hard to see in the light and in the dark design.'
-			: `Hard to see in the ${designs[0]} design.`;
-	});
+	const warning = $derived(current && warn ? warn(current) : '');
 </script>
 
 <div class="flex flex-col gap-3 pt-1" data-testid="color-picker">
