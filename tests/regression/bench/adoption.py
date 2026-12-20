@@ -59,9 +59,31 @@ def adopt(gateway, simulator, line_id, starter=STARTER, code=0x03, mode=sim.LINE
 
 
 def register(gateway, simulator, lines, **kw):
-    """Store the alarm lines and adopt every made-up one that is not registered. Returns the list of the gateway."""
+    """Store the alarm lines and adopt every made-up one that is not registered - the lines a test needs as
+    lines of the gateway. A line whose smoke detectors do not tell its line setting takes it from the packet
+    that proves the adoption; the line setting the caller asked for is stored again afterwards.
+    Returns the list of the gateway."""
     gateway.set_lines(lines)
+    adopted = False
     for line in gateway.lines():
         if testdata.is_test_line(line["id"]) and not line.get("registered"):
             adopt(gateway, simulator, line["id"], **kw)
+            adopted = True
+    if adopted:
+        wanted = {line["id"]: (line.get("lineCodeSource", 0), line.get("lineCode")) for line in lines}
+        found = gateway.lines()
+        if any(line["id"] in wanted and (line.get("lineCodeSource", 0), line.get("lineCode")) != wanted[line["id"]]
+               for line in found):
+            gateway.set_lines([_with_setting(line, wanted.get(line["id"])) for line in found])
     return gateway.lines()
+
+
+def _with_setting(line, setting):
+    if setting is None:
+        return line
+    source, code = setting
+    line = {k: v for k, v in line.items() if k != "lineCode"}
+    line["lineCodeSource"] = source
+    if code is not None:
+        line["lineCode"] = code
+    return line

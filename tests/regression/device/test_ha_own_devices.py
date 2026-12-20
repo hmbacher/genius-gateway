@@ -57,7 +57,7 @@ def foreign_config(sub, node):
 
 
 @pytest.fixture(scope="module")
-def bench(dev_gg, broker, ha_or_none):
+def bench(dev_gg, broker, ha_or_none, register_lines):
     """Dev-GG with its discovery below gg-test/, a made-up smoke detector and a made-up alarm line. Afterwards
     the made-up data is removed, the settings are put back and gg-test/ is emptied."""
     settings = dev_gg.get(HA_SETTINGS)
@@ -66,7 +66,7 @@ def bench(dev_gg, broker, ha_or_none):
     mac = dev_gg.mac_id
     lines = dev_gg.lines()
     if not any(line["id"] == LINE for line in lines):
-        dev_gg.set_lines(lines + [testdata.alarm_line(LINE_NAME, LINE)])
+        register_lines(lines + [testdata.alarm_line(LINE_NAME, LINE)])
     dev_gg.post(HA_SETTINGS, dict(settings, discovery_prefix=PREFIX))
     dev_gg.put_device(testdata.detector(DEVICE, LOCATION, line_id=LINE))
     gateway = wait(lambda: configs_of(broker, PREFIX, "genius-gateway-" + mac))

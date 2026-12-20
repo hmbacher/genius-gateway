@@ -157,10 +157,10 @@ def test_old_module_learns_from_a_forwarded_copy(dev_gg, simulator, more_modules
 
 
 @pytest.fixture(scope="module")
-def lines(made_up, dev_gg):
+def lines(made_up, dev_gg, register_lines):
     made_up(testdata.detector(PRO_X, "Regression Pro X Learns", line_id=LINE_OF_PRO_X))
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression: no detectors", LINE_NO_DETECTORS),
-                                       testdata.alarm_line("Regression: Pro X learns", LINE_OF_PRO_X)])
+    register_lines(dev_gg.lines() + [testdata.alarm_line("Regression: no detectors", LINE_NO_DETECTORS),
+                                     testdata.alarm_line("Regression: Pro X learns", LINE_OF_PRO_X)])
     time.sleep(2)
 
 

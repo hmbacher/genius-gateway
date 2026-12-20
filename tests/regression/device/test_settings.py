@@ -73,19 +73,33 @@ def test_invalid_discovery_prefix_is_refused(dev_gg, prefix):
 GATEWAY_SETTINGS = "/rest/gateway-settings"
 
 
-@pytest.mark.parametrize("key", ["alert_on_unknown_detectors", "add_alarm_line_from_commissioning_packet",
-                                 "add_alarm_line_from_alarm_packet", "add_alarm_line_from_line_test_packet"])
-def test_gateway_setting_alone_changes_only_itself(dev_gg, key):
-    """Up to v1.6.2 a field left out fell back to its default: a POST of one setting switched the others on."""
+REMOVED_WITH_1_8_0 = ["add_alarm_line_from_commissioning_packet", "add_alarm_line_from_alarm_packet",
+                      "add_alarm_line_from_line_test_packet"]
+
+
+def test_gateway_settings_no_longer_add_alarm_lines(dev_gg):
+    """Up to v1.7.0 three switches made a line the gateway heard in a packet a line of its own. They are gone:
+    a line becomes one of the gateway by adoption only. A request that still names them changes what is left."""
     found = dev_gg.get(GATEWAY_SETTINGS)
+    assert list(found) == ["alert_on_unknown_detectors"]
+    changed = {"alert_on_unknown_detectors": not found["alert_on_unknown_detectors"]}
     try:
-        others_off = {k: False for k in found}
-        dev_gg.post(GATEWAY_SETTINGS, others_off)
-        dev_gg.post(GATEWAY_SETTINGS, {key: True})
-        assert dev_gg.get(GATEWAY_SETTINGS) == dict(others_off, **{key: True})
+        dev_gg.post(GATEWAY_SETTINGS, dict(changed, **{key: True for key in REMOVED_WITH_1_8_0}))
+        assert dev_gg.get(GATEWAY_SETTINGS) == changed
     finally:
         dev_gg.post(GATEWAY_SETTINGS, found)
     assert dev_gg.get(GATEWAY_SETTINGS) == found
+
+
+def test_empty_gateway_settings_change_nothing(dev_gg):
+    """Up to v1.6.2 a field left out fell back to its default."""
+    found = dev_gg.get(GATEWAY_SETTINGS)
+    try:
+        dev_gg.post(GATEWAY_SETTINGS, {"alert_on_unknown_detectors": not found["alert_on_unknown_detectors"]})
+        dev_gg.post(GATEWAY_SETTINGS, {})
+        assert dev_gg.get(GATEWAY_SETTINGS) == {"alert_on_unknown_detectors": not found["alert_on_unknown_detectors"]}
+    finally:
+        dev_gg.post(GATEWAY_SETTINGS, found)
 
 
 # -- report settings ---------------------------------------------------------------------------------------

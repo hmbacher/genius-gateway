@@ -25,8 +25,8 @@ def _expand(topic, config):
 
 
 @pytest.fixture(scope="module")
-def made_up(dev_gg, ha):
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression availability", LINE)])
+def made_up(dev_gg, ha, register_lines):
+    register_lines(dev_gg.lines() + [testdata.alarm_line("Regression availability", LINE)])
     time.sleep(2)
     dev_gg.put_device(testdata.detector(DEVICE, LOCATION, line_id=LINE))
     time.sleep(8)  # published by the HA publish task

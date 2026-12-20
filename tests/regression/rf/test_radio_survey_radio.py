@@ -88,13 +88,13 @@ def answers_during_a_test(simulator):
 
 
 @pytest.fixture(scope="module")
-def line(dev_gg, made_up):
+def line(dev_gg, made_up, register_lines):
     """Two registered made-up smoke detectors and their made-up alarm line."""
     assert made_up_in_survey(dev_gg) == [], "made-up radio modules left in the survey by an earlier test"
     assert not any(line["id"] == NEW_LINE for line in dev_gg.lines())
     made_up(testdata.detector(ONE, "Regression Survey One", line_id=LINE))
     made_up(testdata.detector(TWO, "Regression Survey Two", line_id=LINE))
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression Survey", LINE, code=CODE)])
+    register_lines(dev_gg.lines() + [testdata.alarm_line("Regression Survey", LINE, code=CODE)])
     time.sleep(2)
     yield LINE
     if dev_gg.get(SURVEY)["discovery"]["step"] in ("probe", "choose", "lines", "alarm-wait"):

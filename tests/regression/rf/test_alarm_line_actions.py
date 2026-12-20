@@ -30,12 +30,12 @@ TX_TASK_TROUBLE = ("not handed over to the transmitter task", "Transmitter task 
 
 
 @pytest.fixture(scope="module")
-def line(dev_gg, broker, ha_or_none):
+def line(dev_gg, broker, ha_or_none, register_lines):
     """The made-up alarm line, its discovery and state topics on the broker, the event stream."""
     with broker.watch("homeassistant/+/%s/#" % haid.line(LINE),
                       "homeassistant/genius-gateway-%s/genius-alarmline-%d/#" % (dev_gg.mac_id, LINE)) as watch, \
             EventStream(dev_gg, "alarm-line-action-started", "alarm-line-action-finished") as events:
-        dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression Actions", LINE)])
+        register_lines(dev_gg.lines() + [testdata.alarm_line("Regression Actions", LINE)])
         assert watch.wait_suffix("/linetest-stop/config", timeout=20) is not None, "the line is announced"
         time.sleep(2)
         yield watch, events

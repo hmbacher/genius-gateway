@@ -212,11 +212,16 @@ def test_edited_detector_changes_one_topic(tree, watch, dev_gg):
     assert sorted(stable(relative(watch, tree.root, t0))) == ["devices/%d/location" % DEVICE_ID]
 
 
-def test_renamed_alarm_line_changes_one_topic(tree, watch, dev_gg):
+def test_renamed_alarm_line_changes_one_topic(tree, watch, dev_gg, register_lines):
     name_topic = "%s/lines/%d/name" % (tree.root, testdata.TEST_LINE)
     t0 = time.time()
     dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression line")])
-    assert watch.wait(name_topic, "Regression line", since=t0) is not None, "the line gets its name"
+    time.sleep(4)
+    assert not [m for m in watch.since(t0) if m.topic == name_topic and m.payload], \
+        "a line that is not registered has no name in the tree"
+    register_lines(dev_gg.lines())
+    assert watch.wait(name_topic, "Regression line", since=t0, timeout=30) is not None, \
+        "the adopted line gets its name"
     time.sleep(3)
 
     t0 = time.time()

@@ -82,7 +82,7 @@ def test_gateway_settings_cannot_be_changed_over_the_event_stream(request, dev_g
     over REST. Up to v1.6.1 any signed-in client changed them by sending the event. A harmless switch is
     tried, and put back if it moved."""
     found = dev_gg.get("/rest/gateway-settings")
-    key = "add_alarm_line_from_line_test_packet"
+    key = "alert_on_unknown_detectors"
     try:
         with EventStream(request.getfixturevalue(who), "gateway-settings") as stream:
             reported = stream.wait("gateway-settings", timeout=5)

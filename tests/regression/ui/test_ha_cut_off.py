@@ -77,7 +77,7 @@ def clear_leftovers(broker, dev_gg):
 
 
 @pytest.fixture(scope="module")
-def made_up(webui, admin, dev_gg, broker, ha_or_none):
+def made_up(webui, admin, dev_gg, broker, ha_or_none, register_lines):
     """Made-up smoke detectors and alarm lines on a Dev-GG that is connected and announces to Home Assistant."""
     if not connected(dev_gg):
         pytest.skip("Dev-GG is not connected to MQTT")
@@ -91,7 +91,7 @@ def made_up(webui, admin, dev_gg, broker, ha_or_none):
     for device_id, location in LOCATIONS.items():
         dev_gg.put_device(testdata.detector(device_id, location))
         time.sleep(1)
-    dev_gg.set_lines(lines + [testdata.alarm_line(name, line_id) for line_id, name in LINE_NAMES.items()])
+    register_lines(lines + [testdata.alarm_line(name, line_id) for line_id, name in LINE_NAMES.items()])
     time.sleep(10)  # announced to Home Assistant
     form = mqtt_form(webui, admin)
     state = {"host": Secret(admin.locator(HOST).input_value()), "lines": lines}

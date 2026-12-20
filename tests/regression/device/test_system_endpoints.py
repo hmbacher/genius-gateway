@@ -19,7 +19,7 @@ pytestmark = pytest.mark.device
 
 FEATURES = {"security": "FT_SECURITY", "mqtt": "FT_MQTT", "ntp": "FT_NTP", "upload_firmware": "FT_UPLOAD_FIRMWARE",
             "download_firmware": "FT_DOWNLOAD_FIRMWARE", "sleep": "FT_SLEEP", "battery": "FT_BATTERY",
-            "analytics": "FT_ANALYTICS", "coredump": "FT_COREDUMP", "allow_broadcast": "FT_ALLOW_BROADCAST"}
+            "analytics": "FT_ANALYTICS", "coredump": "FT_COREDUMP"}
 
 
 def _version_tuple(version):
@@ -58,6 +58,7 @@ def test_features_match_the_build(anonymous_gg):
     for key, flag in FEATURES.items():
         assert features[key] is flags[flag], key
     assert features["event_use_json"] is False, "events are MessagePack"
+    assert "allow_broadcast" not in features, "the broadcast alarm line went with v1.8.0"
 
 
 # -- release check -----------------------------------------------------------------------------------------

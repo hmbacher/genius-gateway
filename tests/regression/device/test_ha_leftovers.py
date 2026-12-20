@@ -82,13 +82,13 @@ def ha_settings(dev_gg, broker):
 
 
 @pytest.fixture
-def made_up(dev_gg, ha_or_none):
-    """A made-up smoke detector and a made-up alarm line on Dev-GG: with an empty list the gateway clears
-    nothing, as it cannot tell an emptied list from a lost one."""
+def made_up(dev_gg, ha_or_none, register_lines):
+    """A made-up smoke detector and a made-up alarm line of the gateway on Dev-GG: with an empty list the
+    gateway clears nothing, as it cannot tell an emptied list from a lost one."""
     dev_gg.put_device(testdata.detector(KNOWN_DEVICE, "Regression leftovers", line_id=KNOWN_LINE))
     lines = dev_gg.lines()
     if not any(line["id"] == KNOWN_LINE for line in lines):
-        dev_gg.set_lines(lines + [testdata.alarm_line("Regression leftovers", KNOWN_LINE)])
+        register_lines(lines + [testdata.alarm_line("Regression leftovers", KNOWN_LINE)])
     yield
     remove_test_data(dev_gg, ha_or_none, ["Regression leftovers"])
 

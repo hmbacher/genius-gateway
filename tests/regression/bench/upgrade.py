@@ -172,10 +172,17 @@ class UpgradeRun:
         blank = os.path.join(self.work_dir, "upgrade-blank-otadata.bin")
         with open(blank, "wb") as f:
             f.write(b"\xff" * otadata.size)  # no OTA slot selected: the device starts app0
+        # What a newer firmware noted outside the file system must not be there either: a gateway that never
+        # ran the firmware under test has no note that its alarm lines were taken over as registered (v1.8.0)
+        nvs = next(p for p in self.partitions if p.name == "nvs")
+        blank_nvs = os.path.join(self.work_dir, "upgrade-blank-nvs.bin")
+        with open(blank_nvs, "wb") as f:
+            f.write(b"\xff" * nvs.size)
         self.serial.write(fs.offset, fs_path, after="no-reset")
         self.serial.write(otadata.offset, blank, after="no-reset")
+        self.serial.write(nvs.offset, blank_nvs, after="no-reset")
         self.serial.write(app0.offset, binary)
-        self._note("old release and a minimal file system written")
+        self._note("old release, a minimal file system and an empty NVS written")
 
     # -- the device over the network -------------------------------------------------------------
 

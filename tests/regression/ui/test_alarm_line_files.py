@@ -1,6 +1,7 @@
 """Export and import of the alarm lines on the Alarm Lines page. An import replaces all lines - the page asks
-first and names the lines that go: the tests only run while Dev-GG has made-up lines only. The lines found are
-put back. Nothing is transmitted.
+first and names the lines that go and the ones that will have to be adopted: the tests only run while Dev-GG has
+made-up lines only. The lines found are put back. The first made-up line is adopted (the simulator starts a
+line test, Dev-GG sends its stop): a file does not make a line one of the gateway, and takes none away.
 """
 import json
 import time
@@ -17,11 +18,12 @@ ONE, TWO, THREE = 0x7E57A1A9, 0x7E57A1AA, 0x7E57A1AB
 
 
 @pytest.fixture(scope="module")
-def found(webui, dev_gg):
+def found(webui, dev_gg, register_lines):
     lines = dev_gg.lines()
     if any(not testdata.is_test_line(line["id"]) for line in lines):
         pytest.skip("Dev-GG has real alarm lines - an import would replace them")
-    dev_gg.set_lines([testdata.alarm_line("Regression File One", ONE), testdata.alarm_line("Regression File Two", TWO)])
+    register_lines([testdata.alarm_line("Regression File One", ONE)])
+    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression File Two", TWO)])
     time.sleep(1)
     yield lines
     webui.close()
@@ -70,7 +72,9 @@ def test_import_asks_first_and_names_what_goes(webui, admin, dev_gg, found, tmp_
     assert "The file holds 2 alarm lines. They replace the 2 alarm lines of the gateway." in text
     assert "Removed - not in the file: Regression File Two (%d)" % TWO in text
     assert "Renamed: Regression File One \u2192 Regression File One renamed (%d)" % ONE in text
-    assert "Regression File Three" not in text, "a line that only comes in is not listed"
+    assert "Not registered - to be adopted before the gateway sends for them: Regression File Three (%d)" % THREE \
+        in text, "a line of the file that is not one of the gateway is named"
+    assert text.count("Regression File One renamed") == 1, "the registered line of the file is not among them"
     dialog.get_by_role("button", name="Abort", exact=True).click()
     admin.wait_for_timeout(2000)
     assert dev_gg.lines() == before, "aborted: nothing changed"
@@ -84,6 +88,9 @@ def test_import_replaces_the_lines(webui, admin, dev_gg, found, tmp_path_factory
     dialog.get_by_role("button", name="Replace", exact=True).click()
     admin.get_by_text("Alarm lines imported.").wait_for(timeout=10000)
     assert summary(dev_gg.lines()) == summary(REPLACEMENT["lines"]), "TWO is gone, THREE is new"
+    registered = {x["id"]: x["registered"] for x in dev_gg.lines()}
+    assert registered == {ONE: True, THREE: False}, "ONE stays a line of the gateway, the file registers nothing"
+    admin.locator("[data-testid=not-registered-line][data-line-id='%d']" % THREE).wait_for(timeout=10000)
 
 
 def test_import_that_removes_nothing_says_so(webui, admin, dev_gg, found, tmp_path_factory):

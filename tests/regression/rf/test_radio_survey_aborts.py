@@ -133,12 +133,12 @@ def other_line():
 
 
 @pytest.fixture(scope="module")
-def lines(dev_gg, made_up):
+def lines(dev_gg, made_up, register_lines):
     """Two made-up alarm lines: LINE with a registered made-up smoke detector, OTHER_LINE without."""
     assert made_up_in_survey(dev_gg) == [], "made-up radio modules left in the survey by an earlier test"
     made_up(testdata.detector(ALARMING, "Regression Aborts", line_id=LINE))
     line = testdata.alarm_line("Regression Aborts", LINE, source=testdata.LINE_BY_HAND, code=CODE)
-    dev_gg.set_lines(dev_gg.lines() + [line, other_line()])
+    register_lines(dev_gg.lines() + [line, other_line()])
     time.sleep(2)
     yield
     forget_made_up_modules(dev_gg)
@@ -300,29 +300,27 @@ def test_radio_switched_off_in_a_line_test_leaves_it_open(dev_gg, case):
     end_open_test(dev_gg, LINE)
 
 
-def test_line_deleted_during_the_discovery_is_tested_with_its_line_setting(dev_gg, case):
-    """The gateway does not have the line any more when its turn comes: it is tested with the line setting it had
-    at the start - and it is not registered again."""
+def test_line_deleted_during_the_discovery_is_not_tested(dev_gg, case, register_lines):
+    """The gateway does not have the line any more when its turn comes: nothing is sent for it - a line test is
+    only started for a registered alarm line - and it is not registered again."""
     events = case
     t = start(dev_gg, [LINE, OTHER_LINE])
     line_test_runs(events, t)
     dev_gg.set_lines([line for line in dev_gg.lines() if line["id"] != OTHER_LINE])
     try:
-        second = line_test_runs(events, t, index=1)
-        assert second.data["discovery"]["lines"][1]["started"] is True
-        assert dev_gg.post(CANCEL) == {"success": True}
-        last = final(events, since=t, timeout=20)
+        last = final(events, since=t, timeout=LISTEN_S + 60)
         assert last is not None
         d = last.data["discovery"]
-        assert d["step"] == "cancelled"
-        tested = d["lines"][1]
-        assert (tested["line"], tested["code"], tested["step"]) == (OTHER_LINE, OTHER_CODE, "stopped")
-        assert tested["endSent"] is True, "ended with its line setting as well"
+        skipped = d["lines"][1]
+        assert (skipped["line"], skipped["step"]) == (OTHER_LINE, "failed")
+        assert skipped["started"] is False and skipped["reason"] == "The alarm line is not registered any more."
         assert not any(line["id"] == OTHER_LINE for line in dev_gg.lines()), "not registered again"
         assert "openTest" not in survey(dev_gg)
     finally:
         if not any(line["id"] == OTHER_LINE for line in dev_gg.lines()):
-            dev_gg.set_lines(dev_gg.lines() + [other_line()])
+            dev_gg.request("POST", CANCEL)  # no adoption while a discovery runs
+            time.sleep(SENDING_S + 1)
+            register_lines(dev_gg.lines() + [other_line()])
 
 
 # -- Waiting for the end of an alarm --------------------------------------------------------------------------------

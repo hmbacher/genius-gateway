@@ -1,6 +1,7 @@
-"""While the radio is switched off the web interface does not offer what would be sent over it: line test,
-fire alarm and commissioning of an alarm line, and finding smoke detectors over the radio. The buttons are there, but disabled -
-the banner below the top bar says why. Nothing is transmitted.
+"""While the radio is switched off the web interface does not offer what would be sent over it or needs it:
+line test, fire alarm and commissioning of an alarm line, the adoption of a line that is not registered, and
+finding smoke detectors over the radio. The buttons are there, but disabled - the banner below the top bar says
+why. The made-up alarm line is adopted first (the simulator starts a line test, Dev-GG sends its stop).
 """
 import pytest
 
@@ -10,17 +11,19 @@ pytestmark = pytest.mark.ui
 
 RADIO, STATUS = "/rest/cc1101/radio", "/rest/cc1101/status"
 BANNER = "[data-radio-off]"
-LINE = testdata.TEST_LINE + 0x0D
+LINE, HEARD = testdata.TEST_LINE + 0x0D, testdata.TEST_LINE + 0x0C
 NAME = "Regression radio off"
-SENT = ["Start commissioning", "Start line test", "Trigger fire alarm", "Stop fire alarm"]
-NOT_SENT = ["Edit alarm line", "Delete alarm line"]
+SENT = ["Start commissioning", "Start line test", "Trigger fire alarm", "Stop fire alarm", "Adopt alarm line"]
+NOT_SENT = ["Edit alarm line", "Delete alarm line", "Forget alarm line"]
 FIND = "button[aria-label='Find smoke detectors']"
 
 
 @pytest.fixture(scope="module", autouse=True)
-def line(dev_gg):
+def line(dev_gg, register_lines):
+    """A made-up line of the gateway and one that is only listed."""
     found = dev_gg.lines()
-    dev_gg.set_lines(found + [testdata.alarm_line(NAME, LINE)])
+    register_lines(found + [testdata.alarm_line(NAME, LINE)])
+    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression radio off, heard", HEARD)])
     yield
     dev_gg.post(RADIO, {"on": True})
     dev_gg.set_lines(found)

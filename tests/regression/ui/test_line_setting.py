@@ -80,10 +80,10 @@ READ_BADGES = r"""() => [...document.querySelectorAll('[data-testid=detector-lin
 
 
 @pytest.fixture(scope="module")
-def lines_and_detectors(webui, dev_gg, ha_or_none):
+def lines_and_detectors(webui, dev_gg, ha_or_none, register_lines):
     remove_test_data(dev_gg, ha_or_none)
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line(name, line_id, source, code)
-                                       for line_id, name, source, code in LINES])
+    register_lines(dev_gg.lines() + [testdata.alarm_line(name, line_id, source, code)
+                                     for line_id, name, source, code in LINES])
     time.sleep(1)
     for device_id, location, line_id, model, position, manual in DETECTORS:
         if position:

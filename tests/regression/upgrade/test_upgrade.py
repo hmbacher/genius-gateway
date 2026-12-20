@@ -103,8 +103,19 @@ def test_alarm_lines_survive(upgrade):
         [(line["id"], line["name"], line["acquisition"], line.get("lineCodeSource", 0)) for line in old]
 
 
+def test_alarm_lines_of_the_old_release_are_taken_over_as_registered(upgrade):
+    """From v1.8.0 on a line becomes one of the gateway by adoption. The lines a gateway has at the update are
+    its lines already: they stay registered, with their actions and their entities, and each gets a colour."""
+    new = upgrade.new_state["lines"]["lines"]
+    assert new and all(line["registered"] is True for line in new)
+    colours = [line["color"] for line in new]
+    assert all(re.match(r"^#[0-9a-f]{6}$", c) for c in colours) and len(set(colours)) == len(colours)
+
+
 def test_settings_survive(upgrade):
-    assert upgrade.new_state["gateway-settings"] == OLD_GATEWAY_SETTINGS
+    """The three settings that added alarm lines from packets went with v1.8.0."""
+    assert upgrade.new_state["gateway-settings"] == \
+        {"alert_on_unknown_detectors": OLD_GATEWAY_SETTINGS["alert_on_unknown_detectors"]}
     for name in ("haSettings", "alarm-publishing"):
         old, new = upgrade.old_state[name], upgrade.new_state[name]
         assert {key: new[key] for key in old} == old, name
@@ -166,6 +177,16 @@ def own_configs(upgrade, retained):
     pattern = re.compile(r"/genius-gateway-[0-9a-f-]*%s/" % upgrade.mac)
     return {topic[len(DISCOVERY_PREFIX):]: json.loads(payload) for topic, payload in retained.items()
             if topic.endswith("/config") and pattern.search(topic)}
+
+
+def test_switches_of_the_removed_settings_leave_home_assistant(upgrade):
+    """The old release announced a switch for each of the three settings that are gone: nothing of them is
+    left on the broker, so Home Assistant removes the entities."""
+    gone = ("line_commissioning", "line_alarm", "line_test")
+    old, new = own_configs(upgrade, upgrade.old_retained), own_configs(upgrade, upgrade.new_retained)
+    assert [t for t in old if t.endswith(tuple("/%s/config" % s for s in gone))], "the old release announced them"
+    assert [t for t in new if t.endswith(tuple("/%s/config" % s for s in gone))] == []
+    assert [t for t in new if t.endswith("/alert_unknown/config")], "the switch that stays is announced"
 
 
 @pytest.mark.starts(before="1.6.1")

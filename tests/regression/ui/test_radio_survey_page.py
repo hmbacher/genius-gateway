@@ -64,12 +64,12 @@ def put_back(gg, found):
 
 
 @pytest.fixture(scope="module")
-def detectors(webui, dev_gg, ha_or_none):
+def detectors(webui, dev_gg, ha_or_none, register_lines):
     remove_test_data(dev_gg, ha_or_none)
     found = dev_gg.get(SURVEY)
     dev_gg.post(POSITIONS, {"reset": True, "locked": False})  # the rings, whatever Dev-GG had
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression Survey House", LINE_A),
-                                       testdata.alarm_line("Regression Survey Annex", LINE_B)])
+    register_lines(dev_gg.lines() + [testdata.alarm_line("Regression Survey House", LINE_A),
+                                     testdata.alarm_line("Regression Survey Annex", LINE_B)])
     time.sleep(1)
     for device_id, location, line_id in DETECTORS:
         dev_gg.put_device(testdata.detector(device_id, location, line_id=line_id))

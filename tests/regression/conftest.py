@@ -11,6 +11,7 @@ from bench import haid, testdata
 from bench.broker import Broker
 from bench.cleanup import leftovers_of_made_up_devices, remove_test_data
 from bench.env import REPO_ROOT, BenchEnv, find_env_file
+from bench import adoption
 from bench.gateway import Gateway
 from bench.guard import BenchError, ProdRadio, check_device_under_test, radio_tests_allowed
 from bench.homeassistant import HomeAssistant
@@ -79,6 +80,11 @@ def pytest_collection_modifyitems(config, items):
     """The quick profile leaves out the radio stage, the upgrade stage and the slow tests. The safety rules
     and the bench checks run first - a run on a bench that is not ready stops early - and the check that
     nothing was left behind runs last."""
+    # A test that sends frames is a radio test wherever its file is: a registered alarm line needs the
+    # adoption, and the adoption needs the start of a test on the air
+    for item in items:
+        if "simulator" in getattr(item, "fixturenames", ()) and item.get_closest_marker("rf") is None:
+            item.add_marker(pytest.mark.rf)
     if config.getoption("--profile") == "quick" and not config.getoption("--release"):
         left_out = [item for item in items if any(item.get_closest_marker(m) for m in QUICK_LEAVES_OUT)]
         if left_out:
@@ -283,6 +289,14 @@ def simulator(bench_env, _radio_gate, pytestconfig):
     sim.remember()
     yield sim
     sim.restore()
+
+
+@pytest.fixture(scope="session")
+def register_lines(dev_gg, simulator):
+    """register_lines(lines): store the alarm lines on Dev-GG and adopt the made-up ones among them that are not
+    registered - the simulator sends the start of a line test for each. A test that needs an alarm line of the
+    gateway (actions, Home Assistant, the list of the page) gets it this way; it is a radio test then."""
+    return lambda lines, **kw: adoption.register(dev_gg, simulator, lines, **kw)
 
 
 @pytest.fixture(scope="session")

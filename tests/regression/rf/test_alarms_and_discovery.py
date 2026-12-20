@@ -1,6 +1,6 @@
 """Alarms and faults over the air as other systems see them - the simple alarm and fault topics, the event
 stream, Home Assistant - ending alarms with a blocking time, and what the gateway registers by itself:
-detectors it does not know and alarm lines it has not heard of.
+detectors it does not know. An alarm line it has not heard of is listed, as a line that is not registered.
 
 Simple alarm and fault publishing run below gg-test/ during these tests; the settings are put back.
 """
@@ -19,7 +19,7 @@ DEVICE = 900251             # registered, FM Pro X, on the made-up line
 OTHER = 900256              # registered as well: not alarming when the alarms are ended
 UNKNOWN_ON, UNKNOWN_OFF, UNKNOWN_STATUS = 900252, 900253, 900254  # never registered by the test
 ON_NEW_LINE = 900255        # registered, on an alarm line the gateway does not list
-NEW_LINE, NEW_LINE_OFF = testdata.TEST_LINE + 0x1E, testdata.TEST_LINE + 0x1D
+NEW_LINE = testdata.TEST_LINE + 0x1E
 ALARM_TOPIC, FAULT_TOPIC = "gg-test/alarm", "gg-test/fault"
 PUBLISHING, GATEWAY_SETTINGS = "/rest/alarm-publishing", "/rest/gateway-settings"
 EVENTS = ("alarm", "device-status", "rem-alarm-block-time", "new-alarm-line")
@@ -28,13 +28,13 @@ ALARM_ENTRY, ENDED_BY_DETECTOR, ENDED_BY_HAND = 5, 0, 1  # activity log
 
 
 @pytest.fixture(scope="module")
-def bench(dev_gg, broker, made_up, ha_or_none):
+def bench(dev_gg, broker, made_up, ha_or_none, register_lines):
     """Two detectors, the made-up line, publishing below gg-test/, a watch on the topics and the event stream."""
     found_publishing, found_settings = dev_gg.get(PUBLISHING), dev_gg.get(GATEWAY_SETTINGS)
     made_up(testdata.detector(DEVICE, "Regression Alarms"))
     made_up(testdata.detector(OTHER, "Regression Alarms Other"))
     made_up(testdata.detector(ON_NEW_LINE, "Regression New Line", line_id=NEW_LINE))
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression alarms")])
+    register_lines(dev_gg.lines() + [testdata.alarm_line("Regression alarms")])
     with broker.watch("gg-test/#") as watch, EventStream(dev_gg, *EVENTS) as events:
         time.sleep(1)
         dev_gg.post(PUBLISHING, dict(found_publishing, alarmEnabled=True, alarmTopic=ALARM_TOPIC,
@@ -289,30 +289,19 @@ def test_status_change_of_an_unknown_detector_registers_nothing(bench, dev_gg, s
 # -- alarm lines the gateway has not heard of -------------------------------------------------------------------
 
 
-def test_alarm_on_an_unknown_line_adds_the_line(bench, dev_gg, simulator):
-    set_gateway(dev_gg, add_alarm_line_from_alarm_packet=True)
+def test_alarm_on_an_unknown_line_lists_the_line(bench, dev_gg, simulator):
     sent = simulator.send(sim.status_change(ON_NEW_LINE, set_mask=sim.ALARM, line=NEW_LINE, code=testdata.line_code("C", 6)),
                           "Alarm on a line the gateway does not list")
     line = wait_for(lambda: next((x for x in dev_gg.lines() if x["id"] == NEW_LINE), None), timeout=10)
-    assert line, "the alarm line is added"
-    assert line["name"] == "%d (automatically added)" % NEW_LINE
+    assert line, "the alarm line is listed"
+    assert line["name"] == "Line %d" % NEW_LINE
+    assert line["registered"] is False, "heard, not one of the gateway"
     assert line["acquisition"] == ACQUISITION_PACKET
     assert (line["lineCodeSource"], line["lineCode"]) == (testdata.LINE_FROM_PACKET, testdata.line_code("C", 6))
     assert bench["events"].wait("new-alarm-line", lambda d: d.get("newAlarmLineId") == NEW_LINE, since=sent),         "event new-alarm-line (the firmware sends the ID only)"
     time.sleep(3)
     simulator.send(sim.status_change(ON_NEW_LINE, cleared_mask=sim.ALARM, line=NEW_LINE, code=testdata.line_code("C", 6)),
                    "Alarm stop on the new line", settle=4)
-
-
-def test_alarm_on_an_unknown_line_adds_nothing_when_switched_off(bench, dev_gg, simulator):
-    set_gateway(dev_gg, add_alarm_line_from_alarm_packet=False)
-    dev_gg.put_device(testdata.detector(ON_NEW_LINE, "Regression New Line", line_id=NEW_LINE_OFF))
-    time.sleep(1)
-    simulator.send(sim.status_change(ON_NEW_LINE, set_mask=sim.ALARM, line=NEW_LINE_OFF), "Alarm, line not added (off)",
-                   settle=6)
-    assert NEW_LINE_OFF not in [x["id"] for x in dev_gg.lines()]
-    simulator.send(sim.status_change(ON_NEW_LINE, cleared_mask=sim.ALARM, line=NEW_LINE_OFF), "Alarm stop (off)", settle=4)
-    set_gateway(dev_gg, add_alarm_line_from_alarm_packet=True)
 
 
 # -- last: what crashes the gateway -------------------------------------------------------------------------
