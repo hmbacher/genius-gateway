@@ -493,11 +493,27 @@
 		);
 	}
 
+	/**
+	 * A file holds the alarm lines of a gateway - the registered ones - and replaces them. The lines
+	 * the gateway only lists are no part of that: they are not in a file it writes, and they stay
+	 * when a file is loaded.
+	 */
+	function linesForFile(): AlarmLines {
+		return { ...alarmLines, lines: alarmLines.lines.filter((line) => line.registered) };
+	}
+
 	/** Replace the alarm lines of the gateway by those of a file. */
 	async function importAlarmLines(fromFile: AlarmLines, removed: string[] = [], warned = false) {
-		const ok = await postAlarmLines(fromFile, { suppressNotifications: true, removed, warned });
+		const inFile = new Set(fromFile.lines.map((line) => line.id >>> 0));
+		const listed = alarmLines.lines.filter((line) => !line.registered && !inFile.has(line.id >>> 0));
+		const ok = await postAlarmLines(
+			{ ...fromFile, lines: [...fromFile.lines, ...listed] },
+			{ suppressNotifications: true, removed, warned }
+		);
 		if (ok) {
-			const toAdopt = alarmLines.lines.filter((line) => !line.registered).length;
+			const toAdopt = alarmLines.lines.filter(
+				(line) => !line.registered && inFile.has(line.id >>> 0)
+			).length;
 			notifications.success(
 				toAdopt > 0
 					? `Alarm lines imported. ${toAdopt} of them ${toAdopt === 1 ? 'is' : 'are'} not registered.`
@@ -516,16 +532,17 @@
 	}
 
 	/**
-	 * A file replaces all alarm lines at once: say what goes before it does. Asked whenever the
-	 * gateway has alarm lines - a wrong file would remove every one of them, and with it its
-	 * device in Home Assistant.
+	 * A file replaces all alarm lines of the gateway at once: say what goes before it does. Asked
+	 * whenever the gateway has registered alarm lines - a wrong file would remove every one of
+	 * them, and with it its device in Home Assistant.
 	 */
 	async function confirmImport(fromFile: AlarmLines) {
 		const inFile = new Map(fromFile.lines.map((l) => [l.id >>> 0, l]));
-		const removed = alarmLines.lines.filter((l) => !inFile.has(l.id >>> 0));
+		const own = alarmLines.lines.filter((l) => l.registered);
+		const removed = own.filter((l) => !inFile.has(l.id >>> 0));
 		// Home Assistant is told over MQTT that a line is gone - say so if it cannot be told now
 		const cutOff = removed.length > 0 && (await homeAssistantCutOff());
-		const renamed = alarmLines.lines.filter(
+		const renamed = own.filter(
 			(l) => inFile.has(l.id >>> 0) && inFile.get(l.id >>> 0)!.name !== l.name
 		);
 		const lines = (n: number) => `${n} alarm line${n === 1 ? '' : 's'}`;
@@ -533,7 +550,7 @@
 
 		let message =
 			`The file holds ${lines(fromFile.lines.length)}. They replace the ` +
-			`${lines(alarmLines.lines.length)} of the gateway.`;
+			`${lines(own.length)} of the gateway.`;
 		if (removed.length > 0) {
 			message +=
 				'<br><br><strong>Removed</strong> - not in the file:' +
@@ -554,7 +571,7 @@
 			message += '<br><br>No alarm line of the gateway is removed or renamed.';
 		}
 		// A file does not make a line one of the gateway
-		const registered = new Set(alarmLines.lines.filter((l) => l.registered).map((l) => l.id >>> 0));
+		const registered = new Set(own.map((l) => l.id >>> 0));
 		const toAdopt = fromFile.lines.filter((l) => !registered.has(l.id >>> 0));
 		if (toAdopt.length > 0) {
 			message +=
@@ -604,7 +621,7 @@
 				const parsedData = JSON.parse(fileContent, jsonDateReviver);
 				if (!isValidAlarmLines(parsedData)) {
 					notifications.error('Invalid alarm lines format.', 3000);
-				} else if (alarmLines.lines.length > 0) {
+				} else if (alarmLines.lines.some((line) => line.registered)) {
 					await confirmImport(parsedData);
 				} else {
 					await importAlarmLines(parsedData);
@@ -711,7 +728,7 @@
 						class="btn btn-primary btn-md"
 						aria-label="Save alarm lines to file"
 						disabled={!alarmLinesLoaded}
-						onclick={() => downloadObjectAsJson(alarmLines, 'genius-alarm-lines')}
+						onclick={() => downloadObjectAsJson(linesForFile(), 'genius-alarm-lines')}
 					>
 						<Save class="h-6 w-6" />
 					</button>
