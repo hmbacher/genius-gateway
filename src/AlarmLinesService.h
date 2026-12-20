@@ -146,6 +146,8 @@ enum class TxStep : uint8_t
 #define ALARMLINES_ADOPT_STOP_DELAY_MS 4000UL
 /// ... and the end is tried this long while the radio is busy
 #define ALARMLINES_ADOPT_STOP_RETRY_MS 15000UL
+/// The transmitter task takes the stop within that time: only then its sending tells whether the stop is off the air
+#define ALARMLINES_ADOPT_STOP_HANDOVER_MS 1000UL
 
 #define ALARMLINES_NVS_NAMESPACE "gg-alarmlines" ///< NVS namespace for alarm lines data storage
 #define ALARMLINES_NVS_SEQ_KEY "pkt_seq_num"     ///< NVS key for packet sequence number storage
@@ -664,6 +666,10 @@ public:
     /// The alarm line is a registered one of the gateway
     bool isRegistered(uint32_t lineId);
 
+    /// This start was the first one of a firmware with the adoption: the lines the gateway had were
+    /// taken over as registered (see begin())
+    bool takenOverNow() const { return _takenOverNow; }
+
     /// A frame of the gateway is on air
     bool isTransmitting() const { return _isTransmitting; }
 
@@ -691,7 +697,9 @@ private:
     std::atomic<bool> _adoptProof{false};         ///< The packet handling heard the start of a test of the line
     std::atomic<uint8_t> _adoptProofCode{0xFF};   ///< ... with this line code
     std::atomic<bool> _adoptCancel{false};        ///< The adoption is to be ended
+    std::atomic<bool> _adoptStopSent{false};      ///< The stop of the proving test was handed to the transmitter task
     std::atomic<bool> _listFullLogged{false};     ///< The log told that the list is full (once, until a line fits again)
+    bool _takenOverNow = false;                   ///< See takenOverNow()
     AdoptionRefusal _adoptionRefusal;             ///< See setAdoptionRefusal()
     std::function<void()> _adoptedHook;           ///< See setAdoptedHook()
     uint8_t _packet_sequence_number;               ///< Current packet sequence number (persisted in NVS)

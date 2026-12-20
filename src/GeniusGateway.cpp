@@ -249,6 +249,20 @@ void GeniusGateway::begin()
     { return _geniusDevices.isRadioModuleKnown(sn); };
     _radioSurvey.setHooks(surveyHooks);
     _radioSurvey.begin();
+    // First start with the adoption: the radio survey holds radio modules of lines that were heard
+    // before the gateway listed every line it hears. They are listed now, as lines that were heard -
+    // the map shows the smoke detectors of a line in the colour the list gives it.
+    if (_alarmLines.takenOverNow())
+    {
+        std::vector<std::pair<uint32_t, int>> heard;
+        _radioSurvey.read([&](RadioSurveyMap &map)
+                          {
+                              for (const RadioSurveyModule &module : map.modules)
+                                  if (module.lineId != 0)
+                                      heard.emplace_back(module.lineId, module.hasLineCode ? (int)module.lineCode : -1); });
+        for (const auto &line : heard)
+            _alarmLines.noteLineHeard(line.first, line.second);
+    }
     /* Initialize WS Logger */
     _wsLogger.begin();
     /* Initialize Packet Vizualizer Settings */

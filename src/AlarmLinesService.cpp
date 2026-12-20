@@ -207,6 +207,7 @@ void AlarmLinesService::begin()
     // its file holds are taken over as registered, once. Every line that comes later (heard,
     // created, imported) has to be adopted.
     const bool registeredStored = _loadRegistered();
+    _takenOverNow = !registeredStored;
     _state.takeOverAll = !registeredStored;
     _fsPersistence.readFromFS();
     _state.takeOverAll = false;
@@ -1572,6 +1573,7 @@ void AlarmLinesService::_adoptionLoop()
             }
             _registerLine(lineId, _adoptProofCode.load());
             _adoptSinceMs = millis();
+            _adoptStopSent = false;
             _adoptPhase = (uint8_t)AdoptPhase::Ending;
             _emitAdoptionEvent(lineId, "adopted");
             return;
@@ -1585,6 +1587,14 @@ void AlarmLinesService::_adoptionLoop()
         return;
     }
 
+    // The stop is with the transmitter task: the adoption is over when it is off the air
+    if (_adoptStopSent.load())
+    {
+        if (elapsed >= ALARMLINES_ADOPT_STOP_HANDOVER_MS && !_isTransmitting)
+            _adoptPhase = (uint8_t)AdoptPhase::Idle;
+        return;
+    }
+
     // Adopted: end the test that proved it, once the copies of its start are off the air
     if (elapsed < ALARMLINES_ADOPT_STOP_DELAY_MS)
         return;
@@ -1595,9 +1605,14 @@ void AlarmLinesService::_adoptionLoop()
     if (sent == ESP_ERR_INVALID_STATE && mayRetry)
         return;
     if (sent != ESP_OK)
+    {
         ESP_LOGW(TAG, "The test of the adopted alarm line %lu could not be ended: %s. It ends by itself.",
                  (unsigned long)lineId, esp_err_to_name(sent));
-    _adoptPhase = (uint8_t)AdoptPhase::Idle;
+        _adoptPhase = (uint8_t)AdoptPhase::Idle;
+        return;
+    }
+    _adoptSinceMs = millis();
+    _adoptStopSent = true;
 }
 
 // ============================================================================
