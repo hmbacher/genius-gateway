@@ -575,7 +575,8 @@
 		const toAdopt = fromFile.lines.filter((l) => !registered.has(l.id >>> 0));
 		if (toAdopt.length > 0) {
 			message +=
-				'<br><br><strong>Not registered</strong> - to be adopted before the gateway sends for them:' +
+				(removed.length > 0 || renamed.length > 0 ? '' : '<br><br>') +
+				'<strong>Not registered</strong> - to be adopted before the gateway sends for them:' +
 				list(toAdopt.map((l) => `${escapeHtml(l.name)} (${l.id >>> 0})`));
 		}
 		if (cutOff) {

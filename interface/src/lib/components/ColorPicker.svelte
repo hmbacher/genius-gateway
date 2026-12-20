@@ -3,6 +3,7 @@
 	 * Colour picker: a row of proposed colours, any other colour from the colour dialog of the
 	 * browser or as #rrggbb.
 	 */
+	import { untrack } from 'svelte';
 	import { contrast, isColor } from '$lib/utils/color';
 	import Check from '~icons/tabler/check';
 	import Palette from '~icons/tabler/palette';
@@ -32,8 +33,12 @@
 
 	let text = $state(value);
 	$effect(() => {
-		// Follows a colour picked with a swatch or the colour dialog
-		if (isColor(value) && value.toLowerCase() !== text.toLowerCase()) text = value;
+		// Follows the colour when it changes - not what is being typed, which is no colour until
+		// its last character
+		const color = value;
+		untrack(() => {
+			if (isColor(color) && color.toLowerCase() !== text.trim().toLowerCase()) text = color;
+		});
 	});
 
 	function typed() {

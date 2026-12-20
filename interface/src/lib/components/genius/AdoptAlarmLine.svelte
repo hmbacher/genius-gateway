@@ -102,7 +102,13 @@
 		unsubscribe?.();
 	});
 
+	// Closed once: while the gateway is told that the adoption ends, its event about that arrives
+	// and asks for the same - a second close would take the dialog below with it
+	let closed = false;
+
 	async function close(tellGateway = true) {
+		if (closed) return;
+		closed = true;
 		const waiting = phase === 'waiting' || phase === 'starting';
 		stopTimers();
 		// Closing the dialog ends the adoption
