@@ -24,7 +24,8 @@ ADMIN_WRITES = [
     ("POST", "/rest/gateway-devices/device/delete"), ("POST", "/rest/gateway-devices/device/reset-status"),
     ("POST", "/rest/gateway-devices/reorder"), ("POST", "/rest/gateway-devices/import/chunk"),
     ("POST", "/rest/gateway-devices/import/commit"), ("POST", "/rest/gateway-devices/import/abort"),
-    ("POST", "/rest/alarm-lines"), ("POST", "/rest/alarm-lines/do"), ("POST", "/rest/end-alarms"),
+    ("POST", "/rest/alarm-lines"), ("POST", "/rest/alarm-lines/do"), ("POST", "/rest/alarm-lines/adopt"),
+    ("POST", "/rest/end-alarms"),
     ("POST", "/rest/gateway-settings"), ("POST", "/rest/packet-visualizer"), ("POST", "/rest/cc1101-pins"),
     ("POST", "/rest/cc1101/probe"), ("POST", "/rest/cc1101/radio"), ("POST", "/rest/haSettings"),
     ("POST", "/rest/apSettings"), ("POST", "/rest/logSettings"),
@@ -39,7 +40,8 @@ ADMIN_WRITES = [
 # Administrators only, without a body: harmless should one be wrongly accepted (nothing runs, nothing is open)
 ADMIN_ACTIONS = ["/rest/end-alarmblocking", "/rest/config-check-probe/stop", "/rest/config-check-probe/cancel",
                  "/rest/cc1101/rx", "/rest/migrations/retry", "/rest/gateway-devices/unreadable/acknowledge",
-                 "/rest/radio-survey/discovery/cancel", "/rest/radio-survey/discovery/dismiss"]
+                 "/rest/radio-survey/discovery/cancel", "/rest/radio-survey/discovery/dismiss",
+                 "/rest/alarm-lines/adopt/cancel"]
 # Sent on their own below
 OWN_TESTS = ["/rest/gateway-devices/import/begin", "/rest/restart", "/rest/uploadFirmware"]
 # Never sent: why

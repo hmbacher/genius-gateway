@@ -116,6 +116,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_device_fields.py` | What the API keeps of a smoke detector: every field round-trips, odd values are handled, invalid ones refused |
 | `test_import.py` | The chunked import of the smoke detector list: replaces the list, one session at a time, abort, expiry |
 | `test_list_persistence.py` | What is on flash after the list changed - every kind of change, followed by a restart without a pause |
+| `test_alarm_line_adoption.py` | Adoption of an alarm line without radio: what is refused, administrators only, the waiting state, no discovery meanwhile, the end after five minutes |
 | `test_alarm_lines_api.py` | The alarm line list is checked by the firmware: duplicate IDs, empty and too long names refused |
 | `test_event_stream.py` | The event stream: only a signed-in user gets events, subscribing and unsubscribing work |
 | `test_firmware_upload.py` | A firmware upload that must be refused is refused, the reason is named, the device keeps running |
