@@ -118,6 +118,7 @@ class UpgradeRun:
         self.old_retained = self.new_retained = None
         self.traffic = []
         self.status = []  # what the status topic of the gateway said after the upload: [{"t", "payload"}]
+        self.gateway_log = None  # file with the log of the upgraded gateway: the serial log pauses meanwhile
 
     def _note(self, text):
         self.log.append("%s %s" % (time.strftime("%H:%M:%S"), text))
@@ -266,4 +267,26 @@ class UpgradeRun:
         self.new_state["migrations"] = self.gg.get("/rest/migrations")
         self.new_retained = self.broker.retained("gg-test/#", 4)
         self._note("%s runs after the upload, %d messages recorded" % (new_version, len(self.traffic)))
+        self.save_gateway_log()
         return self
+
+    def save_gateway_log(self):
+        """Keep what the upgraded gateway logged since its start: esptool has the serial port during the
+        upgrade, so the serial log of the run says nothing about it."""
+        try:
+            lines, after = [], 0
+            for _ in range(200):
+                answer = self.gg.get("/rest/log", params={"after": after})
+                lines += answer["lines"]
+                after = answer["next"]
+                if not answer["more"]:
+                    break
+            path = os.path.join(self.work_dir, "..", "upgrade-from-%s-%s-gateway-log.jsonl"
+                                % (self.old_version, time.strftime("%Y%m%d-%H%M%S")))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"system": self.new_state["system"], "status": self.status}) + "\n")
+                for line in lines:
+                    f.write(json.dumps(line) + "\n")
+            self.gateway_log = os.path.abspath(path)
+        except Exception as error:  # evidence only: a run is not lost over it
+            self._note("log of the upgraded gateway not saved: %s" % error)

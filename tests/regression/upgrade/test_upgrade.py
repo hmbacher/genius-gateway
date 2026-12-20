@@ -299,8 +299,10 @@ def test_the_gateway_stays_connected_while_it_changes_the_ids(upgrade):
     burst. Up to v1.7.0 the MQTT client ended the connection when a message did not arrive in full within
     20 ms (src/MqttMidMessageWait.cpp) - the broker then publishes the last will, and the status goes offline."""
     said = [m["payload"] for m in upgrade.status]
-    assert "online" in said, "the upgraded gateway reported online: %s" % said
-    assert "offline" not in said[said.index("online"):], "connected once, and it stayed: %s" % said
+    evidence = "%s - seconds after the start of the upload; log of the gateway: %s" % (
+        ["%s at %.1f" % (m["payload"], m["t"]) for m in upgrade.status], upgrade.gateway_log)
+    assert "online" in said, "the upgraded gateway reported online: %s" % evidence
+    assert "offline" not in said[said.index("online"):], "connected once, and it stayed: %s" % evidence
 
 
 # -- Home Assistant: the entity IDs are those of device and entity name, whatever it has seen before ----------
