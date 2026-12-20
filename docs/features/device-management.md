@@ -85,7 +85,7 @@ When the smoke detectors are on more than one alarm line, the list shows them in
 ![Smoke detectors grouped by alarm line, the main line folded away](../assets/images/software/gg-gateway-devices-grouped.png)
 
 - The line of a detector is the one its radio module is commissioned to. The gateway knows it from an [acoustic readout](#adding-via-acoustic-readout); detectors without one are listed last under **Alarm line unknown**.
-- The groups are named after the [alarm lines](alarm-lines-management.md) and sorted by name. A line that is not in the list of alarm lines is shown as *Line* followed by its ID.
+- The groups are named after the [alarm lines](alarm-lines-management.md) and sorted by name. A line the gateway only [heard](alarm-lines-management.md#not-registered) is named *Line* followed by its ID until it is given a name.
 - A click on a heading folds its group away, another click shows it again. The heading keeps showing how many of its detectors are alarming or have a fault.
 - The :tabler-folders: button above the list switches between the groups and one plain list. It is only there when there is something to group. The choice is remembered in the browser and also applies to the Overview; without a choice the detectors are grouped only if they are on more than one line.
 - [Reordering](#reordering-devices) works inside a group. A detector cannot be dragged to another line - the line is a property of its radio module.
@@ -204,6 +204,7 @@ To add a device via acoustic readout:
     | Each SN belongs to a different existing device | Confirmation to delete both conflicting devices and create a new combined entry |
 
 5. After confirming, the device record is saved with registration type :tabler-microphone: **Acoustic**
+6. If the readout names an alarm line that is not a registered line of the gateway, a dialog says so: the gateway sends nothing for such a line. **Adopt alarm line** opens its [adoption](alarm-lines-management.md#adopting-an-alarm-line) - you start a line test at a smoke detector of the line; **Skip** leaves it for later. The readout alone does not make the line one of the gateway
 
 Fields that were read from the acoustic signal (model, serial number, production date) are locked and cannot be changed after saving. Only the **Location** name needs to be entered manually.
 
@@ -458,6 +459,6 @@ One page per registered smoke detector:
 
 ## Related Documentation
 
-- [Gateway Settings](gateway-settings.md) - Configure alarming behavior, alarm line topology, and report header fields
+- [Gateway Settings](gateway-settings.md) - Configure alarming behavior and report header fields
 - [MQTT Integration](../setup/connections.md#mqtt) - Monitor device status and alarms via MQTT
 - [System Status](../setup/system.md) - View overall gateway health and connectivity

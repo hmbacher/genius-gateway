@@ -498,9 +498,8 @@ Four switches provide remote control of gateway configuration settings that affe
 | Suffix | Display Name | Setting Controlled |
 |--------|--------------|-------------------|
 | `alert_unknown` | Alert on Unknown Detectors | Process alerts from unregistered smoke detectors |
-| `line_commissioning` | Add Line from Commissioning | Auto-add alarm lines from commissioning packets |
-| `line_alarm` | Add Line from Alarm | Auto-add alarm lines from alarm packets |
-| `line_test` | Add Line from Line Test | Auto-add alarm lines from line test packets |
+
+Up to v1.7.0 there were three more switches - `line_commissioning`, `line_alarm` and `line_test` - for settings that are gone (see [Gateway Settings](../features/gateway-settings.md#alarm-lines)). The gateway clears their discovery messages, so Home Assistant removes the entities.
 
 **:material-code-json: Config Payload Example (Alert on Unknown Detectors)**
 ```json
@@ -534,10 +533,7 @@ Four switches provide remote control of gateway configuration settings that affe
 **:material-code-json: State Payload (JSON with all switches)**
 ```json
 {
-  "alert_unknown": "ON",
-  "line_commissioning": "OFF",
-  "line_alarm": "OFF",
-  "line_test": "ON"
+  "alert_unknown": "ON"
 }
 ```
 
@@ -548,9 +544,6 @@ Four switches provide remote control of gateway configuration settings that affe
 
 **Examples:**
 - `homeassistant/genius-gateway-1a2b3c4d5e6f/gateway/alert_unknown/set`
-- `homeassistant/genius-gateway-1a2b3c4d5e6f/gateway/line_commissioning/set`
-- `homeassistant/genius-gateway-1a2b3c4d5e6f/gateway/line_alarm/set`
-- `homeassistant/genius-gateway-1a2b3c4d5e6f/gateway/line_test/set`
 
 **:material-code-json: Command Payloads**
 
@@ -1276,7 +1269,7 @@ The root can be changed in the [settings](../setup/connections.md#mqtt-value-tre
 | `{root}/lines/{lineId}/fault_count` | integer: detectors of the line with at least one fault |
 | `{root}/lines/{lineId}/device_count` | integer: detectors on the line |
 
-`{lineId}` is the alarm line ID as a decimal number, the same value as `devices/{id}/line_id`. A line is published if it is in the list of [alarm lines](../features/alarm-lines-management.md) or if a detector is on it; detectors without a known line and the broadcast line are not lines.
+`{lineId}` is the alarm line ID as a decimal number, the same value as `devices/{id}/line_id`. A line is published if it is a registered [alarm line](../features/alarm-lines-management.md) of the gateway or if a detector is on it; a line the gateway only heard is not published; detectors without a known line and the broadcast line are not lines.
 
 The four status topics follow the [current status](../features/device-management.md#current-status) of the detector: a flag has a value once the detector reported it over the air or an acoustic readout delivered it, and none before - the gateway does not publish an OK that nobody confirmed.
 

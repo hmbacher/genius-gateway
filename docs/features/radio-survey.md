@@ -60,14 +60,14 @@ The discovery cannot be started while a smoke detector is alarming or while the 
 
 ### Choosing the Alarm Lines { #choosing-the-alarm-lines }
 
-The dialog lists the alarm lines of the gateway and those that only the Signal Probe found, each with the number of radio modules that answered and the strongest signal. The alarm lines of the gateway are chosen. The others carry the badge *not registered* and are not chosen: they may be your neighbours'. Choose one only if it is yours - a line test makes every smoke detector of the line signal it.
+The dialog lists the alarm lines of the gateway and those that only the Signal Probe found, each with the number of radio modules that answered and the strongest signal. The alarm lines of the gateway are chosen. The others carry the badge *not registered* and cannot be chosen: the gateway tests its own alarm lines only - a line test makes every smoke detector of a line signal it, and these lines may be your neighbours'. An alarm line of yours among them is [adopted](alarm-lines-management.md#adopting-an-alarm-line) from the result and tested with the next discovery.
 
 ![Choosing the Alarm Lines](../assets/images/software/gg-radio-survey-discovery-choice.png)
 
 **Start line tests** goes on, **Skip line tests** keeps the Signal Probe alone. Without a choice within ten minutes the discovery ends after the Signal Probe.
 
 !!! tip "A new installation"
-    When no alarm line is registered yet, every alarm line the Signal Probe finds is a new one - yours and your neighbours' look the same. Read out one of your smoke detectors [acoustically](device-management.md#adding-via-acoustic-readout) first: it brings your alarm line along, and the start dialog recommends it.
+    When no alarm line is registered yet, every alarm line the Signal Probe finds is a new one - yours and your neighbours' look the same, and none can be tested. The result lists them with **Adopt**: adopt yours - you start a line test at one of its smoke detectors -, then run the discovery again for its line test. To know which of the lines is yours, read out one of your smoke detectors [acoustically](device-management.md#adding-via-acoustic-readout) first: it names its alarm line, and the start dialog recommends it.
 
 ### The Result { #the-result }
 
@@ -85,12 +85,13 @@ A radio module belongs to the tested line when it asks who hears it during the t
 What is not registered can be added right away:
 
 - :tabler-circle-plus: **Add** opens the smoke detector editor with the serial number of the radio module filled in; the serial number of the smoke detector is on its label
-- :tabler-circle-plus: **Add alarm line** registers an alarm line the gateway does not have yet
-- :tabler-circle-plus: **Add all** opens the editors one after the other, the alarm line first if it is new; closing an editor without saving stops there
+- :tabler-circle-plus: **Add all** opens the editors one after the other; closing an editor without saving stops there
+
+Below the tested lines the result names the **alarm lines that are not registered** whose radio modules answered the Signal Probe, each with :tabler-shield-check: **Adopt**. It opens the [adoption](alarm-lines-management.md#adopting-an-alarm-line) of the line: start a line test or network test at one of its smoke detectors, and the line is one of the gateway.
 
 **Test again** repeats the line tests of the same alarm lines, without a Signal Probe. Until the result is put away with :tabler-x:, **Show result** in the bar opens it again - after a restart of the gateway as well.
 
-The details of a smoke detector on the map offer the same with the buttons at their top: :tabler-circle-plus: **Add detector** for an unknown one, :tabler-topology-ring-2: **Add alarm line** when its alarm line is not registered. For a registered one :tabler-pencil: **Edit detector** opens its editor.
+The details of a smoke detector on the map offer the same with the buttons at their top: :tabler-circle-plus: **Add detector** for an unknown one, :tabler-shield-check: **Adopt alarm line** when its alarm line is not registered. For a registered one :tabler-pencil: **Edit detector** opens its editor.
 
 ### Alarm and Open Line Tests
 
@@ -104,15 +105,28 @@ Above the map the page names the alarm lines that had no line test yet.
 
 The gateway is in the centre. In the first arrangement the smoke detectors it hears form a ring around it. A smoke detector the gateway does not hear follows in the next ring, beside the smoke detector of its alarm line that passes its alarm on - the rings show how many steps an alarm takes to the gateway. Smoke detectors without a way to the gateway come last.
 
-The legend below the map names the signs that are on it:
+### Alarm Line Colours { #alarm-line-colours }
+
+Symbol and ring of a smoke detector carry the colour of its **alarm line**. What belongs together is seen at a glance - also for the radio modules of other installations in range, and wherever the smoke detectors were dragged to. A smoke detector whose alarm line is not known is drawn in grey.
+
+The legend below the map lists the alarm lines first, each with a dot in its colour and its number of smoke detectors on the map:
+
+- **Alarm lines** - the registered lines of the gateway. :tabler-pencil: opens the [edit dialog](alarm-lines-management.md#editing-an-alarm-line) of the line, where its name and its [colour](alarm-lines-management.md#colour) are set
+- **Not registered** - alarm lines the gateway heard that are not its own, named `Line`, their ID and their line setting. :tabler-shield-check: **Adopt** makes one of them a line of the gateway, see [Adopting an Alarm Line](alarm-lines-management.md#adopting-an-alarm-line)
+
+Whether a smoke detector itself is registered is told by its ring: **solid** for a registered detector, **dashed** for an unknown one - a radio module in range that is not registered, of a neighbouring installation, for example, or one of your own that still has to be added.
+
+### Signs { #signs }
+
+Below the alarm lines the legend names the signs that are on the map:
 
 | Sign | Meaning |
 |------|---------|
 | Coloured line to the gateway | The gateway hears the smoke detector: green - well (-70 dBm or better), amber - fair (-70 to -80 dBm), red - weak (below -80 dBm). The value is written on the line. When the smoke detector told in a Signal Probe how well it hears the gateway, colour and value are those of the weaker direction; the tooltip names both |
 | Grey line | Radio link between two smoke detectors |
 | Dashed red line with a cross | [Reported missing](#reported-missing): one of the two smoke detectors does not hear the other one any more |
-| Blue symbol | Registered detector |
-| Grey symbol | Unknown detector: a radio module in range that is not registered - of a neighbouring installation, for example |
+| Solid ring | Registered detector, in the colour of its alarm line |
+| Dashed ring | Unknown detector: a radio module in range that is not registered - of a neighbouring installation, for example |
 | Red ring, flame | Detector in alarm |
 | Red ring, exclamation mark | Detector with a fault (battery, smoke chamber, radio link...) |
 | Amber ring, warning triangle | [Weak spot](#weak-spots) |
@@ -175,13 +189,13 @@ The number is known only for smoke detectors the gateway hears itself, and it is
 
 ## The Matrix
 
-:tabler-table: **Matrix** shows the same data as a table: a filled field is a radio link between the smoke detectors of its row and its column. The first column is the gateway with the signal strength. A red cross: the smoke detector of the row [reported](#reported-missing) the one of the column as missing. The matrix always has every link, and a triangle marks each weak spot: **Radio links** and **Weak spots** of the map do not change it.
+:tabler-table: **Matrix** shows the same data as a table: a filled field is a radio link between the smoke detectors of its row and its column. The first column is the gateway with the signal strength. A red cross: the smoke detector of the row [reported](#reported-missing) the one of the column as missing. The matrix always has every link, and a triangle marks each weak spot: **Radio links** and **Weak spots** of the map do not change it. The dot in front of a row and below a column is the colour of the alarm line of that smoke detector.
 
 ![Matrix of the Radio Survey](../assets/images/software/gg-radio-survey-matrix.png)
 
 ## Clearing the Survey
 
-:tabler-trash: **Clear the radio survey** forgets which smoke detectors hear each other, which were reported missing and how well the gateway hears them. The arrangement of the map stays. Use it after smoke detectors were moved or taken out of service: links are not dropped by age.
+:tabler-trash: **Clear the radio survey** forgets which smoke detectors hear each other, which were reported missing and how well the gateway hears them. The arrangement of the map stays, and so do the alarm lines with their colours - the lines that are not registered are a list of their own, on the [Alarm Lines](alarm-lines-management.md#not-registered) page, where each can be forgotten. Use it after smoke detectors were moved or taken out of service: links are not dropped by age.
 
 The survey holds up to 128 radio modules and 2048 links between them. The page says so when it is full; clear the survey or remove unknown smoke detectors then.
 

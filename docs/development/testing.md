@@ -40,7 +40,7 @@ About 1,200 tests in 80 files at the time of writing (December 2026). A release 
 - **Device under test** - a gateway that is not in productive use. The suite changes its settings, adds and deletes smoke detectors, restarts it and, in the upgrade stage, flashes it.
 - **Productive gateway** - if one shares the broker or the radio range. The suite asks it for its identity and its radio status and switches its radio off for the time of the radio tests ([Radio Off](../setup/system.md#radio-off)); nothing else.
 - **MQTT broker and Home Assistant** - the ones the device under test is connected to.
-- **Radio simulator** - a second transceiver that sends the frames the tests give it. Every frame is checked before it is sent: made-up radio modules, made-up alarm lines.
+- **Radio simulator** - a second transceiver that sends the frames the tests give it. Every frame is checked before it is sent: made-up radio modules, made-up alarm lines. It also stands in for the smoke detector an [adoption](../features/alarm-lines-management.md#adopting-an-alarm-line) needs: an alarm line of the gateway exists only after the start of a line test was heard, so a test that needs one - for its actions, its entities in Home Assistant or the list of the page - has the simulator send that start (fixture `register_lines`). Such a test counts as a radio test in whatever stage its file is: it is left out by `quick` and runs only while the productive gateway does not listen.
 - **Serial port** - the log of the device is recorded for the whole run, with a line per test. When the device stops answering, that log is the evidence. The upgrade stage uses the port to save and restore the complete flash.
 
 ## :tabler-alert-hexagon: Safety rules
@@ -128,7 +128,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_two_gateways.py` | Two gateways on one broker do not get in each other's way |
 | `test_ha_own_devices.py` | Devices per gateway in Home Assistant: smoke detectors and alarm lines are announced under ids that end with the MAC address of the gateway, with the states on the topics of before; what another gateway announces for the same ones - a v1.7.0 one under the plain id, a v1.8.0 one under its own - stays through a publish, a restart and the search for leftovers, which clears leftovers of both forms; what an older firmware announced under the plain ids is cleared at the next start, before the new ones are announced; Home Assistant has them as devices below the gateway, and the same detector announced for a made-up second gateway becomes a second device whose entity IDs end with `_2`; the MQTT connection stays |
 | `test_ha_availability.py` | Home Assistant shows everything as unavailable while the gateway is offline, and as before once it is back |
-| `test_ha_controls.py` | The switches and the restart button of the gateway in Home Assistant |
+| `test_ha_controls.py` | The switch and the restart button of the gateway in Home Assistant; the three switches that went with v1.8.0 are gone there |
 | `test_ha_settings_change.py` | Integration off and on, another discovery prefix, another device name - nothing of the old one stays behind |
 | `test_ha_update.py` | The update entity: nothing claimed before GitHub was asked, installs on the install command only |
 | `test_ha_alarm_line_entities.py` | The alarm line of a smoke detector in Home Assistant, as soon as it is known - also without a readout |
@@ -151,12 +151,12 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_lost_detector_dialog.py` | The notice about smoke detectors whose stored data could not be read |
 | `test_mount_event_log.py` | The activity log shows a detector taken off its base and put back |
 | `test_pdf_report.py` | The PDF report: an overview page, a page per smoke detector, the footer - without fetching the WiFi settings |
-| `test_alarm_line_dialogs.py` | The Alarm Lines page: add by hand, edit a learned line, delete with confirmation |
-| `test_alarm_line_files.py` | Export and import of the alarm lines: the page asks first and names the lines that go |
+| `test_alarm_line_dialogs.py` | The Alarm Lines page: add by hand, the lines that are not registered, adopt with a line test, forget, edit a registered line and its colour, delete with confirmation |
+| `test_alarm_line_files.py` | Export and import of the alarm lines: the page asks first and names the lines that go and the ones to adopt; a file registers no line |
 | `test_line_setting.py` | The line setting of alarm lines: value, colour and tooltip of every case, the warning before a transmission |
 | `test_ha_cut_off.py` | Deleting while Home Assistant cannot be told: the warning, aborting, the answers of the REST API |
 | `test_radio_off_banner.py` | The radio switched off: the banner on every page, the indicator, switching on again |
-| `test_radio_off_send_actions.py` | While the radio is off the pages do not offer what would be sent over it |
+| `test_radio_off_send_actions.py` | While the radio is off the pages do not offer what would be sent over it or needs it, the adoption included |
 | `test_radio_statistics_card.py` | The card with the counters of the reception |
 | `test_radio_survey_page.py` | The Radio Survey page: map and matrix and the buttons above them, radio links and links reported missing, the legend that names only what is shown, weak spots, both directions to the gateway, a smoke detector dragged to its place, lock, back to the rings, the steps of *Find smoke detectors* - start, refusal, progress, choice of the alarm lines, result, adding what was found, an open line test -, what the page offers a non-admin user |
 | `test_visualizer_decoding.py` | The Packet Visualizer decodes what it receives: packet type, detector, flags, sender and line by name |
@@ -185,7 +185,8 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_alarms_and_discovery.py` | Alarms and faults as other systems see them: MQTT topics, events, Home Assistant; unknown detectors |
 | `test_link_supervision.py` | Radio link supervision: the daily series, "module missing" reports, "present" answers |
 | `test_line_learning.py` | What the gateway learns from frames: the alarm line and the rotary position of a radio module |
-| `test_lines_from_packets.py` | Alarm lines taken over from line test and commissioning frames, as the gateway settings say |
+| `test_lines_from_packets.py` | Alarm lines heard in line test and commissioning frames are listed, as lines that are not registered |
+| `test_adoption.py` | The adoption of an alarm line: a line test or network test started at one of its smoke detectors makes it a line of the gateway, which ends the test; what is no proof; one at a time; ended by the user; what a line that is only heard cannot do; registered is kept over a restart and cannot be written |
 | `test_mount_event.py` | A detector with an old radio module taken off its base and put back |
 | `test_signal_probe.py` | The Signal Probe: answers of made-up modules, how well they heard it, stop, what is stored, modules out of range |
 | `test_radio_survey_radio.py` | The radio survey over the air: the discovery with a made-up line - Signal Probe, choice, line test, end, alarm, restart -, which modules belong to the tested line, who hears whom from the answers of made-up modules, a packet that is passed on, the reports of the radio link supervision, forget - with the last module of a line its line test |

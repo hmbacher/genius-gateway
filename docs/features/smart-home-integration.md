@@ -214,9 +214,6 @@ This integration enables proactive monitoring, remote maintenance, and dynamic c
 | **Sensor** | Radio | Whether the gateway listens: `listening`, `off` ([switched off](../setup/system.md#radio-off) for a limited time) or `not ready` (not set up) | On change | diagnostic |
 | **Button** | Restart | Trigger gateway restart remotely | On demand | - |
 | **Switch** | Alert on Unknown Detectors | Enable/disable processing of unknown detectors | On change | config |
-| **Switch** | Add Line from Commissioning | Auto-add lines from commissioning packets | On change | config |
-| **Switch** | Add Line from Alarm | Auto-add lines from alarm packets | On change | config |
-| **Switch** | Add Line from Line Test | Auto-add lines from line test packets | On change | config |
 | **Update** | Firmware Update | Automatic version checking and OTA updates | Every 6 hours | - |
 
 ### Monitoring Capabilities
@@ -254,17 +251,17 @@ Remote restart functionality eliminates the need for physical access to the gate
 - **Use Case:** Recover from transient issues without site visit
 - **Use Case:** Scheduled maintenance/restart via automation
 
-#### Configuration Switches
+#### Configuration Switch
 
-Four switches provide remote control of key gateway settings. For detailed explanations of each setting, see [Gateway Settings](gateway-settings.md):
+A switch gives remote control of a gateway setting, see [Gateway Settings](gateway-settings.md):
 
 - **[Alert on Unknown Detectors](gateway-settings.md#process-alerts-from-unknown-smoke-detectors)** - Control processing of alerts from unregistered smoke detectors
-- **[Add Line from Commissioning](gateway-settings.md#add-alarm-line-from-commissioning)** - Auto-discover alarm lines during detector commissioning
-- **[Add Line from Alarm](gateway-settings.md#add-alarm-line-from-alarm)** - Auto-discover alarm lines during alarm events
-- **[Add Line from Line Test](gateway-settings.md#add-alarm-line-from-line-test)** - Auto-discover alarm lines during line tests
 
 !!! info "Bidirectional Synchronization"
-    All switch states are synchronized bidirectionally between Home Assistant and the gateway web interface. Changes made in either location are immediately reflected in the other.
+    The switch state is synchronized bidirectionally between Home Assistant and the gateway web interface. A change made in either location is immediately reflected in the other.
+
+!!! info "Three switches less since v1.8.0"
+    *Add Line from Commissioning*, *Add Line from Alarm* and *Add Line from Line Test* belonged to settings that are gone: an alarm line becomes one of the gateway by [adoption](alarm-lines-management.md#adopting-an-alarm-line) only. The gateway removes the three entities from Home Assistant; an automation or a dashboard that used them has to be changed.
 
 #### Firmware Updates
 

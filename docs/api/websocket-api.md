@@ -324,9 +324,9 @@ The per-device status is part of the device list (`status` object, see [`/rest/g
 ---
 
 ### `new-alarm-line`
-New alarm line added automatically
+An alarm line was heard for the first time
 
-**Trigger:** An alarm line was added from a received radio packet (see the `add_alarm_line_from_*` options of [`/rest/gateway-settings`](http-api.md#restgateway-settings)). The new line is then part of [`GET /rest/alarm-lines`](http-api.md#restalarm-lines)
+**Trigger:** A radio packet named an alarm line the gateway did not list. The line is then part of [`GET /rest/alarm-lines`](http-api.md#restalarm-lines), as a line that is not registered (up to v1.7.0 the event told of a line that was added as a line of the gateway, see [`/rest/gateway-settings`](http-api.md#restgateway-settings))
 
 **Data Format:**
 ```json
@@ -341,6 +341,31 @@ New alarm line added automatically
 **Fields:**
 
 - `newAlarmLineId` - ID of the new alarm line
+
+---
+
+### `alarm-line-adoption`
+How the [adoption](http-api.md#restalarm-linesadopt) of an alarm line goes on
+
+**Trigger:** An adoption was started, got its proof, ran out of time or was ended
+
+**Data Format:**
+```json
+{
+  "event": "alarm-line-adoption",
+  "data": {
+    "lineId": 123456789,
+    "state": "adopted",
+    "secondsLeft": 0
+  }
+}
+```
+
+**Fields:**
+
+- `lineId` - The alarm line
+- `state` - `waiting` (started, or started anew), `adopted` (the start of a test was heard: the line is registered), `expired` (no test within the 5 minutes) or `cancelled` (ended by the user, or the line was removed meanwhile)
+- `secondsLeft` - What is left of the 5 minutes with `waiting`, otherwise 0
 
 ---
 

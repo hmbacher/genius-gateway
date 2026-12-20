@@ -46,6 +46,9 @@ Authorization: Bearer <token>
 | `/rest/alarm-lines` | GET | 🔒 | Read the alarm lines (RF groups) |
 | `/rest/alarm-lines` | POST | 🛡️ | Replace the alarm lines |
 | `/rest/alarm-lines/do` | POST | 🛡️ | Execute alarm line actions |
+| `/rest/alarm-lines/adopt` | GET | 🛡️ | The adoption of an alarm line that is waiting |
+| `/rest/alarm-lines/adopt` | POST | 🛡️ | Start the adoption of an alarm line |
+| `/rest/alarm-lines/adopt/cancel` | POST | 🛡️ | End the adoption that is waiting |
 | `/rest/gateway-settings` | GET, POST | 🛡️ | Configure gateway behavior |
 | `/rest/alarm-publishing` | GET | 🔒 | Read the simple alarm publishing settings |
 | `/rest/alarm-publishing` | POST | 🛡️ | Configure simple alarm publishing |
@@ -355,7 +358,7 @@ The list is empty when nothing was lost.
 #### `/rest/alarm-lines`
 - **Methods:** GET, POST
 - **Auth:** GET 🔒 User, POST 🛡️ Admin
-- **Description:** Manage configured alarm lines (RF communication groups)
+- **Description:** The alarm lines the gateway knows (RF communication groups): its own - the registered ones - and the ones it only heard. Only a registered line takes [actions](#restalarm-linesdo) and is published to Home Assistant and MQTT; a line becomes one by [adoption](#restalarm-linesadopt)
 
 **GET Response:**
 ```json
@@ -367,7 +370,9 @@ The list is empty when nothing was lost.
       "created": "2025-01-15T10:00:00Z",
       "acquisition": 1,
       "lineCodeSource": 1,
-      "lineCode": 3
+      "lineCode": 3,
+      "color": "#257de0",
+      "registered": true
     }
   ]
 }
@@ -375,12 +380,14 @@ The list is empty when nothing was lost.
 
 **Alarm Line Fields:**
 
-- `id` - Unique 32-bit alarm line ID (0xFFFFFFFF = broadcast)
+- `id` - Unique 32-bit alarm line ID
 - `name` - Human-readable alarm line name
 - `created` - Creation timestamp
 - `acquisition` - How line was discovered (0=built-in, 1=packet, 2=manual, 3=acoustic, 4=signal probe)
 - `lineCodeSource` - Where the [line setting](../features/alarm-lines-management.md#line-setting) comes from: 0 = automatic (from the smoke detectors, A.0 when they do not tell it), 1 = set by hand, 2 = taken from a radio packet. Optional in a POST; missing = automatic
 - `lineCode` - The line setting as line code, `letter << 4 | number` (A.0 = 0, A.3 = 3, B.2 = 18, H.7 = 119). Only with `lineCodeSource` 1 or 2. Valid: A.0 - G.9, H.0, H.1, H.2, H.4, H.5, H.7; an invalid one makes the line automatic
+- `color` - The colour of the line on the [Radio Survey](../features/radio-survey.md) page, as `#rrggbb`. Optional in a POST: a line without one is given the next colour of a table of 16 that no other line has. Any colour is taken; something that is no colour is refused
+- `registered` - Read only: `true` for a line of the gateway, `false` for one that is only listed - heard in a radio packet, added by hand or imported. A POST cannot change it: a line the request adds is not registered, a line that is registered stays so as long as it is in the list. Lines the gateway had when it was updated to v1.8.0 were taken over as registered
 
 **POST Request:** Same format as GET response. The list replaces the stored one. Each `id` may appear once, `name` must have 1 to 100 characters and `acquisition` one of the values above; at most 100 lines. Entries with the reserved IDs 0 and 0xFFFFFFFF are left out
 
@@ -406,7 +413,7 @@ The list is empty when nothing was lost.
 - `fire-alarm-start`, `fire-alarm-stop` - Start / stop a fire alarm
 - `commissioning-start` - Start the radio commissioning of the line
 
-**Responses:** 200 when the transmission started, 409 while the [radio is switched off](#restcc1101radio), 500 when the line is not registered or the action is unknown, 503 while another action is still being sent
+**Responses:** 200 when the transmission started, 404 when the line is not registered, 409 while the [radio is switched off](#restcc1101radio), 500 when the action is unknown, 503 while another action is still being sent
 
 **Response:**
 ```json
@@ -414,6 +421,50 @@ The list is empty when nothing was lost.
   "success": true
 }
 ```
+
+---
+
+#### `/rest/alarm-lines/adopt`
+- **Methods:** GET, POST
+- **Auth:** 🛡️ Admin
+- **Description:** Adopt an alarm line: make a line the gateway lists a registered one. The gateway waits 5 minutes for the start of a line test or network test that a smoke detector of this line sends - the proof that the detectors of the line are in the hands of whoever asks. A start sent by a gateway is no proof. When it hears the start, the line is registered and the gateway ends the test. One adoption at a time; asked again for the line that is waiting, its 5 minutes start anew
+
+**POST Request:**
+```json
+{ "lineId": 123456789 }
+```
+
+**GET Response / POST Response:**
+```json
+{
+  "success": true,
+  "active": true,
+  "state": "waiting",
+  "lineId": 123456789,
+  "secondsLeft": 300
+}
+```
+
+- `active` - An adoption is waiting or is being finished
+- `state` - `waiting` for the test, `ending` (the line is registered, the test is being ended) or `idle`
+- `lineId` - The line that is being adopted, 0 when idle
+- `secondsLeft` - What is left of the 5 minutes while waiting
+- `success` - In the answer to a POST only
+
+**POST Responses:** 200 when the gateway waits; 400 without `lineId`; 404 for a line the gateway does not list; 409 with a `reason` if the line is registered already, another line is being adopted, the radio is not ready or [switched off](#restcc1101radio), or a [discovery](#restradio-surveydiscovery) is running
+
+How it ends is told by the event [`alarm-line-adoption`](websocket-api.md#alarm-line-adoption).
+
+---
+
+#### `/rest/alarm-lines/adopt/cancel`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** End the adoption that is waiting. The line stays as it is. An adoption whose test was heard already is not undone
+
+**Request:** No body
+
+**Response:** 200 OK with `{"success": true}`, also when no adoption waits
 
 ---
 
@@ -427,21 +478,17 @@ The list is empty when nothing was lost.
 **GET Response / POST Request:**
 ```json
 {
-  "alert_on_unknown_detectors": true,
-  "add_alarm_line_from_commissioning_packet": true,
-  "add_alarm_line_from_alarm_packet": false,
-  "add_alarm_line_from_line_test_packet": false
+  "alert_on_unknown_detectors": true
 }
 ```
 
 **Settings:**
 
 - `alert_on_unknown_detectors` - Generate alerts for unregistered devices
-- `add_alarm_line_from_commissioning_packet` - Auto-add lines from commissioning
-- `add_alarm_line_from_alarm_packet` - Auto-add lines from alarm packets
-- `add_alarm_line_from_line_test_packet` - Auto-add lines from line tests
 
-A POST may carry any subset of these fields; fields that are left out keep their value (up to v1.6.2 they were set to their default, `true`).
+A field that is left out of a POST keeps its value (up to v1.6.2 it was set to its default, `true`).
+
+Up to v1.7.0 three more settings - `add_alarm_line_from_commissioning_packet`, `add_alarm_line_from_alarm_packet`, `add_alarm_line_from_line_test_packet` - made an alarm line heard in a packet a line of the gateway. They are gone: every line that is heard is listed, and becomes a line of the gateway by [adoption](#restalarm-linesadopt). A request that still names them is taken; they are ignored.
 
 **POST Response:** 200 OK with updated settings
 
@@ -726,9 +773,9 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
 { "lines": [123456789] }
 ```
 
-- `lines` - Optional: up to 16 alarm lines to test. An alarm line the gateway does not have is tested with the line setting its radio modules told, in the last Signal Probe or in the survey
+- `lines` - Optional: up to 16 alarm lines to test. Registered alarm lines only: a line the gateway only heard has to be [adopted](#restalarm-linesadopt) first
 
-**Response:** 202 Accepted with `{"success": true, "id": 3}`; 400 for a body that is not an object or alarm lines that make no sense; 404 for an alarm line whose line setting is not known; 409 with a `reason` if the radio is not ready or [switched off](#restcc1101radio), a smoke detector is alarming, a Signal Probe is running or a discovery is already running
+**Response:** 202 Accepted with `{"success": true, "id": 3}`; 400 for a body that is not an object or alarm lines that make no sense; 409 with a `reason` for an alarm line that is not registered, or if the radio is not ready or [switched off](#restcc1101radio), a smoke detector is alarming, a Signal Probe is running, an alarm line is being adopted or a discovery is already running
 
 ---
 
@@ -742,7 +789,7 @@ The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear e
 { "lines": [123456789, 987654321] }
 ```
 
-**Response:** 200 OK with `{"success": true}`; 400 or 404 as for `/rest/radio-survey/discovery`; 409 if no discovery waits for the choice
+**Response:** 200 OK with `{"success": true}`; 400 as for `/rest/radio-survey/discovery`; 409 for an alarm line that is not registered or if no discovery waits for the choice
 
 ---
 
@@ -1565,13 +1612,11 @@ A POST may carry any subset of the pins; pins that are left out keep their value
   "battery": false,
   "analytics": true,
   "coredump": true,
-  "event_use_json": false,
-  "allow_broadcast": false
+  "event_use_json": false
 }
 ```
 
 - `event_use_json` - `false`: the [WebSocket events](websocket-api.md#message-format) are MessagePack-encoded binary frames
-- `allow_broadcast` - Whether the broadcast alarm line is available
 
 ---
 
