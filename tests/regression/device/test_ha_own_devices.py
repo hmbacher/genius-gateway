@@ -131,7 +131,12 @@ def test_what_another_gateway_announces_for_the_same_ones_is_left_alone(dev_gg, 
             "the detector is published again"
         time.sleep(20)  # ... and the search for leftovers that follows is over
         messages = watch.since(started)
-    assert [m.topic for m in messages if m.topic.endswith("/config") and not m.payload] == [], "nothing is cleared"
+    # the switches of the three gateway settings that went with v1.8.0 are cleared whenever the gateway
+    # publishes its own - they were its own
+    retired = tuple("/switch/genius-gateway-%s/%s/config" % (mac, name)
+                    for name in ("line_commissioning", "line_alarm", "line_test"))
+    cleared = [m.topic for m in messages if m.topic.endswith("/config") and not m.payload]
+    assert [topic for topic in cleared if not topic.endswith(retired)] == [], "nothing else is cleared"
     retained = broker.retained(PREFIX + "#", 3)
     assert {topic: retained.get(topic) for topic in foreign} == foreign, "what another gateway published stays"
     for sub, configs in own.items():

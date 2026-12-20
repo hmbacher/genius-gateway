@@ -142,6 +142,9 @@ def test_switching_on_publishes_every_value(tree, watch, dev_gg):
         if line["id"] == BROADCAST_LINE:
             continue
         p = "lines/%d/" % line["id"]
+        if not line["registered"]:  # a line the gateway only hears is no line of it: nothing is published
+            assert not [topic for topic in values if topic.startswith(p)], line["id"]
+            continue
         on_line = [d for d in devices if (d.get("radioModule") or {}).get("lineId") == line["id"]]
         assert values[p + "name"] == line["name"]
         assert values[p + "device_count"] == str(len(on_line)), "every configured line is published, also an empty one"

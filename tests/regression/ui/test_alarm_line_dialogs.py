@@ -3,6 +3,7 @@ as not registered and its adoption opens), adopt it with a line test the simulat
 is not registered, edit a registered line (its ID is locked, its colour is set), delete with confirmation.
 Made-up lines only; Dev-GG transmits the stop of the line tests that proved the adoptions.
 """
+import re
 import time
 
 import pytest
@@ -114,7 +115,7 @@ def test_add_dialog_lists_the_line_and_opens_its_adoption(webui, admin, dev_gg, 
     assert adoption.state(dev_gg)["lineId"] == NEW, "the gateway waits for the test of this line"
     text = " ".join(waiting.inner_text().split())
     assert "Start a line test or a network test at one of the smoke detectors of this alarm line now." in text
-    assert admin.locator("[data-testid=adopt-countdown]").inner_text().strip().startswith("4:")
+    assert re.match(r"^(5:00|4:\d\d)$", admin.locator("[data-testid=adopt-countdown]").inner_text().strip())
 
     waiting.get_by_role("button", name="Cancel").click()
     admin.locator(ADOPT_DIALOG).wait_for(state="detached")
@@ -240,7 +241,9 @@ def test_colour_of_a_line_is_set_in_its_edit_dialog(webui, admin, dev_gg, made_u
     text.fill("#fefefe")
     assert "Hard to see in the light design." in shown(admin), "a colour of one's own is taken, with a warning"
     assert save.is_enabled()
-    text.fill("#c2410c")
+    text.fill("")
+    text.press_sequentially("#c2410c", delay=60)  # typed: no colour until its last character
+    assert text.input_value() == "#c2410c" and save.is_enabled()
     assert admin.locator("[data-testid=color-warning]").count() == 0
     assert dialog.locator("[data-testid=color-swatch][aria-checked=true]").count() == 0, "none of the proposed ones"
     save.click()

@@ -13,6 +13,7 @@ collects it from frames over the air, and runs the discovery, is the part of rf/
 """
 import faulthandler
 import os
+import re
 import time
 
 import pytest
@@ -800,7 +801,8 @@ def test_gateway_link_takes_the_weaker_direction(webui, page, dev_gg, own_survey
 
 
 def test_details_offer_to_add_what_is_not_registered(webui, page, dev_gg, own_survey):
-    """A radio module of an alarm line Dev-GG does not have: both can be added from its details. Nothing is saved."""
+    """A radio module of an alarm line Dev-GG does not have: its details offer to add the smoke detector and to
+    adopt the alarm line. The line is listed for the adoption, which nothing proves here; no detector is saved."""
     with_survey(webui, page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN),
                                       module(FOUND, line=NEW_LINE, rssi=-70, rssiTime=SEEN)])
     page.locator("select[aria-label='Alarm line']").select_option(value="all")
@@ -812,23 +814,33 @@ def test_details_offer_to_add_what_is_not_registered(webui, page, dev_gg, own_su
     assert badges == ["not registered"], badges
     actions = page.locator("[data-testid=survey-details-actions] button")
     assert actions.evaluate_all("els => els.map(e => e.getAttribute('aria-label'))") == [
-        "Add detector", "Add alarm line", "Remove from the survey"]
+        "Add detector", "Adopt alarm line", "Remove from the survey"]
     assert "btn-error" in actions.nth(2).get_attribute("class"), "removing is told apart"
     close = page.locator(DETAILS).get_by_role("button", name="Close the details").bounding_box()
     assert actions.nth(2).bounding_box()["y"] > close["y"] + close["height"] - 1, "below the close button"
     assert page.locator(DETAILS).get_by_role("button", name="Edit detector").count() == 0
-    page.locator(DETAILS).get_by_role("button", name="Add alarm line").click()
-    page.wait_for_selector("#AlarmLineID")
-    assert page.locator("#AlarmLineID").input_value() == str(NEW_LINE)
-    page.locator(DIALOG).get_by_role("button", name="Cancel").click()
-    page.wait_for_timeout(600)
-    page.locator(DETAILS).get_by_role("button", name="Add detector").click()
-    page.wait_for_selector("#radioModuleSN")
-    assert page.locator("#radioModuleSN").input_value() == str(FOUND)
-    page.locator(DIALOG).get_by_role("button", name="Cancel").click()
-    page.wait_for_timeout(600)
-    assert not any(line["id"] == NEW_LINE for line in dev_gg.lines())
-    assert not any((d.get("radioModule") or {}).get("sn") == FOUND for d in dev_gg.devices())
+    try:
+        page.locator(DETAILS).get_by_role("button", name="Adopt alarm line").click()
+        waiting = page.locator("[data-testid=adopt-dialog][data-phase=waiting]")
+        waiting.wait_for(timeout=10000)
+        assert adoption.state(dev_gg)["lineId"] == NEW_LINE
+        listed = next(line for line in dev_gg.lines() if line["id"] == NEW_LINE)
+        assert listed["registered"] is False and listed["name"] == "Line %d" % NEW_LINE
+        waiting.get_by_role("button", name="Cancel").click()
+        page.locator("[data-testid=adopt-dialog]").wait_for(state="detached")
+        adoption.wait_idle(dev_gg)
+        page.wait_for_timeout(600)
+        page.locator(DETAILS).get_by_role("button", name="Add detector").click()
+        page.wait_for_selector("#radioModuleSN")
+        assert page.locator("#radioModuleSN").input_value() == str(FOUND)
+        page.locator(DIALOG).get_by_role("button", name="Cancel").click()
+        page.wait_for_timeout(600)
+        assert next(line for line in dev_gg.lines() if line["id"] == NEW_LINE)["registered"] is False
+        assert not any((d.get("radioModule") or {}).get("sn") == FOUND for d in dev_gg.devices())
+    finally:
+        dev_gg.request("POST", adoption.CANCEL)
+        adoption.wait_idle(dev_gg)
+        dev_gg.set_lines([line for line in dev_gg.lines() if line["id"] != NEW_LINE])
 
     # a registered one is edited instead
     details = select(page, HALL)
@@ -1055,16 +1067,19 @@ def test_find_smoke_detectors_starts_nothing_before_it_is_confirmed(webui, page,
     assert sent == []
 
 
-def test_start_without_alarm_lines_recommends_a_readout_first(webui, page, dev_gg, own_discovery):
+def test_start_without_registered_alarm_lines_says_what_to_do(webui, page, dev_gg, own_discovery):
+    """Lines the gateway only lists do not count: it tests its own."""
     lines = dev_gg.get("/rest/alarm-lines")
-    lines["lines"] = []
+    lines["lines"] = [dict(line, registered=False) for line in lines["lines"]]
     page.route("**/rest/alarm-lines", lambda route: route.fulfill(json=lines)
                if route.request.method == "GET" else route.continue_())
     with_discovery(webui, page, dev_gg, {"id": 41, "step": "idle"})
     page.locator(FIND).click()
     page.wait_for_selector(START)
     hint = page.locator("[data-testid=discovery-start-no-lines]")
-    assert "neighbours" in hint.inner_text() and "Read out one of your detectors" in hint.inner_text()
+    text = " ".join(hint.inner_text().split())
+    assert "No alarm line is registered yet, so no line test is run" in text
+    assert "adopt your alarm line from its result" in text and "read out one of your detectors" in text
     assert hint.get_by_role("button", name="Smoke Detectors").is_visible()
     assert page.locator(START).get_by_role("button", name="Start").is_enabled(), "a hint, no bar"
     page.locator(START).get_by_role("button", name="Cancel").click()
@@ -1323,7 +1338,7 @@ def test_legend_adopts_an_alarm_line_that_is_not_registered(webui, page, dev_gg,
     waiting.wait_for(timeout=10000)
     assert "Line %d" % NEW_LINE in waiting.inner_text()
     assert adoption.state(dev_gg)["lineId"] == NEW_LINE
-    assert page.locator("[data-testid=adopt-countdown]").inner_text().strip().startswith("4:")
+    assert re.match(r"^(5:00|4:\d\d)$", page.locator("[data-testid=adopt-countdown]").inner_text().strip())
     waiting.get_by_role("button", name="Cancel").click()
     page.locator(ADOPT_DIALOG).wait_for(state="detached")
     adoption.wait_idle(dev_gg)
