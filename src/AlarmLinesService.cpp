@@ -1500,15 +1500,14 @@ esp_err_t AlarmLinesService::_handleAdoptState(PsychicRequest *request)
     return response.send();
 }
 
-void AlarmLinesService::testStartHeard(uint32_t lineId, uint8_t lineCode)
+void AlarmLinesService::testStartHeard(uint32_t lineId)
 {
     if (_adoptPhase.load() != (uint8_t)AdoptPhase::Waiting || _adoptLineId.load() != lineId)
         return;
-    _adoptProofCode = lineCode;
     _adoptProof = true;
 }
 
-void AlarmLinesService::_registerLine(uint32_t lineId, uint8_t lineCode)
+void AlarmLinesService::_registerLine(uint32_t lineId)
 {
     bool found = false;
     beginTransaction();
@@ -1517,14 +1516,10 @@ void AlarmLinesService::_registerLine(uint32_t lineId, uint8_t lineCode)
         if (line.id != lineId)
             continue;
         found = true;
+        // Its line setting is as for every line: a line whose smoke detectors do not tell it
+        // took it from the packet that proved the adoption (see learnLineCode())
         line.registered = true;
         line.published = false;
-        // The test is ended with the line setting of the module that started it
-        if (line.lineCodeSource == LCS_AUTOMATIC && genius_line_code_valid(lineCode))
-        {
-            line.lineCode = lineCode;
-            line.lineCodeSource = LCS_PACKET;
-        }
     }
     if (found && !_state.isRegistered(lineId))
         _state.registeredIds.push_back(lineId);
@@ -1571,7 +1566,7 @@ void AlarmLinesService::_adoptionLoop()
                 _emitAdoptionEvent(lineId, "cancelled");
                 return;
             }
-            _registerLine(lineId, _adoptProofCode.load());
+            _registerLine(lineId);
             _adoptSinceMs = millis();
             _adoptStopSent = false;
             _adoptPhase = (uint8_t)AdoptPhase::Ending;

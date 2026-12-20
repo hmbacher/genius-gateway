@@ -437,13 +437,12 @@ static const char *const WHY_CANCEL = "Ended by the user.";
 static const char *const WHY_ALARM = "A smoke detector is alarming.";
 static const char *const WHY_RADIO_OFF = "The radio was switched off.";
 static const char *const WHY_RADIO = "The radio is not ready.";
-static const char *const LINE_NOT_KNOWN = "Alarm line not known.";
 static const char *const LINE_NOT_REGISTERED = "Alarm line is not registered.";
 
 /// HTTP status of a refusal of _linesFromJson()
 static int linesRefusalStatus(const char *refusal)
 {
-    return refusal == LINE_NOT_KNOWN ? 404 : refusal == LINE_NOT_REGISTERED ? 409 : 400;
+    return refusal == LINE_NOT_REGISTERED ? 409 : 400;
 }
 
 static esp_err_t replyRefused(PsychicRequest *request, int code, const char *reason)

@@ -583,10 +583,9 @@ public:
      * Called by the packet handling for a start that a radio module originated (not a gateway).
      * Cheap: the adoption itself is done by the loop of the service.
      *
-     * @param lineId   Alarm line of the packet
-     * @param lineCode Line code of the module that originated it
+     * @param lineId Alarm line of the packet
      */
-    void testStartHeard(uint32_t lineId, uint8_t lineCode);
+    void testStartHeard(uint32_t lineId);
 
     /// Tells the line code of an alarm line from its smoke detectors (false: they do not tell it)
     using LineCodeResolver = std::function<bool(uint32_t lineId, uint8_t &code)>;
@@ -695,7 +694,6 @@ private:
     std::atomic<uint32_t> _adoptLineId{0};        ///< The line that is being adopted
     std::atomic<uint32_t> _adoptSinceMs{0};       ///< millis() of the start of the phase
     std::atomic<bool> _adoptProof{false};         ///< The packet handling heard the start of a test of the line
-    std::atomic<uint8_t> _adoptProofCode{0xFF};   ///< ... with this line code
     std::atomic<bool> _adoptCancel{false};        ///< The adoption is to be ended
     std::atomic<bool> _adoptStopSent{false};      ///< The stop of the proving test was handed to the transmitter task
     std::atomic<bool> _listFullLogged{false};     ///< The log told that the list is full (once, until a line fits again)
@@ -821,7 +819,7 @@ private:
     /// Loop function: takes the proof, ends the test, ends an adoption whose time is up
     void _adoptionLoop();
     /// Registers the line that proved itself
-    void _registerLine(uint32_t lineId, uint8_t lineCode);
+    void _registerLine(uint32_t lineId);
     /// Tells the web interfaces about the adoption ("waiting", "adopted", "expired", "cancelled")
     void _emitAdoptionEvent(uint32_t lineId, const char *state, uint32_t secondsLeft = 0);
     /// Fill the state of the adoption into a JSON object

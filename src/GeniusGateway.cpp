@@ -1081,7 +1081,7 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
             // A test started at a smoke detector of the line is the proof an adoption waits for.
             // The start a gateway sends is none: it proves nothing about who has the detectors.
             if (packet_details.origin_id != GATEWAY_ID)
-                _alarmLines.testStartHeard(packet_details.line_id, packet_details.origin_line_code);
+                _alarmLines.testStartHeard(packet_details.line_id);
         }
         else if (packet_details.type == HPT_MODULE_MISSING)
         {
