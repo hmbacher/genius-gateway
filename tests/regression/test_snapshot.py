@@ -85,9 +85,20 @@ def test_missing_alarm_lines_and_settings_are_put_back(tmp_path):
 
     done = restore(gg, data)
 
-    assert "alarm line 4711 put back" in done
+    assert "alarm line 4711 put back - it has to be adopted again" in done
     assert "settings %s put back" % SETTINGS[0] in done
     assert gg.lines() == data["lines"] and gg.get(SETTINGS[0]) == {"enabled": True}
+
+
+def test_alarm_line_that_was_only_heard_is_no_part_of_the_configuration(tmp_path):
+    """The gateway lists the lines it hears around it: they come and go with the radio."""
+    gg = installation()
+    as_found = gateway_configuration(gg)
+    gg._lines.append({"id": 4712, "name": "Line 4712", "acquisition": 1, "registered": False})
+    assert differences(as_found, gateway_configuration(gg)) == []
+    data, _ = backup(gg, str(tmp_path), "x")
+    gg._lines = [line for line in gg._lines if line["id"] != 4712]
+    assert restore(gg, data) == [], "it is listed again when the gateway hears it"
 
 
 def test_made_up_test_data_is_never_restored(tmp_path):

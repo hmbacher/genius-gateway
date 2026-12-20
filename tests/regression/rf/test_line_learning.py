@@ -89,8 +89,12 @@ def test_a_new_module_follows_its_packets_as_well(dev_gg, simulator, old_module)
     simulator.send(sim.status_change(OLD, cleared_mask=sim.BATTERY_LOW, line=LINE_A), "Battery OK, X module", settle=4)
 
 
-def test_status_changes_add_no_alarm_line(dev_gg, old_module):
-    assert dev_gg.lines() == old_module
+def test_status_changes_list_their_alarm_lines_as_heard(dev_gg, old_module):
+    """Every line the gateway hears is listed - none of them is registered by a packet."""
+    before = {x["id"] for x in old_module}
+    heard = {x["id"]: x for x in dev_gg.lines() if x["id"] not in before}
+    assert set(heard) == {LINE_A, LINE_B}
+    assert all(x["registered"] is False and x["name"] == "Line %d" % x["id"] for x in heard.values())
 
 
 # -- a rotary position entered by hand ----------------------------------------------------------------------

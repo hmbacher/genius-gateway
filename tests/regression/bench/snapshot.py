@@ -19,7 +19,10 @@ SETTINGS = ("/rest/gateway-settings", "/rest/wslogger", "/rest/alarm-publishing"
 
 def gateway_configuration(gg):
     devices = sorted(_identity(d) for d in gg.devices())
-    lines = sorted([line["id"], line.get("name"), line.get("acquisition")] for line in gg.lines())
+    # the lines of the gateway: what it only hears around it comes and goes with the radio (a firmware
+    # without adoption has no such lines - every line of it is one of the gateway)
+    lines = sorted([line["id"], line.get("name"), line.get("acquisition")] for line in gg.lines()
+                   if line.get("registered", True))
     return {"devices": devices, "lines": lines, "settings": {path: gg.get(path) for path in SETTINGS}}
 
 
@@ -75,12 +78,15 @@ def restore(gg, data):
             done.append("smoke detector %d put back" % device["id"])
             time.sleep(0.5)
 
+    # A line that was only heard is not put back: the gateway lists it again when it hears it. A registered
+    # one comes back listed - only its adoption makes it a line of the gateway again.
     lines = gg.lines()
     missing = [line for line in data["lines"]
-               if not testdata.is_test_line(line["id"]) and line["id"] not in {x["id"] for x in lines}]
+               if not testdata.is_test_line(line["id"]) and line.get("registered", True)
+               and line["id"] not in {x["id"] for x in lines}]
     if missing:
         gg.set_lines(lines + missing)
-        done.extend("alarm line %d put back" % line["id"] for line in missing)
+        done.extend("alarm line %d put back - it has to be adopted again" % line["id"] for line in missing)
 
     for path, value in data["settings"].items():
         if gg.get(path) != value:

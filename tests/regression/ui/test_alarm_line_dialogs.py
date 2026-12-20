@@ -130,9 +130,11 @@ def test_lines_that_are_not_registered_are_listed_apart(webui, admin, dev_gg, ma
     open_page(webui, admin)
     section = admin.locator("[data-testid=not-registered-lines]")
     section.wait_for(timeout=10000)
-    assert admin.locator("[data-testid=not-registered-count]").inner_text().strip() == "2"
+    # Dev-GG lists the lines it hears around it as well: the made-up ones are among them
+    listed = sorted(x["id"] for x in dev_gg.lines() if not x["registered"])
+    assert admin.locator("[data-testid=not-registered-count]").inner_text().strip() == str(len(listed))
     ids = admin.locator("[data-testid=not-registered-line]").evaluate_all("els => els.map(e => +e.dataset.lineId)")
-    assert sorted(ids) == sorted([NEW, HEARD])
+    assert sorted(ids) == listed and {NEW, HEARD} <= set(ids)
     heard = admin.locator(NOT_REGISTERED % HEARD)
     assert "Line %d" % HEARD in heard.inner_text() and "C.4" in heard.inner_text(), "its line setting is shown"
     assert heard.locator("button[aria-label='Start line test']").count() == 0, "nothing can be sent for it"
@@ -157,7 +159,8 @@ def test_adoption_by_a_line_test(webui, admin, dev_gg, simulator, made_up):
     admin.locator(ADOPT_DIALOG).wait_for(state="detached")
     assert line(dev_gg, NEW)["registered"] is True
     admin.locator(NOT_REGISTERED % NEW).wait_for(state="detached", timeout=10000)
-    assert admin.locator("[data-testid=not-registered-count]").inner_text().strip() == "1"
+    assert admin.locator("[data-testid=not-registered-count]").inner_text().strip() == \
+        str(sum(1 for x in dev_gg.lines() if not x["registered"]))
     assert admin.evaluate(CLICK_IN_ROW, [NEW, "Edit alarm line"]), "the line is in the list of the gateway"
     dialog = admin.locator(DIALOG)
     dialog.wait_for()
@@ -185,7 +188,7 @@ def test_forget_asks_first(webui, admin, dev_gg, made_up):
     confirm.wait_for(state="detached")
     admin.wait_for_timeout(1500)
     assert line(dev_gg, HEARD) is None
-    assert admin.locator("[data-testid=not-registered-lines]").count() == 0, "no line left that is not registered"
+    assert admin.locator(NOT_REGISTERED % HEARD).count() == 0, "gone from the page"
     assert line(dev_gg, NEW) is not None and line(dev_gg, LEARNED) is not None, "only that one"
 
 

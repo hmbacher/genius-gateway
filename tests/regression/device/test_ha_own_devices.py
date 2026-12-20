@@ -254,7 +254,8 @@ def test_home_assistant_has_them_as_devices_of_this_gateway(dev_gg, broker, ha, 
     assert [entity_id for entity_id in ids.values() if mac in entity_id] == [], "no entity ID names the gateway"
     assert _in_home_assistant(ha, DETECTOR) == (None, {}), "no device under the id of v1.7.0"
     real = [haid.detector(d["id"]) for d in dev_gg.devices() if not testdata.is_made_up(d)] + \
-           [haid.line(line["id"]) for line in dev_gg.lines() if not testdata.is_test_line(line["id"])]
+           [haid.line(line["id"]) for line in dev_gg.lines()
+            if line["registered"] and not testdata.is_test_line(line["id"])]
     for sub in real:
         assert wait(lambda sub=sub: _in_home_assistant(ha, sub)[1], 30), "%s is in Home Assistant" % sub
     bench["in_ha"] = ids

@@ -86,8 +86,8 @@ def made_up(webui, admin, dev_gg, broker, ha_or_none, register_lines):
     if any(not testdata.is_made_up(d) for d in dev_gg.devices()):
         pytest.skip("Dev-GG has real smoke detectors - the import in these tests would replace them")
     lines = dev_gg.lines()
-    if any(not testdata.is_test_line(line["id"]) for line in lines):
-        pytest.skip("Dev-GG has real alarm lines - the tests replace the list of lines")
+    if any(line.get("registered") and not testdata.is_test_line(line["id"]) for line in lines):
+        pytest.skip("Dev-GG has real registered alarm lines - the tests replace the lines of the gateway")
     for device_id, location in LOCATIONS.items():
         dev_gg.put_device(testdata.detector(device_id, location))
         time.sleep(1)

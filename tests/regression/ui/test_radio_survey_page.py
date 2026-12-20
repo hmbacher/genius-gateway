@@ -17,7 +17,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import adoption, testdata
 from bench.cleanup import remove_test_data
 from bench.simulator import module_of
 from bench.webui import DIALOG, dialog_text
@@ -278,8 +278,24 @@ def info(page, section, label):
     return page.locator(section + " " + INFO_TEXT).inner_text()
 
 
+SIGNS, LEGEND_LINES = LEGEND + " .legend", LEGEND + " [data-testid=legend-line]"
+
+
 def legend_labels(page):
-    return [line.strip() for line in page.locator(LEGEND).inner_text().splitlines() if line.strip()]
+    """The signs the legend explains - the alarm lines above them are a list of their own."""
+    return [line.strip() for line in page.locator(SIGNS).inner_text().splitlines() if line.strip()]
+
+
+def legend_lines(page):
+    """The alarm lines of the legend: [(id, registered, colour of the bullet, text)]."""
+    return [tuple(entry) for entry in page.locator(LEGEND_LINES).evaluate_all("""els => els.map(e => [
+        Number(e.dataset.line), e.dataset.registered === 'true',
+        getComputedStyle(e.querySelector('.bullet')).backgroundColor, e.innerText.replace(/\\s+/g, ' ').trim()])""")]
+
+
+def rgb(colour):
+    """'#257de0' as the browser reports a colour."""
+    return "rgb(%d, %d, %d)" % tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
 
 
 def test_legend_names_only_what_the_map_shows(webui, page, dev_gg, own_survey):
@@ -288,7 +304,7 @@ def test_legend_names_only_what_the_map_shows(webui, page, dev_gg, own_survey):
                                       module(ATTIC, [(HALL, SEEN, BY_PROBE)], rssi=-85, rssiTime=SEEN, asked=5)],
                 line_test=True)
     legend = page.locator(LEGEND)
-    assert legend_labels(page) == ["Legend", "Genius Gateway", "Registered detector", "Weak spot",
+    assert legend_labels(page) == ["Genius Gateway", "Registered detector", "Weak spot",
                                    "Good connection", "Weak connection", "Radio link"]
     # the signal strength behind a quality is a tooltip
     tips = legend.locator("[data-tip]").evaluate_all("els => els.map(e => e.dataset.tip)")
@@ -302,7 +318,7 @@ def test_legend_names_only_what_the_map_shows(webui, page, dev_gg, own_survey):
 
     switch(page, "Weak spots", False)
     switch(page, "Radio links", False)
-    assert legend_labels(page) == ["Legend", "Genius Gateway", "Registered detector",
+    assert legend_labels(page) == ["Genius Gateway", "Registered detector",
                                    "Good connection", "Weak connection"]
     switch(page, "Radio links", True)
     switch(page, "Weak spots", True)
@@ -317,7 +333,7 @@ def test_legend_names_only_what_the_map_shows(webui, page, dev_gg, own_survey):
     labels = legend_labels(page)
     assert {"Unknown detector", "Fair connection", "Reported missing"} <= set(labels), labels
     assert "Radio link" not in labels and "Weak connection" not in labels, labels
-    assert legend.bounding_box()["height"] < 240, "no label takes more than a line on a wide screen"
+    assert page.locator(SIGNS).bounding_box()["height"] < 200, "no label takes more than a line on a wide screen"
     assert "not registered" in info(page, LEGEND, "About unknown detectors")
     assert "does not hear" in info(page, LEGEND, "About links reported missing")
     page.keyboard.press("Escape")
@@ -1096,7 +1112,7 @@ def test_progress_bar_follows_the_steps(webui, page, dev_gg, own_discovery):
     assert page.locator("[data-testid=discovery-cancel]").count() == 0, "the end follows the alarm by itself"
 
 
-def test_choice_takes_the_alarm_lines_of_the_gateway_and_leaves_new_ones_out(webui, page, dev_gg, own_discovery):
+def test_choice_takes_the_registered_alarm_lines_and_leaves_the_others_out(webui, page, dev_gg, own_discovery):
     responders = [{"sn": int(HALL), "line": LINE_A, "code": 3, "rssi": -61, "known": True},
                   {"sn": FOUND, "line": LINE_A, "code": 3, "rssi": -70, "known": False},
                   {"sn": NEIGHBOURS[0], "line": NEW_LINE, "code": 0x24, "rssi": -58, "known": False},
@@ -1106,15 +1122,14 @@ def test_choice_takes_the_alarm_lines_of_the_gateway_and_leaves_new_ones_out(web
     page.wait_for_selector(CHOICE, timeout=5000)  # it opens by itself
     row = lambda line: page.locator("%s li[data-line='%d']" % (CHOICE, line))  # noqa: E731
     assert row(LINE_A).locator("input").is_checked() and row(LINE_B).locator("input").is_checked()
-    assert not row(NEW_LINE).locator("input").is_checked(), "it may be a neighbour's"
+    assert row(NEW_LINE).locator("input").count() == 0, "a line that is not registered cannot be chosen"
     assert "1 of 2 detectors answered" in row(LINE_A).inner_text()
     assert "1 not registered" in row(LINE_A).inner_text() and "-61 dBm" in row(LINE_A).inner_text()
     new = row(NEW_LINE).inner_text()
     assert "2 radio modules answered" in new and "C.4" in new and "-58 dBm" in new and "not registered" in new
-    assert page.locator("[data-testid=discovery-choice-neighbour]").count() == 0
-    row(NEW_LINE).locator("input").check()
-    assert "neighbour" in page.locator("[data-testid=discovery-choice-neighbour]").inner_text()
-    row(NEW_LINE).locator("input").uncheck()
+    note = row(NEW_LINE).locator("[data-testid=discovery-choice-not-registered]").inner_text()
+    assert "Not tested" in note and "adopt it from the result" in note
+    assert row(LINE_A).locator("[data-testid=discovery-choice-not-registered]").count() == 0
     summary = page.locator("[data-testid=discovery-choice-summary]").inner_text()
     assert "line tests" in summary and "Choose within 9:" in summary
     page.locator(CHOICE).get_by_role("button", name="Start line tests").click()
@@ -1174,6 +1189,182 @@ def test_line_test_that_was_not_ended_can_be_ended(webui, page, dev_gg, own_disc
     page.locator(BAR).get_by_role("button", name="Show result").click()
     page.wait_for_selector("[data-testid=discovery-result-open]")
     assert page.locator(RESULT).get_by_role("button", name="End the test now").is_visible()
+    page.locator(RESULT).get_by_role("button", name="Close").click()
+
+
+# -- alarm lines: a colour per line, the list in the legend ------------------------------------------------
+
+ADOPT_DIALOG = "[data-testid=adopt-dialog]"
+NODE_LOOK = """(id) => { const n = %s.getElementById(id);
+    const ring = n.style('border-color').replace(/\\s/g, '').replace(/,/g, ', ');  // as the browser writes it
+    return [n.data('color') || null, ring, n.style('border-style')]; }""" % CY
+
+
+def line_of(dev_gg, line_id):
+    return next((line for line in dev_gg.lines() if line["id"] == line_id), None)
+
+
+@pytest.fixture
+def heard_line(dev_gg, page):
+    """NEW_LINE as the gateway lists a line it heard: not registered, with a colour and the line setting C.4."""
+    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Line %d" % NEW_LINE, NEW_LINE,
+                                                           source=testdata.LINE_FROM_PACKET, code=0x24)])
+    listed = line_of(dev_gg, NEW_LINE)
+    assert listed["registered"] is False
+    yield listed
+    page.keyboard.press("Escape")
+    dev_gg.request("POST", adoption.CANCEL)
+    adoption.wait_idle(dev_gg)
+    dev_gg.set_lines([line for line in dev_gg.lines() if line["id"] != NEW_LINE])
+
+
+def survey_of_three_lines(webui, page, dev_gg):
+    with_survey(webui, page, dev_gg, [module(HALL, [(ATTIC, SEEN, BY_PROBE)], rssi=-60, rssiTime=SEEN),
+                                      module(ATTIC, [(HALL, SEEN, BY_PROBE)], rssi=-72, rssiTime=SEEN),
+                                      module(ANNEX, line=LINE_B, rssi=-66, rssiTime=SEEN),
+                                      module(FOUND, line=NEW_LINE, rssi=-75, rssiTime=SEEN)])
+    page.locator("select[aria-label='Alarm line']").select_option(value="all")
+    page.wait_for_timeout(1200)
+
+
+def test_smoke_detectors_are_drawn_in_the_colour_of_their_alarm_line(webui, page, dev_gg, own_survey, heard_line):
+    """Who belongs together is a colour - the ring tells registered from not registered: solid or dashed."""
+    house, annex = line_of(dev_gg, LINE_A)["color"], line_of(dev_gg, LINE_B)["color"]
+    assert len({house, annex, heard_line["color"]}) == 3, "the gateway proposes a colour of its own for every line"
+    survey_of_three_lines(webui, page, dev_gg)
+    switch(page, "Unknown detectors", True)
+    look = lambda node: page.evaluate(NODE_LOOK, str(node))  # noqa: E731
+    assert look(HALL) == [house, rgb(house), "solid"] and look(ATTIC) == [house, rgb(house), "solid"]
+    assert look(ANNEX) == [annex, rgb(annex), "solid"]
+    assert look(FOUND) == [heard_line["color"], rgb(heard_line["color"]), "dashed"]
+    # the same in the dark design: a line keeps its colour
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_timeout(800)
+    try:
+        assert look(HALL)[1] == rgb(house) and look(FOUND)[1] == rgb(heard_line["color"])
+    finally:
+        page.emulate_media(color_scheme="light")
+        page.wait_for_timeout(500)
+
+    # the matrix marks every row with the colour of its line
+    show_matrix(page)
+    dots = page.locator("[data-testid=matrix-line-colour]").evaluate_all(
+        "els => els.map(e => getComputedStyle(e).backgroundColor)")
+    assert sorted(dots) == sorted([rgb(house), rgb(house), rgb(annex), rgb(heard_line["color"])]), dots
+
+
+def test_legend_lists_the_alarm_lines_on_the_map(webui, page, dev_gg, own_survey, heard_line):
+    """Above the signs: the registered lines, apart from them the ones that are not - a bullet in the colour of
+    the line, its name and the number of its smoke detectors on the map."""
+    house, annex = line_of(dev_gg, LINE_A)["color"], line_of(dev_gg, LINE_B)["color"]
+    survey_of_three_lines(webui, page, dev_gg)
+    assert legend_lines(page) == [(LINE_A, True, rgb(house), "Regression Survey House 2"),
+                                  (LINE_B, True, rgb(annex), "Regression Survey Annex 1")], "the unknown are hidden"
+    switch(page, "Unknown detectors", True)
+    assert legend_lines(page) == [(LINE_A, True, rgb(house), "Regression Survey House 2"),
+                                  (LINE_B, True, rgb(annex), "Regression Survey Annex 1"),
+                                  (NEW_LINE, False, rgb(heard_line["color"]), "Line %d (C.4) 1 Adopt" % NEW_LINE)]
+    lists = page.locator(LEGEND + " [data-testid=legend-lines]")
+    headings = lists.locator(".heading").all_inner_texts()
+    assert [h.strip() for h in headings] == ["Alarm lines", "Not registered"]
+    signs = page.locator(SIGNS).bounding_box()
+    assert lists.bounding_box()["y"] + lists.bounding_box()["height"] <= signs["y"] + 1, "above the signs"
+    assert "adopt it" in info(page, LEGEND, "About alarm lines that are not registered")
+    page.keyboard.press("Escape")
+    # no symbol of a smoke detector in the list: a bullet only
+    assert page.locator(LEGEND_LINES + " img").count() == 0
+    # one alarm line chosen: the legend names that one
+    page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_A))
+    page.wait_for_timeout(1200)
+    assert [entry[0] for entry in legend_lines(page)] == [LINE_A]
+    # folded away with the rest of the legend
+    page.locator(LEGEND + FOLD).first.click()
+    page.wait_for_timeout(600)
+    assert page.locator(LEGEND_LINES).count() == 0
+    page.locator(LEGEND + FOLD).first.click()
+    page.wait_for_timeout(600)
+    assert page.locator(LEGEND_LINES).count() == 1
+
+
+def test_legend_edits_a_registered_alarm_line(webui, page, dev_gg, own_survey, heard_line):
+    """The pencil opens the dialog of the Alarm Lines page; a new colour is on the map at once."""
+    before = line_of(dev_gg, LINE_A)["color"]
+    survey_of_three_lines(webui, page, dev_gg)
+    try:
+        page.locator(LEGEND).get_by_role("button", name="Edit alarm line Regression Survey House").click()
+        dialog = page.locator(DIALOG)
+        dialog.wait_for()
+        assert dialog.locator("#AlarmLineID").input_value() == str(LINE_A)
+        assert dialog.locator("#AlarmLineID").is_disabled()
+        dialog.locator("[data-testid=color-text]").fill("#c2410c")
+        dialog.get_by_role("button", name="Save").click()
+        dialog.wait_for(state="detached")
+        page.wait_for_timeout(2000)
+        assert line_of(dev_gg, LINE_A)["color"] == "#c2410c"
+        assert legend_lines(page)[0] == (LINE_A, True, rgb("#c2410c"), "Regression Survey House 2")
+        assert page.evaluate(NODE_LOOK, HALL)[:2] == ["#c2410c", rgb("#c2410c")]
+        assert page.evaluate(NODE_LOOK, ANNEX)[0] == line_of(dev_gg, LINE_B)["color"], "the other line keeps its own"
+    finally:
+        page.keyboard.press("Escape")
+        lines = dev_gg.lines()
+        for entry in lines:
+            if entry["id"] == LINE_A:
+                entry["color"] = before
+        dev_gg.set_lines(lines)
+    assert line_of(dev_gg, LINE_A)["color"] == before
+
+
+def test_legend_adopts_an_alarm_line_that_is_not_registered(webui, page, dev_gg, own_survey, heard_line):
+    """Adopt opens the adoption; nothing proves it here, so closing the dialog ends it and the line stays."""
+    survey_of_three_lines(webui, page, dev_gg)
+    switch(page, "Unknown detectors", True)
+    page.locator(LEGEND).get_by_role("button", name="Adopt alarm line Line %d" % NEW_LINE).click()
+    waiting = page.locator(ADOPT_DIALOG + "[data-phase=waiting]")
+    waiting.wait_for(timeout=10000)
+    assert "Line %d" % NEW_LINE in waiting.inner_text()
+    assert adoption.state(dev_gg)["lineId"] == NEW_LINE
+    assert page.locator("[data-testid=adopt-countdown]").inner_text().strip().startswith("4:")
+    waiting.get_by_role("button", name="Cancel").click()
+    page.locator(ADOPT_DIALOG).wait_for(state="detached")
+    adoption.wait_idle(dev_gg)
+    assert line_of(dev_gg, NEW_LINE)["registered"] is False
+    assert (NEW_LINE, False) in [entry[:2] for entry in legend_lines(page)], "still listed as not registered"
+    # the details of one of its radio modules offer the same
+    select(page, str(FOUND))
+    labels = page.locator("[data-testid=survey-details-actions] button").evaluate_all(
+        "els => els.map(e => e.getAttribute('aria-label'))")
+    assert labels == ["Add detector", "Adopt alarm line", "Remove from the survey"], labels
+
+
+def test_result_offers_to_adopt_the_alarm_lines_that_were_not_tested(webui, page, dev_gg, own_discovery,
+                                                                       heard_line):
+    """Radio modules of a line that is not registered answered the Signal Probe: the result names the line and
+    offers its adoption."""
+    responders = [{"sn": int(HALL), "line": LINE_A, "code": 3, "rssi": -61, "known": True},
+                  {"sn": NEIGHBOURS[0], "line": NEW_LINE, "code": 0x24, "rssi": -58, "known": False},
+                  {"sn": NEIGHBOURS[1], "line": NEW_LINE, "code": 0x24, "rssi": -80, "known": False}]
+    state = discovery("done", responders=responders,
+                      lines=[line_state(LINE_A, "done", modules=1, links=0, heard=[int(HALL)])])
+    with_discovery(webui, page, dev_gg, state)
+    page.locator(BAR).get_by_role("button", name="Show result").click()
+    page.wait_for_selector(RESULT)
+    others = page.locator("[data-testid=discovery-result-others]")
+    text = " ".join(others.inner_text().split())
+    assert "Alarm lines that are not registered" in text and "They were not tested" in text
+    row = others.locator("li[data-line='%d']" % NEW_LINE)
+    assert others.locator("li").count() == 1, "the registered lines are not among them"
+    line_text = " ".join(row.inner_text().split())
+    assert "Line %d" % NEW_LINE in line_text and "2 radio modules answered" in line_text
+    assert "line setting C.4" in line_text and "strongest -58 dBm" in line_text
+    row.get_by_role("button", name="Adopt").click()
+    waiting = page.locator(ADOPT_DIALOG + "[data-phase=waiting]")
+    waiting.wait_for(timeout=10000)
+    assert adoption.state(dev_gg)["lineId"] == NEW_LINE
+    waiting.get_by_role("button", name="Cancel").click()
+    page.locator(ADOPT_DIALOG).wait_for(state="detached")
+    adoption.wait_idle(dev_gg)
+    page.wait_for_selector(RESULT)  # back to the result
+    assert line_of(dev_gg, NEW_LINE)["registered"] is False
     page.locator(RESULT).get_by_role("button", name="Close").click()
 
 

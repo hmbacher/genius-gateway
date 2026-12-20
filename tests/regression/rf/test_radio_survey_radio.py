@@ -3,7 +3,8 @@ on made-up alarm lines, and what the gateway takes from the answers radio module
 me?") and from other frames.
 
 Dev-GG transmits here: a Signal Probe (Hans 2026-11-29: it may be sent, D2), and the start and the end of line
-tests on two made-up alarm lines - one registered, one that only the Signal Probe found. The answers come from
+tests on two made-up alarm lines of the gateway - one with smoke detectors, one whose line setting only its radio
+module tells. A third made-up line is only heard: it cannot be chosen. The answers come from
 the simulator, each of a made-up radio module - never a question, which real modules in range would answer.
 Real modules answer the Signal Probe as well and may talk during a test: they are left out before anything is
 compared, counts are compared as "at least", and only made-up alarm lines are ever chosen for a line test.
@@ -31,15 +32,17 @@ LINES, CANCEL, END_TEST, DISMISS = (DISCOVERY + "/lines", DISCOVERY + "/cancel",
                                     DISCOVERY + "/dismiss")
 CLEAR, FORGET = SURVEY + "/clear", SURVEY + "/forget"
 PROBE = "/rest/config-check-probe"
-ONE, TWO, UNKNOWN, LATER, STRANGER, QUIET = 900271, 900272, 900273, 900274, 900275, 900276
+ONE, TWO, UNKNOWN, LATER, STRANGER, QUIET, ALONE = 900271, 900272, 900273, 900274, 900275, 900276, 900279
 LINE = testdata.TEST_LINE + 0x1B
 CODE = testdata.line_code("B", 2)
+SECOND_LINE = testdata.TEST_LINE + 0x1D  # registered, no smoke detector: its line setting is not known
+SECOND_CODE = testdata.line_code("C", 4)
 NEW_LINE = testdata.TEST_LINE + 0x17  # not registered: only the Signal Probe finds it
-NEW_CODE = testdata.line_code("C", 4)
+NEW_CODE = testdata.line_code("D", 1)
 SENDING_S = 3.1  # the transmission window of a line test action
 PROBE_S = 2 * 30  # two listening windows; the sweeps of the gateway are on air while it listens
 LISTEN_S = 90  # a line test of a discovery
-ONE_LEVEL, STRANGER_LEVEL, OTHER_LEVEL = -57, -63, -50  # how well a module heard the Signal Probe, as it tells
+ONE_LEVEL, STRANGER_LEVEL, OTHER_LEVEL, ALONE_LEVEL = -57, -63, -50, -68  # how well a module heard the Signal Probe
 
 
 def survey_of(dev_gg):
@@ -89,12 +92,14 @@ def answers_during_a_test(simulator):
 
 @pytest.fixture(scope="module")
 def line(dev_gg, made_up, register_lines):
-    """Two registered made-up smoke detectors and their made-up alarm line."""
+    """Two registered made-up smoke detectors and their made-up alarm line, and a second line of the gateway
+    that has no smoke detector."""
     assert made_up_in_survey(dev_gg) == [], "made-up radio modules left in the survey by an earlier test"
     assert not any(line["id"] == NEW_LINE for line in dev_gg.lines())
     made_up(testdata.detector(ONE, "Regression Survey One", line_id=LINE))
     made_up(testdata.detector(TWO, "Regression Survey Two", line_id=LINE))
-    register_lines(dev_gg.lines() + [testdata.alarm_line("Regression Survey", LINE, code=CODE)])
+    register_lines(dev_gg.lines() + [testdata.alarm_line("Regression Survey", LINE, code=CODE),
+                                     testdata.alarm_line("Regression Survey Second", SECOND_LINE)])
     time.sleep(2)
     yield LINE
     if dev_gg.get(SURVEY)["discovery"]["step"] in ("probe", "choose", "lines", "alarm-wait"):
@@ -107,8 +112,8 @@ def line(dev_gg, made_up, register_lines):
 
 @pytest.fixture(scope="module")
 def discovered(dev_gg, simulator, line):
-    """A discovery with a Signal Probe. Chosen: the registered line, then the one only the Signal Probe found. The
-    first test runs its full time; an alarm stops the second."""
+    """A discovery with a Signal Probe. Chosen: the line with the smoke detectors, then the one without. The
+    first test runs its full time; an alarm stops the second. A line that is only heard is refused before."""
     # Known before: LATER, a module of the line, from an earlier answer only. A frame can be lost on air
     # (seen 2026-12-13 with the first frame of a run): sent again if the line did not arrive.
     # Its answer tells a level, but the Signal Probe was not Dev-GG's: the level is not taken.
@@ -140,10 +145,14 @@ def discovered(dev_gg, simulator, line):
                        "Discovery: ONE answers the Signal Probe", settle=1)
         simulator.send(sim.probe_response(STRANGER, line=NEW_LINE, code=NEW_CODE, level=STRANGER_LEVEL),
                        "Discovery: a module of a line Dev-GG does not have answers", settle=1)
-        listed = step(events, lambda d: d["step"] == "probe" and len(made_up_only(d["responders"])) == 2, since=t)
+        simulator.send(sim.probe_response(ALONE, line=SECOND_LINE, code=SECOND_CODE, level=ALONE_LEVEL),
+                       "Discovery: a module of the line without smoke detectors answers", settle=1)
+        listed = step(events, lambda d: d["step"] == "probe" and len(made_up_only(d["responders"])) == 3, since=t)
         choosing = step(events, lambda d: d["step"] == "choose", since=t, timeout=PROBE_S + 15)
 
-        chose = dev_gg.post(LINES, {"lines": [LINE, NEW_LINE]})
+        not_registered = dev_gg.request("POST", LINES, json={"lines": [LINE, NEW_LINE]})
+        heard = [x for x in dev_gg.lines() if x["id"] == NEW_LINE]
+        chose = dev_gg.post(LINES, {"lines": [LINE, SECOND_LINE]})
         running = step(events, lambda d: d["step"] == "lines" and d["lines"][0]["step"] == "running",
                        since=choosing.time, timeout=30)
         time.sleep(SENDING_S + 1.5)  # the start of the line test is out
@@ -168,7 +177,7 @@ def discovered(dev_gg, simulator, line):
         changed = [e for e in events.since(t, "radio-survey") if e.data.get("phase") == "changed"]
     return {"before": before, "started": t, "accepted": r.json(), "probing": probing, "again": again,
             "probe": probe.status_code, "clear": clear, "too_early": too_early, "listed": listed,
-            "choosing": choosing, "chose": chose, "running": running, "during": during, "second": second,
+            "choosing": choosing, "not_registered": not_registered, "heard": heard, "chose": chose, "running": running, "during": during, "second": second,
             "after_first": after_first, "answer_after_first": answer_after_first, "alarm_at": alarm_at,
             "waiting": waiting, "over_at": over_at, "final": final, "discovery": discovery, "changed": changed}
 
@@ -194,12 +203,14 @@ def test_answers_to_the_signal_probe_are_listed_as_they_come(discovered):
     listed = discovered["listed"]
     assert listed is not None and listed.time - discovered["started"] < 20, "listed while the Signal Probe runs"
     answers = made_up_only(listed.data["discovery"]["responders"])
-    one, stranger = answers[sim.module_of(ONE)], answers[sim.module_of(STRANGER)]
+    one, stranger, alone = (answers[sim.module_of(d)] for d in (ONE, STRANGER, ALONE))
     assert (one["line"], one["code"], one["known"]) == (LINE, CODE, True)
     assert (stranger["line"], stranger["code"], stranger["known"]) == (NEW_LINE, NEW_CODE, False)
-    for answer in (one, stranger):
+    assert (alone["line"], alone["code"], alone["known"]) == (SECOND_LINE, SECOND_CODE, False)
+    for answer in (one, stranger, alone):
         assert -110 < answer["rssi"] < -10
-    assert (one["gwRssi"], stranger["gwRssi"]) == (ONE_LEVEL, STRANGER_LEVEL), "how well they heard the probe"
+    assert (one["gwRssi"], stranger["gwRssi"], alone["gwRssi"]) == (ONE_LEVEL, STRANGER_LEVEL, ALONE_LEVEL), \
+        "how well they heard the probe"
 
 
 def test_survey_keeps_how_well_a_module_heard_the_probe_of_the_gateway(discovered):
@@ -219,13 +230,23 @@ def test_choice_of_the_lines_comes_after_the_signal_probe(discovered):
     assert PROBE_S - 1 < took < PROBE_S + 10, took
     d = choosing.data["discovery"]
     assert d["stepMs"] == 600000, "the choice is waited for ten minutes"
-    assert set(made_up_only(d["responders"])) == {sim.module_of(ONE), sim.module_of(STRANGER)}
+    assert set(made_up_only(d["responders"])) == {sim.module_of(x) for x in (ONE, STRANGER, ALONE)}
     assert discovered["chose"] == {"success": True}
+
+
+def test_line_that_is_only_heard_cannot_be_chosen(discovered):
+    """The gateway sends for its own alarm lines only. The answer to the Signal Probe listed the line."""
+    refused = discovered["not_registered"]
+    assert refused.status_code == 409 and refused.json()["reason"] == "Alarm line is not registered."
+    assert [(x["name"], x["registered"]) for x in discovered["heard"]] == [("Line %d" % NEW_LINE, False)]
+    lines = discovered["running"].data["discovery"]["lines"]
+    assert NEW_LINE not in [x["line"] for x in lines], "the choice that followed stands on its own"
 
 
 def test_lines_are_tested_in_the_chosen_order(discovered):
     lines = discovered["running"].data["discovery"]["lines"]
-    assert [(x["line"], x["code"], x["registered"]) for x in lines] == [(LINE, CODE, True), (NEW_LINE, NEW_CODE, False)]
+    assert [(x["line"], x["code"], x["registered"]) for x in lines] == [(LINE, CODE, True),
+                                                                        (SECOND_LINE, SECOND_CODE, True)]
     assert lines[0]["started"] is True and lines[1]["step"] == "waiting"
     assert discovered["running"].data["discovery"]["stepMs"] == LISTEN_S * 1000
 
@@ -289,14 +310,16 @@ def test_it_replaces_what_earlier_tests_said_about_the_line(discovered):
     assert hears(discovered["before"][sim.module_of(LATER)]) == [sim.module_of(TWO)]
     after = discovered["after_first"]
     assert sim.module_of(LATER) not in after
-    assert set(after) >= {sim.module_of(d) for d in (ONE, TWO, QUIET, UNKNOWN, STRANGER)}
+    assert set(after) >= {sim.module_of(d) for d in (ONE, TWO, QUIET, UNKNOWN, STRANGER, ALONE)}
     assert hears(after[sim.module_of(ONE)]) == [sim.module_of(TWO)], "what it heard now stays"
 
 
-def test_line_only_the_signal_probe_found_is_tested_with_the_setting_its_modules_told(dev_gg, discovered):
+def test_line_without_smoke_detectors_is_tested_with_the_setting_its_module_told(dev_gg, discovered):
     second = discovered["second"].data["discovery"]["lines"][1]
-    assert (second["line"], second["code"], second["registered"], second["started"]) == (NEW_LINE, NEW_CODE, False, True)
-    assert not any(line["id"] == NEW_LINE for line in dev_gg.lines()), "testing it does not register it"
+    assert (second["line"], second["code"], second["registered"], second["started"]) == \
+        (SECOND_LINE, SECOND_CODE, True, True)
+    assert next(x for x in dev_gg.lines() if x["id"] == NEW_LINE)["registered"] is False, \
+        "the discovery registers nothing"
 
 
 def test_alarm_stops_the_discovery_and_the_end_follows_the_alarm(discovered):
@@ -323,7 +346,8 @@ def test_web_clients_are_told_to_read_the_survey_again(discovered):
 def test_result_stays_until_it_is_put_away(dev_gg, discovered):
     d = dev_gg.get(SURVEY)["discovery"]
     assert d["step"] == "alarm" and d["id"] == discovered["final"].data["discovery"]["id"]
-    assert not [run for run in dev_gg.get(SURVEY)["runs"] if run["line"] == NEW_LINE], "a stopped test replaces nothing"
+    assert not [run for run in dev_gg.get(SURVEY)["runs"] if run["line"] == SECOND_LINE], \
+        "a stopped test replaces nothing"
     assert dev_gg.post(DISMISS) == {"success": True}
     assert dev_gg.get(SURVEY)["discovery"] == {"id": d["id"], "step": "idle"}
 
@@ -334,7 +358,7 @@ def test_cancel_ends_the_line_test_on_air_at_once(dev_gg, discovered):
     with EventStream(dev_gg, "radio-survey") as events:
         time.sleep(1)
         t = time.time()
-        r = dev_gg.request("POST", DISCOVERY, json={"lines": [LINE, NEW_LINE]})
+        r = dev_gg.request("POST", DISCOVERY, json={"lines": [LINE, SECOND_LINE]})
         assert r.status_code == 202, r.text
         running = step(events, lambda d: d["step"] == "lines" and d["lines"][0]["step"] == "running", since=t)
         assert running is not None and running.data["discovery"]["withProbe"] is False
@@ -487,7 +511,7 @@ def test_module_that_still_hears_the_missing_one_says_so(dev_gg, simulator, disc
 
 def test_survey_survives_a_restart(dev_gg, discovered):
     before, _ = survey_of(dev_gg)
-    assert len(before) == 6
+    assert len(before) == 7
     assert "gwRssi" in before[sim.module_of(ONE)]
     dev_gg.restart()
     after, answer = survey_of(dev_gg)
