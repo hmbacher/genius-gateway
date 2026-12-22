@@ -151,8 +151,8 @@ When Connection Mode is set to "Priority (Sequence)":
 
 After making changes to the hostname, connection mode, or network list:
 
-1. The **Apply Settings** button becomes enabled
-2. Click **Apply Settings** to save your configuration
+1. The **Apply** button becomes enabled
+2. Click **Apply** to save your configuration
 3. A notification confirms: "Wi-Fi settings updated."
 4. If WiFi connection settings changed, you may see: "Reconnecting shortly as new WiFi settings will be applied in X seconds."
 
@@ -261,7 +261,7 @@ The subnet mask for the Access Point network. Standard configuration is `255.255
 
 After modifying Access Point settings:
 
-1. Click the **Apply Settings** button at the bottom of the form
+1. Click the **Apply** button at the bottom of the form
 2. All fields are validated:
     - SSID must be 2-32 characters
     - Channel must be 1-13

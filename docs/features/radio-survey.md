@@ -87,11 +87,11 @@ What is not registered can be added right away:
 - :tabler-circle-plus: **Add** opens the smoke detector editor with the serial number of the radio module filled in; the serial number of the smoke detector is on its label
 - :tabler-circle-plus: **Add all** opens the editors one after the other; closing an editor without saving stops there
 
-Below the tested lines the result names the **alarm lines that are not registered** whose radio modules answered the Signal Probe, each with :tabler-shield-check: **Adopt**. It opens the [adoption](alarm-lines-management.md#adopting-an-alarm-line) of the line: start a line test or network test at one of its smoke detectors, and the line is one of the gateway.
+Below the tested lines the result names the **alarm lines that are not registered** whose radio modules answered the Signal Probe, each with :tabler-home-plus: **Adopt**. It opens the [adoption](alarm-lines-management.md#adopting-an-alarm-line) of the line: start a line test or network test at one of its smoke detectors, and the line is one of the gateway.
 
 **Test again** repeats the line tests of the same alarm lines, without a Signal Probe. Until the result is put away with :tabler-x:, **Show result** in the bar opens it again - after a restart of the gateway as well.
 
-The details of a smoke detector on the map offer the same with the buttons at their top: :tabler-circle-plus: **Add detector** for an unknown one, :tabler-shield-check: **Adopt alarm line** when its alarm line is not registered. For a registered one :tabler-pencil: **Edit detector** opens its editor.
+The details of a smoke detector on the map offer the same with the buttons at their top: :tabler-circle-plus: **Add detector** for an unknown one, :tabler-home-plus: **Adopt alarm line** when its alarm line is not registered. For a registered one :tabler-pencil: **Edit detector** opens its editor.
 
 ### Alarm and Open Line Tests
 
@@ -109,16 +109,18 @@ The gateway is in the centre. In the first arrangement the smoke detectors it he
 
 Symbol and ring of a smoke detector carry the colour of its **alarm line**. What belongs together is seen at a glance - also for the radio modules of other installations in range, and wherever the smoke detectors were dragged to. A smoke detector whose alarm line is not known is drawn in grey.
 
-The legend below the map lists the alarm lines first, each with a dot in its colour and its number of smoke detectors on the map:
+Directly below the drawing, in the frame of the map and of the matrix, the page lists the alarm lines of the survey - each a button with a dot in its colour, its name and its number of smoke detectors:
 
-- **Alarm lines** - the registered lines of the gateway. :tabler-pencil: opens the [edit dialog](alarm-lines-management.md#editing-an-alarm-line) of the line, where its name and its [colour](alarm-lines-management.md#colour) are set
-- **Not registered** - alarm lines the gateway heard that are not its own, named `Line`, their ID and their line setting. :tabler-shield-check: **Adopt** makes one of them a line of the gateway, see [Adopting an Alarm Line](alarm-lines-management.md#adopting-an-alarm-line)
+- **Solid outline** - a registered line of the gateway. They come first, in the order of the [Alarm Lines](alarm-lines-management.md) page. :tabler-pencil: at a line opens its [edit dialog](alarm-lines-management.md#editing-an-alarm-line), where its name and its [colour](alarm-lines-management.md#colour) are set
+- **Dashed outline** - an alarm line the gateway heard that is not its own, named `Line`, its ID and its line setting. The line with the most smoke detectors comes first. :tabler-home-plus: at a line adopts it - it becomes a line of the gateway, see [Adopting an Alarm Line](alarm-lines-management.md#adopting-an-alarm-line)
+
+The buttons choose what is shown. With none chosen the page shows every alarm line. A click on a line shows that line alone; every further line you click joins it, a second click takes a line out again. A chosen line has a light ground. :tabler-filter-off: **Show all** ends the choice. The lines that are not registered are listed while **Unknown detectors** is switched on.
 
 Whether a smoke detector itself is registered is told by its ring: **solid** for a registered detector, **dashed** for an unknown one - a radio module in range that is not registered, of a neighbouring installation, for example, or one of your own that still has to be added.
 
 ### Signs { #signs }
 
-Below the alarm lines the legend names the signs that are on the map:
+The legend below the map names the signs that are on it:
 
 | Sign | Meaning |
 |------|---------|
@@ -142,19 +144,22 @@ The buttons above the map choose what it shows. A button in colour is switched o
 | | Button | |
 |-|--------|-|
 | View | :tabler-chart-dots-3: **Map**, :tabler-table: **Matrix** | See [The Matrix](#the-matrix) |
-| Filters | **Alarm line** | One alarm line or all of them. Each names its number of smoke detectors, unknown ones included |
-| | :tabler-circle-dashed: **Unknown detectors** | Show the radio modules that are not registered; the number on the button counts them. Switched on unless you switch it off |
+| Filters | :tabler-circle-dashed: **Unknown detectors** | Show the radio modules that are not registered; the number on the button counts them. Switched on unless you switch it off |
 | | :tabler-line: **Radio links** | Hide the links between smoke detectors to see the links of the gateway alone |
 | | :tabler-alert-triangle: **Weak spots** | Mark the [weak spots](#weak-spots) |
 | Map | :tabler-arrows-maximize: **Fit** | Show the whole map |
 | | :tabler-restore: **Back to the rings** | Discard the places set by hand |
 | | :tabler-lock: **Lock** | Nothing can be dragged by mistake |
 
-The matrix has the view and the first two filters only.
+The matrix has the view and the first filter only.
 
-The view, the alarm line and the three filters are kept: the page opens the way you left it. They are kept in the browser, for each user of the gateway separately - another browser or device starts with the map, all alarm lines and every filter switched on.
+The alarm lines to show are chosen [below the drawing](#alarm-line-colours).
 
-To forget an unknown smoke detector, select it and click :tabler-trash: **Remove from the survey**; it comes back when it is heard again. When the map is empty only because the unknown smoke detectors are hidden, it says so and offers to show them.
+The grip in the middle of the drawing's lower edge changes its height: drag it down for a higher map or matrix, double-click it for the usual height.
+
+The view, the chosen alarm lines, the three filters and the height of the drawing are kept: the page opens the way you left it. They are kept in the browser, for each user of the gateway separately - another browser or device starts with the map, all alarm lines, every filter switched on and the usual height.
+
+To forget an unknown smoke detector, select it and click :tabler-eraser: **Remove from the survey**; it comes back when it is heard again. When the map is empty only because the unknown smoke detectors are hidden, it says so and offers to show them.
 
 ### Arranging the Map
 

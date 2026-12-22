@@ -159,7 +159,7 @@ The gateway asks GitHub for the latest release, and GitHub answers a limited num
 | `test_radio_off_banner.py` | The radio switched off: the banner on every page, the indicator, switching on again |
 | `test_radio_off_send_actions.py` | While the radio is off the pages do not offer what would be sent over it or needs it, the adoption included |
 | `test_radio_statistics_card.py` | The card with the counters of the reception |
-| `test_radio_survey_page.py` | The Radio Survey page: map and matrix and the buttons above them, radio links and links reported missing, the legend that names only what is shown, weak spots, both directions to the gateway, a smoke detector dragged to its place, lock, back to the rings, the steps of *Find smoke detectors* - start, refusal, progress, choice of the alarm lines, result, adding what was found, an open line test -, what the page offers a non-admin user |
+| `test_radio_survey_page.py` | The Radio Survey page: map and matrix and the buttons above them, radio links and links reported missing, the alarm lines below the drawing that choose what is shown, the legend that names only what is shown, weak spots, both directions to the gateway, a smoke detector dragged to its place, lock, back to the rings, the steps of *Find smoke detectors* - start, refusal, progress, choice of the alarm lines, result, adding what was found, an open line test -, what the page offers a non-admin user |
 | `test_visualizer_decoding.py` | The Packet Visualizer decodes what it receives: packet type, detector, flags, sender and line by name |
 | `test_visualizer_copies.py` | Copies of a frame are shown once and counted |
 | `test_visualizer_file.py` | A packets log loaded from a file, the display settings, copy, save and clear |

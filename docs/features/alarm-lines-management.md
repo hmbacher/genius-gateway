@@ -111,8 +111,8 @@ A line that is not registered has a colour and a line setting, and the smoke det
 
 | Button | |
 |---|---|
-| :tabler-shield-check: **Adopt** | Makes the line one of the gateway, see [Adopting an Alarm Line](#adopting-an-alarm-line) |
-| :tabler-trash: **Forget alarm line** | Takes the line off the list, after a confirmation. A line that is heard again is listed again |
+| :tabler-home-plus: **Adopt alarm line** | Makes the line one of the gateway, see [Adopting an Alarm Line](#adopting-an-alarm-line) |
+| :tabler-eraser: **Forget alarm line** | Takes the line off the list, after a confirmation. A line that is heard again is listed again |
 
 The list holds up to 100 alarm lines, registered or not.
 
@@ -126,14 +126,18 @@ When you first access the Alarm Lines Management page with no registered alarm l
 > **No alarm lines registered yet.**
 >
 > The alarm lines the gateway hears are listed here. Click the "+" button to add an alarm line by its ID.
+>
+> :tabler-radar: Find smoke detectors shows the smoke detectors in range and their alarm lines.
 
 As soon as the gateway heard an alarm line, the text points to the list below: "Adopt one of the alarm lines below, or click the "+" button to add an alarm line by its ID."
+
+**Find smoke detectors** in that text opens the [Radio Survey](radio-survey.md#finding-smoke-detectors) and starts its guided discovery. It shows which smoke detectors belong to which alarm line and how well the gateway hears them - a help to tell your own alarm line from those of the neighbourhood - and offers to adopt a line from its result.
 
 ## Adopting an Alarm Line {#adopting-an-alarm-line}
 
 Adopting makes an alarm line a registered line of the gateway. It needs a smoke detector of the line in your hand - nothing else proves that the line is yours.
 
-1. Click :tabler-shield-check: **Adopt** in the row of the line below *Not registered*
+1. Click :tabler-home-plus: **Adopt alarm line** in the row of the line below *Not registered*
 2. The dialog asks for a test and counts 5 minutes down
 
     ![The adoption waits for a test started at a smoke detector of the line](../assets/images/software/gg-gateway-alarm-lines-adopt.png){ .off-glb }
@@ -151,11 +155,11 @@ What counts and what does not:
 
 - The start of the test has to come from a **smoke detector of this alarm line**. A line test another Genius Gateway sends is not taken, and neither is a test of another line
 - The start has to be heard **while the dialog waits**. A test that ran before, an [acoustic readout](device-management.md#adding-via-acoustic-readout) or a stored file are no proof
-- **Cancel** or closing the dialog ends the adoption; so do the 5 minutes. The line stays not registered, and **Try again** starts over
+- **Cancel** ends the adoption; so do the 5 minutes. The line stays not registered, and **Try again** starts over. The dialog closes by its buttons only - a click beside it does nothing, so that an adoption is not left waiting unseen
 - One alarm line is adopted at a time, and not while a [discovery](radio-survey.md#finding-smoke-detectors) runs on the Radio Survey page. The radio has to be [switched on](../setup/system.md#radio-off)
 - If the gateway did not hear the test, it is out of range of the smoke detector you used - try one nearer to the gateway
 
-Adopting is also offered where the gateway comes across a line that is not registered: in the legend and in the discovery result of the [Radio Survey](radio-survey.md) page, and after an [acoustic readout](device-management.md#adding-via-acoustic-readout) of a smoke detector on such a line.
+Adopting is also offered where the gateway comes across a line that is not registered: in the [list of alarm lines below the drawing](radio-survey.md#alarm-line-colours) and in the discovery result of the [Radio Survey](radio-survey.md) page, and after an [acoustic readout](device-management.md#adding-via-acoustic-readout) of a smoke detector on such a line.
 
 ## Adding a New Alarm Line
 
@@ -202,7 +206,7 @@ To modify an existing alarm line:
 
 Every alarm line has a colour. The [Radio Survey](radio-survey.md) page draws the smoke detectors of the line in it - the registered ones and the unknown ones alike -, which shows at a glance what belongs together.
 
-The gateway proposes a colour when a line is listed: the next one of a table of 16 colours that no other line has yet. The edit dialog shows the table; a dot marks a colour another alarm line has, its tooltip names that line. Pick one of them, or any other colour - with the :tabler-palette: button, which opens the colour dialog of the browser, or typed as `#rrggbb`.
+The gateway proposes a colour when a line is listed: the next one of a table of 16 colours that no other line has yet. The edit dialog shows the table; a dot marks a colour another alarm line has, and the dialog names that line when you pick it. Pick one of them, or any other colour - with the :tabler-palette: button, which opens the colour dialog of the browser, or typed as `#rrggbb`.
 
 A line has the same colour in the light and in the dark design of the web interface. The 16 colours of the table can be told from both grounds; for a colour of your own the dialog warns when it is hard to see in one of the designs. The red of a fault and the amber of a weak spot are best left to those.
 

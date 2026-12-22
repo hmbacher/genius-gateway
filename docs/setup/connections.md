@@ -85,7 +85,7 @@ When enabled, the broker discards all information about previous sessions when t
 
 **Applying Changes**
 
-Click **Apply Settings** to save and apply the MQTT configuration. The device will reconnect to the MQTT broker with the new settings.
+Click **Apply** to save and apply the MQTT configuration. The device will reconnect to the MQTT broker with the new settings.
 
 ### :tabler-smart-home: Home Assistant Integration {#home-assistant-integration}
 
@@ -316,4 +316,4 @@ Select your local timezone from the dropdown list. The device uses this to conve
 
 #### Applying Changes
 
-Click **Apply Settings** to save and apply the NTP configuration. The device will apply the new timezone and NTP server settings immediately and begin time synchronization.
+Click **Apply** to save and apply the NTP configuration. The device will apply the new timezone and NTP server settings immediately and begin time synchronization.

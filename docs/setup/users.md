@@ -105,7 +105,7 @@ The JWT secret is a cryptographic key used to sign and verify authentication tok
 To change the JWT secret:
 
 1. Enter a new value in the **JWT Secret** field
-2. Click **Apply Settings** to save the change
+2. Click **Apply** to save the change
 
 !!! warning "Sign-Out Warning"
     If you modify the JWT Secret, all users will be signed out immediately. All active sessions will be invalidated, and users must log in again with their credentials.

@@ -60,12 +60,13 @@ When you first access the Device Management page with no smoke detectors configu
 
 > **No smoke detectors configured yet.**
 >
-> Click the "+" button to add your first smoke detector.
+> Click the "+" button to add your first smoke detector, or the :tabler-radar: button to find your smoke detectors over the radio.
 
 You can proceed to [add a new smoke detector](#adding-a-new-detector) by either:
 
 1. **Manual Registration**: Explicitly add smoke detectors you've configured (recommended for planned installations)
 2. **Automatic Discovery**: Enable automatic device registration in [Gateway Settings](gateway-settings.md#process-alerts-from-unknown-smoke-detectors), then trigger any smoke detector-the gateway will automatically register the device when it receives an alarm packet
+3. **Finding them over the radio**: The :tabler-radar: button lists the smoke detectors of your alarm lines, to be added from there - see [Finding Smoke Detectors](#finding-smoke-detectors)
 
 ## Reordering Devices
 
@@ -373,7 +374,7 @@ To remove a detector from the system:
 
 To remove every smoke detector from the system in one operation:
 
-1. Click the :tabler-trash-x: **Delete all smoke detectors** button in the top-right corner
+1. Click the :tabler-trash: **Delete all smoke detectors** button in the top-right corner
 2. A confirmation dialog appears stating the number of detectors that will be deleted and that all alarm history will be lost
 3. Click **Delete all** to confirm, or **Cancel** to abort
 
