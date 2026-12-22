@@ -4,6 +4,7 @@
 	import { modals } from 'svelte-modals';
 	import { user } from '$lib/stores/user';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import { createDirtyState } from '$lib/utils/dirtyState.svelte';
 	import IconSelect from '$lib/components/IconSelect.svelte';
@@ -258,12 +259,12 @@
 				</div>
 			{/if}
 
-			<div class="flex flex-wrap justify-end gap-2">
+			<ApplyRow gap="1rem">
 				<button class="btn btn-primary" onclick={openTest} disabled={!canApply}>
 					<IconTest class="h-5 w-5" />
 					Test &amp; Save
 				</button>
-			</div>
+			</ApplyRow>
 		</div>
 	{/if}
 </SettingsCard>

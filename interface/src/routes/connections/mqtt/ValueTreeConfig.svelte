@@ -8,6 +8,7 @@
 	import IconTree from '~icons/tabler/binary-tree';
 	import Info from '~icons/tabler/info-circle';
 	import Collapsible from '$lib/components/Collapsible.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import DirtyMarker from '$lib/components/DirtyMarker.svelte';
 	import DirtyField from '$lib/components/DirtyField.svelte';
@@ -154,12 +155,9 @@
 					>
 				</div>
 			</div>
-			<div class="divider mb-2 mt-0"></div>
-			<div class="mx-4 flex flex-wrap justify-end gap-2">
-				<button class="btn btn-primary" type="submit" disabled={!f.anyDirty || rootTopicError}
-					>Apply Settings</button
-				>
-			</div>
+			<ApplyRow class="px-4" gap="0.375rem" tail="0.25rem">
+				<button class="btn btn-primary" type="submit" disabled={!f.anyDirty || rootTopicError}>Apply</button>
+			</ApplyRow>
 		</form>
 	{/if}
 </Collapsible>

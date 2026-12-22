@@ -219,8 +219,8 @@ export type SurveyModel = {
 };
 
 export type SurveyFilter = {
-	/** 'all' or the id of one alarm line */
-	line: 'all' | number;
+	/** The ids of the alarm lines to show; none means all of them */
+	lines: number[];
 	/** Show smoke detectors that are not registered */
 	unknown: boolean;
 	/** Draw the links between smoke detectors */
@@ -569,7 +569,7 @@ export function weakSpots(model: SurveyModel): Record<string, string> {
 /** What is on screen: modules and links after the switches. */
 export function buildView(model: SurveyModel, filter: SurveyFilter): SurveyView {
 	const modules = model.modules.filter(
-		(m) => (m.known || filter.unknown) && (filter.line === 'all' || m.lineId === filter.line)
+		(m) => (m.known || filter.unknown) && (filter.lines.length === 0 || filter.lines.includes(m.lineId))
 	);
 	const byId: Record<string, SurveyModule> = {};
 	modules.forEach((m) => (byId[m.id] = m));

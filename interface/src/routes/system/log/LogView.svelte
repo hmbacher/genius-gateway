@@ -288,12 +288,13 @@
 	Icon: Component<{ class?: string }>
 )}
 	{@const active = onlyLevel === level}
-	<!-- With a count: the frame of the two fields next to it, so that it reads as something to click;
-	     darker while it is the filter. Without one there is nothing to click: no frame, grey -->
+	<!-- With a count: a quiet outline on the ground of the card, so that it reads as something to
+	     click; a light ground while it is the filter. Without one there is nothing to click: no
+	     frame, grey -->
 	{@const look = active
-		? 'border-base-content/40 bg-base-300'
+		? 'border-base-content/20 bg-base-100'
 		: count > 0
-			? 'border-base-content/20 bg-base-100 hover:bg-base-200'
+			? 'border-base-content/20 hover:bg-base-100/60 bg-transparent'
 			: 'btn-ghost opacity-50'}
 	<div class="tooltip" data-tip={active ? 'Show all lines again' : `Show the ${name}s only`}>
 		<button

@@ -65,6 +65,7 @@
 	let loadError = $state(false);
 	let shownNodes = '';
 	let darkQuery: MediaQueryList | undefined;
+	let sizeWatch: ResizeObserver | undefined;
 
 	const readPalette = () => (palette = currentPalette(frame?.parentElement));
 
@@ -72,6 +73,15 @@
 		readPalette();
 		darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 		darkQuery.addEventListener('change', readPalette);
+		// The drawing follows its frame at once. The graph library notices a new size by itself, but only
+		// after the size has been still for a moment: while the height is dragged the drawing would stay
+		// as it was and reach over what is below it
+		sizeWatch = new ResizeObserver(() => {
+			if (!cy) return;
+			cy.resize();
+			drawNow(cy);
+		});
+		if (frame) sizeWatch.observe(frame);
 		try {
 			library = await loadCytoscape();
 		} catch (error) {
@@ -83,9 +93,35 @@
 	onDestroy(() => {
 		clearTimeout(highlightTimer);
 		darkQuery?.removeEventListener('change', readPalette);
+		sizeWatch?.disconnect();
 		cy?.destroy();
 		cy = null;
 	});
+
+	/**
+	 * Draws what the graph library has waiting, without waiting for its next frame. A new size empties
+	 * its drawing at once, while it draws again one frame later: every step of a drag would show an
+	 * empty map for a moment. Uses what the library does in its own frame (cytoscape 3.x); where that
+	 * is not there, nothing happens and the library draws when it would have anyway.
+	 */
+	function drawNow(instance: Core) {
+		type Renderer = {
+			requestedFrame?: boolean;
+			renderOptions?: unknown;
+			render?: (options?: unknown) => void;
+			beforeRenderCallbacks?: { fn: (willDraw: boolean, time: number) => void }[];
+		};
+		const inner = instance as unknown as { renderer?: () => Renderer; batching?: () => boolean };
+		const renderer = inner.renderer?.();
+		if (!renderer?.requestedFrame || typeof renderer.render !== 'function' || inner.batching?.()) return;
+		try {
+			renderer.requestedFrame = false;
+			for (const step of renderer.beforeRenderCallbacks ?? []) step.fn(true, performance.now());
+			renderer.render(renderer.renderOptions);
+		} catch {
+			renderer.requestedFrame = true; // left to the library's own frame
+		}
+	}
 
 	function showTip(text: string, event?: MouseEvent) {
 		if (!text || !event) return;
@@ -142,8 +178,15 @@
 	// again when its size changes - a narrower window then shows all of it, not a cut-off part.
 	let fitted: { zoom: number; x: number; y: number } | null = null;
 
+	/**
+	 * Room added around the fitted map. What is fitted already reaches about 10 px past the signs:
+	 * together some 20 px, enough to tell the map from its frame and not more, so that the smoke
+	 * detectors are drawn as large as the frame allows.
+	 */
+	const FIT_MARGIN = 10;
+
 	function fit(instance: Core) {
-		instance.fit(undefined, 40);
+		instance.fit(undefined, FIT_MARGIN);
 		fitted = { zoom: instance.zoom(), x: instance.pan().x, y: instance.pan().y };
 	}
 
@@ -236,7 +279,7 @@
      pixels, and in the flow the card would grow with the window and never shrink again. The map
      itself is sized by height/width: the graph library sets `position: relative` on its container,
      which would undo a size given by `absolute inset-0` -->
-<div bind:this={frame} class="absolute inset-0">
+<div bind:this={frame} class="absolute inset-0 overflow-hidden">
 	<div bind:this={container} class="h-full w-full" role="img" aria-label="Radio map"></div>
 </div>
 {#if loadError}

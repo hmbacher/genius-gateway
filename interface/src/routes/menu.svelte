@@ -68,12 +68,6 @@
 			feature: true,
 			submenu: [
 				{
-					title: 'Gateway Settings',
-					icon: Settings,
-					href: '/gateway/settings',
-					feature: true
-				},
-				{
 					title: 'Smoke Detectors',
 					icon: Detector,
 					href: '/gateway/smoke-detectors',
@@ -101,6 +95,12 @@
 					title: 'WebSocket Logger',
 					icon: BracketsAngle,
 					href: '/gateway/wslogger',
+					feature: true
+				},
+				{
+					title: 'Gateway Settings',
+					icon: Settings,
+					href: '/gateway/settings',
 					feature: true
 				}
 			]

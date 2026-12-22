@@ -9,6 +9,7 @@
 	import { LINE_SETTING_CODES, detectorLineCodes, isValidLineCode, lineCodeText } from '$lib/genius/line';
 	import FieldError from '$lib/components/FieldError.svelte';
 	import ColorPicker from '$lib/components/ColorPicker.svelte';
+	import InfoPopover from '$lib/components/InfoPopover.svelte';
 	import { LINE_COLORS, hardToSeeWarning, isColor } from '$lib/genius/lineColors';
 	import { inRange, hasLength } from '$lib/utils/validators';
 	import Cancel from '~icons/tabler/x';
@@ -194,7 +195,16 @@
 						<FieldError show={nameError} message="Please set a name of length between {minNameLength} and {maxNameLength} characters." />
 					</div>
 					<div class="flex-1">
-						<label class="label" for="AlarmLineSetting">Line Setting</label>
+						<div class="flex items-center gap-1">
+							<label class="label" for="AlarmLineSetting">Line Setting</label>
+							<InfoPopover class="-my-1" label="About the line setting">
+								<p>
+									The line the radio modules are set to with their rotary switches. Line test, fire alarm
+									and commissioning are sent for it - modules set to another line ignore them.
+								</p>
+								<p class="mt-1">FM Basis X is fixed to A.0.</p>
+							</InfoPopover>
+						</div>
 						<select class="select select-bordered w-full" id="AlarmLineSetting" bind:value={lineSetting}>
 							<option value={-1}>Automatic ({automaticText})</option>
 							{#each LINE_SETTING_CODES as code}
@@ -205,13 +215,6 @@
 								>
 							{/each}
 						</select>
-						<label for="AlarmLineSetting" class="label">
-							<span class="text-wrap pl-1">
-								The line the radio modules are set to with their rotary switches. Line test, fire alarm and
-								commissioning are sent for it - modules set to another line ignore them. FM Basis X is
-								fixed to A.0.
-							</span>
-						</label>
 					</div>
 					{#if hasColor}
 						<div class="flex-1">

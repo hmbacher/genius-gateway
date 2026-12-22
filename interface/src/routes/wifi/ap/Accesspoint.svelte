@@ -4,6 +4,7 @@
 	import { cubicOut } from 'svelte/easing';
 	import InputPassword from '$lib/components/InputPassword.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import DirtyField from '$lib/components/DirtyField.svelte';
 	import DirtyMarker from '$lib/components/DirtyMarker.svelte';
 	import { createDirtyState } from '$lib/utils/dirtyState.svelte';
@@ -214,7 +215,7 @@
 					transition:slide|local={{ duration: 300, easing: cubicOut }}
 				>
 					<form
-						class="fieldset grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 p-4 mb-4 sm:grid-cols-2"
+						class="fieldset grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 p-4 sm:grid-cols-2"
 						onsubmit={(e) => {
 							e.preventDefault();
 							handleSubmitAP();
@@ -390,11 +391,10 @@
 							</label>
 						</div>
 
-						<div class="place-self-end">
-							<button class="btn btn-primary" type="submit" disabled={!f.anyDirty || hasErrors}>
-								Apply Settings
-							</button>
-						</div>
+						<!-- A row of its own below the fields, across both columns. No line: this is a section inside the card -->
+						<ApplyRow class="sm:col-span-2" divider={false}>
+							<button class="btn btn-primary" type="submit" disabled={!f.anyDirty || hasErrors}>Apply</button>
+						</ApplyRow>
 					</form>
 				</div>
 			{/await}

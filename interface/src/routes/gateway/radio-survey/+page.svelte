@@ -35,7 +35,7 @@
 		type MapHighlight,
 		type Placement
 	} from '$lib/genius/radioSurveyPlacement';
-	import { loadSurveySettings, saveSurveySettings } from '$lib/genius/radioSurveySettings';
+	import { clampSurveyHeight, loadSurveySettings, saveSurveySettings } from '$lib/genius/radioSurveySettings';
 	import { authHeaders, fetchAlarmLines, postAlarmLines } from '../smoke-detectors/restApi';
 	import EditAlarmLine from '../alarm-lines/EditAlarmLine.svelte';
 	import EditIcon from '~icons/tabler/pencil';
@@ -45,6 +45,7 @@
 	import RadioMatrix from './RadioMatrix.svelte';
 	import SurveyDetails from './SurveyDetails.svelte';
 	import SurveyLegend from './SurveyLegend.svelte';
+	import SurveyLines from './SurveyLines.svelte';
 	import DiscoveryBar from './DiscoveryBar.svelte';
 	import DiscoveryStartDialog from './DiscoveryStartDialog.svelte';
 	import DiscoveryChoiceDialog from './DiscoveryChoiceDialog.svelte';
@@ -73,16 +74,49 @@
 	let alarmLines = $state<AlarmLine[]>([]);
 	let loadFailed = $state(false);
 
-	// The view, the alarm line and the filters open the way this user left them in this browser
+	// The view, the alarm lines, the filters and the height of the drawing open the way this user left
+	// them in this browser
 	const keptSettings = loadSurveySettings($user.username);
 	let filter = $state<SurveyFilter>(keptSettings.filter);
 	let mode = $state<'map' | 'matrix'>(keptSettings.mode);
+	/** The height the user gave the drawing; null: the height the page gives it */
+	let areaHeight = $state<number | null>(keptSettings.height);
 	/** The survey and the alarm lines were asked for: only then an alarm line that is not there is gone */
 	let loaded = $state(false);
 
 	/** Keep what the user just chose. What the page changes by itself is not kept. */
 	function remember() {
-		saveSurveySettings($user.username, { mode, filter });
+		saveSurveySettings($user.username, { mode, filter, height: areaHeight });
+	}
+
+	// The grip in the middle of the drawing's lower edge is dragged to change its height - the height
+	// only, the width is the card's
+	const HEIGHT_STEP = 20;
+	let sizing: { y: number; height: number } | null = null;
+	function sizeStart(event: PointerEvent) {
+		if (!mapArea || event.button !== 0) return;
+		sizing = { y: event.clientY, height: mapArea.offsetHeight };
+		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		event.preventDefault();
+	}
+	function sizeMove(event: PointerEvent) {
+		if (sizing) areaHeight = clampSurveyHeight(sizing.height + event.clientY - sizing.y);
+	}
+	function sizeEnd() {
+		if (!sizing) return;
+		sizing = null;
+		remember();
+	}
+	function sizeReset() {
+		areaHeight = null;
+		remember();
+	}
+	function sizeKey(event: KeyboardEvent) {
+		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+		if (!mapArea) return;
+		event.preventDefault();
+		areaHeight = clampSurveyHeight(mapArea.offsetHeight + (event.key === 'ArrowDown' ? HEIGHT_STEP : -HEIGHT_STEP));
+		remember();
 	}
 	let selected = $state<string | null>(null);
 	let fitRequest = $state(0);
@@ -90,6 +124,8 @@
 	let mapArea = $state<HTMLElement>();
 	/** How far the drawing is below the top of the frame the details float in */
 	let mapTop = $state(0);
+	/** How high the drawing is: the details stay on it, the alarm lines below it are not covered */
+	let mapHeight = $state(0);
 
 	// The details of the selected smoke detector float on the map, where they cover least of it
 	let highlight = $state<MapHighlight | null>(null);
@@ -131,6 +167,7 @@
 		const size = { width: element.offsetWidth, height: element.offsetHeight };
 		const id = selected;
 		mapTop = mapArea?.offsetTop ?? 0;
+		mapHeight = mapArea?.offsetHeight ?? 0;
 		untrack(() => {
 			let next: Placement | null = null;
 			if (manual) {
@@ -158,23 +195,24 @@
 		model ? buildView(model, mode === 'matrix' ? { ...filter, links: true, mark: true } : filter) : null
 	);
 	const unknownCount = $derived(model ? model.modules.filter((m) => !m.known).length : 0);
-	/** Unknown smoke detectors of the chosen alarm line that the filter hides */
+	/** An alarm line is shown: no line is chosen, or it is one of the chosen */
+	const lineShown = (lineId: number) => filter.lines.length === 0 || filter.lines.includes(lineId);
+	/** Unknown smoke detectors of the chosen alarm lines that the filter hides */
 	const hiddenUnknown = $derived(
-		model && !filter.unknown
-			? model.modules.filter((m) => !m.known && (filter.line === 'all' || m.lineId === filter.line)).length
-			: 0
+		model && !filter.unknown ? model.modules.filter((m) => !m.known && lineShown(m.lineId)).length : 0
 	);
-	/** Smoke detectors per alarm line, unknown ones included - they tell the lines apart */
-	const lineCounts = $derived.by(() => {
-		const counts: Record<number, number> = {};
-		for (const m of model?.modules ?? []) counts[m.lineId] = (counts[m.lineId] ?? 0) + 1;
-		return counts;
-	});
 
-	function lineOption(line: { id: number; name: string; setting: string }): string {
-		const count = lineCounts[line.id] ?? 0;
-		const detectors = `${count} detector${count === 1 ? '' : 's'}`;
-		return `${line.name} (${line.setting ? `${line.setting}, ` : ''}${detectors})`;
+	/** A click on an alarm line below the drawing: it joins the chosen lines, or leaves them */
+	function toggleLine(lineId: number) {
+		filter.lines = filter.lines.includes(lineId)
+			? filter.lines.filter((id) => id !== lineId)
+			: [...filter.lines, lineId];
+		remember();
+	}
+
+	function showAllLines() {
+		filter.lines = [];
+		remember();
 	}
 	const busy = $derived(discoveryRunning(discovery));
 	/** The map is drawn: it has buttons of its own and a legend */
@@ -242,7 +280,7 @@
 					(l) =>
 						l.registered &&
 						!l.surveyed &&
-						(filter.line === 'all' || filter.line === l.id) &&
+						lineShown(l.id) &&
 						model.modules.filter((m) => m.lineId === l.id).length > 1
 				)
 			: []
@@ -252,8 +290,9 @@
 		if (selected && view && !view.byId[selected]) selected = null;
 	});
 	$effect(() => {
-		if (loaded && model && filter.line !== 'all' && !model.lines.some((l) => l.id === filter.line))
-			filter.line = 'all';
+		// A chosen alarm line that is gone would hide everything, with no button to end it
+		if (loaded && model && filter.lines.some((id) => !model.lines.some((l) => l.id === id)))
+			filter.lines = filter.lines.filter((id) => model.lines.some((l) => l.id === id));
 	});
 
 	// ── Reading ────────────────────────────────────────────────────────────────
@@ -728,22 +767,6 @@
 									</div>
 									<span class="separator" data-separator aria-hidden="true"></span>
 								</div>
-								<select
-									class="select select-sm bg-base-100 w-auto max-w-36 shadow-sm sm:max-w-64"
-									bind:value={
-										() => filter.line,
-										(line) => {
-											filter.line = line;
-											remember();
-										}
-									}
-									aria-label="Alarm line"
-								>
-									<option value="all">All alarm lines</option>
-									{#each model.lines as line (line.id)}
-										<option value={line.id}>{lineOption(line)}</option>
-									{/each}
-								</select>
 								<div
 									class="tooltip tooltip-bottom"
 									use:tipInside
@@ -831,7 +854,11 @@
 								{/if}
 							</div>
 							<!-- The map takes the colour of its surface from here -->
-							<div bind:this={mapArea} class="bg-base-200 relative min-h-0 grow">
+							<div
+								bind:this={mapArea}
+								class="map-area bg-base-200 relative min-h-0"
+								style={areaHeight ? `height: ${areaHeight}px` : ''}
+							>
 								{#if view.modules.length === 0 && hiddenUnknown > 0}
 									<div class="text-base-content/60 flex flex-col items-start gap-3 p-6" data-testid="survey-hidden-unknown">
 										<p>
@@ -865,7 +892,35 @@
 								{:else}
 									<RadioMatrix {view} {selected} onSelect={(id) => (selected = id)} />
 								{/if}
+								<button
+									type="button"
+									class="sizer"
+									title="Drag to change the height. Double-click for the usual height."
+									aria-label="Height of the drawing"
+									data-testid="survey-height"
+									onpointerdown={sizeStart}
+									onpointermove={sizeMove}
+									onpointerup={sizeEnd}
+									onpointercancel={sizeEnd}
+									ondblclick={sizeReset}
+									onkeydown={sizeKey}
+								>
+									<svg viewBox="0 0 16 4" width="16" height="4" aria-hidden="true" fill="currentColor">
+										<circle cx="2" cy="2" r="1.5" /><circle cx="8" cy="2" r="1.5" /><circle cx="14" cy="2" r="1.5" />
+									</svg>
+								</button>
 							</div>
+							<!-- The alarm lines of the survey: what their colours stand for, and the choice of what is shown -->
+							<SurveyLines
+								{model}
+								unknown={filter.unknown}
+								chosen={filter.lines}
+								onToggle={toggleLine}
+								onShowAll={showAllLines}
+								onAdoptLine={addLine}
+								onEditLine={editLine}
+								tip={tipInside}
+							/>
 						</div>
 						{#if selected && view.byId[selected]}
 							<!-- On the map the details float in its corner; below a matrix or on a narrow screen they follow it -->
@@ -873,7 +928,7 @@
 								bind:this={detailsElement}
 								class="details border-base-content/15 relative border-t p-3 {mode === 'map' ? 'floating' : ''}"
 								class:moves={placeMoves && !dragging}
-								style={`--map-top: ${mapTop}px;${place ? ` left: ${place.x}px; top: ${place.y + mapTop}px; right: auto` : ''}`}
+								style={`--map-top: ${mapTop}px;${mapHeight ? ` --map-height: ${mapHeight}px;` : ''}${place ? ` left: ${place.x}px; top: ${place.y + mapTop}px; right: auto` : ''}`}
 								data-testid="survey-details"
 								data-place={place?.key}
 							>
@@ -912,7 +967,7 @@
 								{#snippet title()}
 									<span>Legend</span>
 								{/snippet}
-								<div class="px-4"><SurveyLegend {view} onAdoptLine={addLine} onEditLine={editLine} /></div>
+								<div class="px-4"><SurveyLegend {view} /></div>
 							</Collapsible>
 						</div>
 					{/if}
@@ -923,8 +978,41 @@
 {/if}
 
 <style>
-	.stage {
-		height: max(520px, calc(100vh - 24rem));
+	/* The drawing has its height, the buttons above and the alarm lines below take what they need */
+	.map-area {
+		height: max(440px, calc(100vh - 30rem));
+	}
+	/* The grip the height of the drawing is changed by: a tab in the middle of the line between the
+	   drawing and the alarm lines. Only the tab reacts, not the whole line */
+	.sizer {
+		position: absolute;
+		left: 50%;
+		bottom: -5px;
+		z-index: 5;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 3.5rem;
+		height: 10px;
+		transform: translateX(-50%);
+		border: 1px solid color-mix(in oklab, var(--color-base-content) 25%, transparent);
+		border-radius: 9999px;
+		background: var(--color-base-100);
+		box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+		color: color-mix(in oklab, var(--color-base-content) 55%, transparent);
+		cursor: ns-resize;
+		touch-action: none;
+		user-select: none;
+		outline: none;
+	}
+	.sizer:hover,
+	.sizer:active {
+		border-color: color-mix(in oklab, var(--color-base-content) 50%, transparent);
+		color: var(--color-base-content);
+	}
+	.sizer:focus-visible {
+		border-color: var(--color-primary);
+		color: var(--color-primary);
 	}
 	/* Between the groups of buttons above the map */
 	.separator {
@@ -975,7 +1063,7 @@
 			right: 0.5rem;
 			z-index: 10;
 			width: 20.5rem;
-			max-height: calc(100% - var(--map-top, 0px) - 1rem);
+			max-height: calc(var(--map-height, calc(100% - var(--map-top, 0px))) - 1rem);
 			overflow-y: auto;
 			border: 1px solid color-mix(in oklab, var(--color-base-content) 15%, transparent);
 			border-radius: var(--radius-box);

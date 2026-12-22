@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { modals, type ModalProps } from 'svelte-modals';
+	import { modals, onBeforeClose, type ModalProps } from 'svelte-modals';
 	import { focusTrap } from 'svelte-focus-trap';
 	import { fly } from 'svelte/transition';
 	import { onDestroy, onMount } from 'svelte';
@@ -14,7 +14,8 @@
 		type AdoptionEvent
 	} from '$lib/genius/adoption';
 	import SpinnerSmall from '$lib/components/SpinnerSmall.svelte';
-	import Adopt from '~icons/tabler/shield-check';
+	import Adopt from '~icons/tabler/home-plus';
+	import Proof from '~icons/tabler/shield-lock';
 	import Cancel from '~icons/tabler/x';
 	import Check from '~icons/tabler/check';
 	import Retry from '~icons/tabler/refresh';
@@ -113,9 +114,15 @@
 		stopTimers();
 		// Closing the dialog ends the adoption
 		if (waiting && tellGateway) await cancelAdoption();
+		byButton = true;
 		modals.close();
 		onClosed?.(phase === 'adopted');
 	}
+
+	// Only its buttons close the dialog: a click beside it would leave the gateway waiting, or end
+	// the wait of someone on the way to a smoke detector
+	let byButton = false;
+	onBeforeClose(() => byButton);
 
 	const titleId = `adopt-alarm-line-title-${Math.random().toString(36).slice(2)}`;
 </script>
@@ -147,14 +154,19 @@
 				{#if phase === 'starting'}
 					<div class="flex items-center gap-2"><SpinnerSmall /><span>Starting …</span></div>
 				{:else if phase === 'waiting'}
-					<p>
-						Start a <strong>line test</strong> or a <strong>network test</strong> at one of the smoke
-						detectors of this alarm line now. The gateway adopts the alarm line when it hears the test,
-						and ends the test.
-					</p>
-					<p class="text-base-content/60 text-sm">
-						This shows that the smoke detectors of the alarm line are in your hands.
-					</p>
+					<div
+						class="border-primary/25 bg-primary/10 rounded-box flex items-start gap-3 border p-3"
+						data-testid="adopt-proof"
+					>
+						<Proof class="text-primary mt-0.5 h-6 w-6 flex-shrink-0" />
+						<div class="flex flex-col gap-2">
+							<p>
+								To prove that the smoke detectors of this alarm line are in your hands, start a
+								<strong>line test</strong> or a <strong>network test</strong> at one of them now.
+							</p>
+							<p>The gateway adopts the alarm line when it hears the test, and ends the test.</p>
+						</div>
+					</div>
 					<div class="bg-base-200 rounded-box flex items-center gap-3 p-3" data-testid="adopt-waiting">
 						<SpinnerSmall />
 						<span>Waiting for the test</span>

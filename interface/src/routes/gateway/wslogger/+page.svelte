@@ -8,6 +8,7 @@
 	import { notifications } from '$lib/components/toasts/notifications';
 	import type { WSLoggerClient, WSLoggerClients, WSLoggerSettings } from '$lib/types/models';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Collapsible from '$lib/components/Collapsible.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import DirtyMarker from '$lib/components/DirtyMarker.svelte';
@@ -16,7 +17,6 @@
 	import IconLogger from '~icons/tabler/brackets-angle';
 	import IconLink from '~icons/tabler/link';
 	import IconSettings from '~icons/tabler/adjustments';
-	import IconSave from '~icons/tabler/device-floppy';
 	import IconKey from '~icons/tabler/key';
 	import IconTrash from '~icons/tabler/trash';
 	import IconPlus from '~icons/tabler/plus';
@@ -402,22 +402,9 @@
 							<span>Clients that are still connected are disconnected when this is saved.</span>
 						</div>
 					{/if}
-					<div class="divider my-2"></div>
-					<div class="mb-4 flex flex-wrap justify-end gap-2">
-						<div class="tooltip tooltip-left" data-tip="Save WebSocket Logger settings">
-							<button
-								class="btn btn-primary"
-								type="button"
-								disabled={!f.anyDirty}
-								onclick={() => {
-									postWSLoggerSettings();
-								}}
-							>
-								<IconSave class="h-6 w-6" />
-								Save
-							</button>
-						</div>
-					</div>
+					<ApplyRow>
+						<button class="btn btn-primary" type="button" disabled={!f.anyDirty} onclick={() => postWSLoggerSettings()}>Apply</button>
+					</ApplyRow>
 				{/if}
 			</Collapsible>
 		</SettingsCard>

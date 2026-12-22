@@ -12,6 +12,7 @@
 	import { createDirtyState } from '$lib/utils/dirtyState.svelte';
 	import { slideFade } from '$lib/utils/transitions';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import DirtyMarker from '$lib/components/DirtyMarker.svelte';
 	import DirtyField from '$lib/components/DirtyField.svelte';
@@ -19,7 +20,6 @@
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import IconSettings from '~icons/tabler/adjustments';
-	import IconSave from '~icons/tabler/device-floppy';
 	import IconDownload from '~icons/tabler/download';
 	import IconTrash from '~icons/tabler/trash';
 	import IconCancel from '~icons/tabler/x';
@@ -557,18 +557,11 @@
 				</div>
 			{/if}
 
-			<div class="divider my-0"></div>
-			<div class="mb-2 flex flex-wrap justify-end gap-2">
-				<button
-					class="btn btn-primary"
-					type="submit"
-					disabled={!f.anyDirty || hostError || portError}
-					data-testid="log-settings-save"
-				>
-					<IconSave class="h-6 w-6" />
-					Save
+			<ApplyRow gap="0.75rem">
+				<button class="btn btn-primary" type="submit" disabled={!f.anyDirty || hostError || portError} data-testid="log-settings-save">
+					Apply
 				</button>
-			</div>
+			</ApplyRow>
 		</form>
 	{/if}
 </SettingsCard>

@@ -22,9 +22,10 @@
 	import EditAlarmLine from './EditAlarmLine.svelte';
 	import AdoptAlarmLine from '$lib/components/genius/AdoptAlarmLine.svelte';
 	import { ADOPTION_EVENT, type AdoptionEvent } from '$lib/genius/adoption';
-	import Adopt from '~icons/tabler/shield-check';
+	import Adopt from '~icons/tabler/home-plus';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import Delete from '~icons/tabler/trash';
+	import Forget from '~icons/tabler/eraser';
 	import Add from '~icons/tabler/circle-plus';
 	import Edit from '~icons/tabler/pencil';
 	import Ring from '~icons/tabler/topology-ring-2';
@@ -750,6 +751,12 @@
 								by its ID.
 							{/if}
 						</p>
+						<p class="mx-20 mt-2 text-center">
+							<a class="link" href="/gateway/radio-survey?discover=1" data-testid="find-smoke-detectors"
+								><Radar class="inline h-4 w-4 align-text-bottom" /> Find smoke detectors</a
+							>
+							shows the smoke detectors in range and their alarm lines.
+						</p>
 					</div>
 				{:else}
 					<div transition:slide|local={{ duration: 300, easing: cubicOut }}>
@@ -929,7 +936,7 @@
 														confirmDelete(index);
 													}}
 												>
-													<Delete class="h-6 w-6" />
+													<Delete class="text-error h-6 w-6" />
 												</button>
 											</div>
 										</div>
@@ -1146,7 +1153,7 @@
 														aria-label="Delete alarm line"
 														onclick={() => confirmDelete(index)}
 													>
-														<Delete class="h-6 w-6" />
+														<Delete class="text-error h-6 w-6" />
 													</button>
 												</div>
 											</div>
@@ -1168,14 +1175,10 @@
 									Alarm lines the gateway heard on the radio - yours and those of other installations in
 									range - and alarm lines that were created or imported.
 								</p>
-								<p class="mt-2">
-									The gateway sends nothing for them and Home Assistant does not get them. Adopt an alarm
-									line to make it one of yours: start a line test or a network test at one of its smoke
-									detectors when asked.
-								</p>
+								<p class="mt-2">Adopt an alarm line to make it one of yours.</p>
 							</InfoPopover>
 						</div>
-						<div class="divide-y divide-base-content/5">
+						<div>
 							{#each notRegistered as line (line.id)}
 								{@const lineDevices = geniusDevices.isLoaded
 									? geniusDevices.devices.filter((d) => d.radioModule.lineId === line.id)
@@ -1202,17 +1205,19 @@
 									{/if}
 									{@render sourceIcon(line, 'h-6 w-6 text-base-content/50', 'flex items-center')}
 									<div class="ml-auto flex items-center gap-1">
-										<button
-											class="btn btn-primary btn-sm"
-											aria-label="Adopt alarm line"
-											disabled={cc1101Status.off}
-											onclick={() => {
-												(document.activeElement as HTMLElement)?.blur();
-												handleAdopt(line);
-											}}
-										>
-											<Adopt class="h-5 w-5" /><span>Adopt</span>
-										</button>
+										<div class="tooltip tooltip-left" data-tip="Adopt alarm line">
+											<button
+												class="btn btn-primary btn-square btn-sm"
+												aria-label="Adopt alarm line"
+												disabled={cc1101Status.off}
+												onclick={() => {
+													(document.activeElement as HTMLElement)?.blur();
+													handleAdopt(line);
+												}}
+											>
+												<Adopt class="h-5 w-5" />
+											</button>
+										</div>
 										<div class="tooltip tooltip-left" data-tip="Forget alarm line">
 											<button
 												class="btn btn-ghost btn-circle btn-sm"
@@ -1222,7 +1227,8 @@
 													confirmForget(line);
 												}}
 											>
-												<Delete class="h-6 w-6" />
+												<!-- Not the trash can of a deletion: the line is only taken off the list -->
+												<Forget class="text-error h-6 w-6" />
 											</button>
 										</div>
 									</div>

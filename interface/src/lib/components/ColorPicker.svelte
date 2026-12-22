@@ -7,13 +7,14 @@
 	import { contrast, isColor } from '$lib/utils/color';
 	import Check from '~icons/tabler/check';
 	import Palette from '~icons/tabler/palette';
+	import IconWarning from '~icons/tabler/alert-triangle';
 
 	interface Props {
 		/** The colour as #rrggbb */
 		value: string;
 		/** Colours to pick with one click */
 		swatches: readonly string[];
-		/** Colours that are taken already, with what has them: named in the tooltip of their swatch */
+		/** Colours that are taken already, with what has them: marked with a dot, and named once picked */
 		taken?: Record<string, string>;
 		id?: string;
 		/** The value is no colour */
@@ -57,32 +58,33 @@
 	/** White or black, whichever reads better on the colour */
 	const ink = (color: string) => (!isColor(color) || contrast(color, '#ffffff') >= 3 ? 'text-white' : 'text-black');
 	const warning = $derived(current && warn ? warn(current) : '');
+	/** What has the picked colour already */
+	const owner = $derived(current ? taken[current] : undefined);
 </script>
 
 <div class="flex flex-col gap-3 pt-1" data-testid="color-picker">
 	<div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Proposed colours">
 		{#each swatches as swatch (swatch)}
 			{@const selected = current === swatch.toLowerCase()}
-			{@const owner = taken[swatch.toLowerCase()]}
-			<div class="tooltip tooltip-top" data-tip={owner ? `${swatch} - ${owner}` : swatch}>
-				<button
-					type="button"
-					role="radio"
-					aria-checked={selected}
-					aria-label={`Colour ${swatch}`}
-					class="swatch {selected ? 'selected' : ''}"
-					style="background-color: {swatch}"
-					data-testid="color-swatch"
-					data-color={swatch}
-					onclick={() => pick(swatch)}
-				>
-					{#if selected}<Check class="h-4 w-4 {ink(swatch)}" />{:else if owner}<span class="dot"></span>{/if}
-				</button>
-			</div>
+			{@const has = taken[swatch.toLowerCase()]}
+			<button
+				type="button"
+				role="radio"
+				aria-checked={selected}
+				aria-label={has ? `Colour ${swatch}, the colour of ${has}` : `Colour ${swatch}`}
+				class="swatch {selected ? 'selected' : ''}"
+				style="background-color: {swatch}"
+				data-testid="color-swatch"
+				data-color={swatch}
+				data-taken={has ? 'true' : undefined}
+				onclick={() => pick(swatch)}
+			>
+				{#if selected}<Check class="h-4 w-4 {ink(swatch)}" />{:else if has}<span class="dot"></span>{/if}
+			</button>
 		{/each}
 	</div>
 	<div class="flex items-center gap-2">
-		<label class="picker tooltip tooltip-top" data-tip="Any other colour" style="background-color: {current || 'transparent'}">
+		<label class="picker tooltip tooltip-right" data-tip="Any other colour" style="background-color: {current || 'transparent'}">
 			<Palette class="h-5 w-5 {current ? ink(current) : ''}" />
 			<input
 				type="color"
@@ -103,8 +105,16 @@
 			oninput={typed}
 			data-testid="color-text"
 		/>
-		{#if warning}<span class="text-warning text-xs" data-testid="color-warning">{warning}</span>{/if}
 	</div>
+	{#if warning || owner}
+		<div class="alert alert-warning items-start gap-2 p-2 text-left" role="note">
+			<IconWarning class="mt-0.5 h-5 w-5 shrink-0" />
+			<div class="flex min-w-0 flex-col text-sm">
+				{#if owner}<span class="break-words" data-testid="color-taken">Also the colour of {owner}.</span>{/if}
+				{#if warning}<span data-testid="color-warning">{warning}</span>{/if}
+			</div>
+		</div>
+	{/if}
 </div>
 
 <style>

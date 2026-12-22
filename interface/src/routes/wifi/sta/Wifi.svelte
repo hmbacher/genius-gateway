@@ -10,6 +10,7 @@
 	import DraggableList from '$lib/components/DraggableList.svelte';
 	import { dragHandle } from 'svelte-dnd-action';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Collapsible from '$lib/components/Collapsible.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import InfoDialog from '$lib/components/InfoDialog.svelte';
@@ -39,7 +40,6 @@
 	import Grip from '~icons/tabler/grip-vertical';
 	import Cancel from '~icons/tabler/x';
 	import Check from '~icons/tabler/check';
-	import Save from '~icons/tabler/device-floppy';
 	import Info from '~icons/tabler/info-circle';
 
 	type WifiReconnectEvent = {
@@ -575,19 +575,9 @@
 					</div>
 				{/if}
 
-				<div class="divider mt-2 mb-0"></div>
-
-				<div class="flex flex-wrap justify-end mb-4">
-					<button
-						class="btn btn-primary"
-						type="button"
-						disabled={!isSettingsDirty}
-						onclick={applyWifiSettings}
-					>
-						<Save class="mr-2 h-5 w-5" />
-						<span>Apply Settings</span>
-					</button>
-				</div>
+				<ApplyRow>
+					<button class="btn btn-primary" type="button" disabled={!isSettingsDirty} onclick={applyWifiSettings}>Apply</button>
+				</ApplyRow>
 			</Collapsible>
 		{/if}
 	{/await}

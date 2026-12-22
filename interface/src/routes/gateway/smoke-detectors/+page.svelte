@@ -58,7 +58,7 @@
 	import { homeAssistantCutOff, cutOffWarning, tellNotInformed } from '$lib/genius/haCutOff';
 	import { authHeaders } from './restApi';
 	import { matchAcousticResult, matchAcousticUpdate } from './acousticMatch';
-	import DeleteAll from '~icons/tabler/trash-x';
+	import DeleteAll from '~icons/tabler/trash';
 	import Add from '~icons/tabler/circle-plus';
 	import Replace from '~icons/tabler/replace';
 	import SmokeDetector from '~icons/custom-icons/smoke-detector-m';
@@ -1171,7 +1171,11 @@
 				<div class="divider my-0"></div>
 				<div class="flex flex-col items-center justify-center p-4 text-sm text-gray-500">
 					<p class="mb-4 font-semibold">No smoke detectors configured yet.</p>
-					<p class="mx-20 text-center">Click the "+" button to add your first smoke detector.</p>
+					<p class="mx-20 text-center">
+						Click the "+" button to add your first smoke detector, or the
+						<Radar class="inline h-4 w-4 align-text-bottom" aria-label="Find smoke detectors" />
+						button to find your smoke detectors over the radio.
+					</p>
 				</div>
 			{:else}
 				<div transition:slide|local={{ duration: 300, easing: cubicOut }}>

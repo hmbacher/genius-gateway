@@ -21,8 +21,8 @@
 	} from '$lib/genius/radioSurveyDrawing';
 	import Add from '~icons/tabler/circle-plus';
 	import Edit from '~icons/tabler/pencil';
-	import Remove from '~icons/tabler/trash';
-	import Adopt from '~icons/tabler/shield-check';
+	import Remove from '~icons/tabler/eraser';
+	import Adopt from '~icons/tabler/home-plus';
 	import Close from '~icons/tabler/x';
 	import Down from '~icons/tabler/chevron-down';
 
@@ -156,8 +156,10 @@
 		</div>
 	</div>
 	{#snippet level(dbm: number | null, quality: { color: string } | null, tip: string, testid: string, end: boolean)}
+		<!-- The tip opens upwards, over the buttons above: they are raised above the grip, the tip above them -
+		     always, not only under the pointer, or the tip would drop behind the buttons while it fades -->
 		<span
-			class="tooltip tooltip-bottom flex shrink-0 items-center font-medium whitespace-nowrap"
+			class="tooltip tooltip-top z-20 flex shrink-0 items-center font-medium whitespace-nowrap"
 			class:tip-from-start={!end}
 			class:tip-from-end={end}
 			data-tip={tip}
@@ -241,8 +243,10 @@
 		border-radius: 50%;
 		margin-right: 5px;
 	}
-	/* The tips of the two values open towards the middle of the link. Centred under a value they reached past
-	   the edge of the details, which then scrolled sideways - even while the tips were hidden. */
+	/* The tips of the two values open towards the middle of the link. Centred at a value they reached past
+	   the edge of the details, which then scrolled sideways - even while the tips were hidden. They open
+	   upwards, where the name and the alarm line always leave room: below the values short details end, and
+	   a tip that reached past their end made them scroll. */
 	.tip-from-start::before {
 		left: 0;
 		transform: translateY(var(--tt-pos, -0.25rem));

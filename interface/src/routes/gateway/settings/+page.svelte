@@ -8,13 +8,13 @@
 	import type { ReportSettings } from '$lib/types/models';
 	import FieldError from '$lib/components/FieldError.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import DirtyMarker from '$lib/components/DirtyMarker.svelte';
 	import DirtyField from '$lib/components/DirtyField.svelte';
 	import { createDirtyState } from '$lib/utils/dirtyState.svelte';
 	import IconSettings from '~icons/tabler/adjustments';
 	import IconAlarm from '~icons/tabler/alert-hexagon';
-	import IconSave from '~icons/tabler/device-floppy';
 	import IconReport from '~icons/tabler/file-type-pdf';
 
 	type GatewaySettings = {
@@ -168,20 +168,9 @@
 						</div>
 					</div>
 				</div>
-				<div class="divider my-2"></div>
-				<div class="mb-4 flex flex-wrap justify-end gap-2">
-					<div class="tooltip tooltip-left" data-tip="Save gateway settings">
-						<button
-							class="btn btn-primary"
-							type="button"
-							disabled={!f.anyDirty}
-							onclick={postGatewaySettings}
-						>
-							<IconSave class="h-6 w-6" />
-							Save
-						</button>
-					</div>
-				</div>
+				<ApplyRow>
+					<button class="btn btn-primary" type="button" disabled={!f.anyDirty} onclick={postGatewaySettings}>Apply</button>
+				</ApplyRow>
 			{/await}
 		</SettingsCard>
 
@@ -245,20 +234,11 @@
 						<FieldError show={customerNameError} message="Customer name must not exceed {MAX_NAME_LEN} characters." />
 					</label>
 				</div>
-				<div class="divider my-2"></div>
-				<div class="mb-4 flex flex-wrap justify-end gap-2">
-					<div class="tooltip tooltip-left" data-tip="Save report settings">
-						<button
-							class="btn btn-primary"
-							type="button"
-							disabled={!r.anyDirty || reportHasErrors}
-							onclick={postReportSettings}
-						>
-							<IconSave class="h-6 w-6" />
-							Save
-						</button>
-					</div>
-				</div>
+				<ApplyRow>
+					<button class="btn btn-primary" type="button" disabled={!r.anyDirty || reportHasErrors} onclick={postReportSettings}>
+						Apply
+					</button>
+				</ApplyRow>
 			{/await}
 		</SettingsCard>
 	</div>

@@ -2,9 +2,6 @@
 	import { onDestroy, onMount } from 'svelte';
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
 	import { gatewayLink, passesAlarms, rssiClass, type SurveyView } from '$lib/genius/radioSurvey';
-	import { isColor } from '$lib/genius/lineColors';
-	import Adopt from '~icons/tabler/shield-check';
-	import Edit from '~icons/tabler/pencil';
 	import {
 		ALARM_RING,
 		buildIcons,
@@ -19,35 +16,9 @@
 	interface Props {
 		/** What the map shows: the legend names its signs only */
 		view: SurveyView;
-		/** Adopt an alarm line that is not registered (not offered without it) */
-		onAdoptLine?: (lineId: number) => void;
-		/** Edit a registered alarm line (not offered without it) */
-		onEditLine?: (lineId: number) => void;
 	}
 
-	let { view, onAdoptLine, onEditLine }: Props = $props();
-
-	// The alarm lines of the smoke detectors on screen: the colour of a line is the colour of its
-	// smoke detectors on the map. Registered lines first, as the gateway lists them.
-	type LegendLine = { id: number; name: string; color: string | undefined; registered: boolean; count: number };
-	const lines = $derived.by(() => {
-		const counts = new Map<number, number>();
-		for (const m of view.modules) if (m.lineId) counts.set(m.lineId, (counts.get(m.lineId) ?? 0) + 1);
-		const all: LegendLine[] = [];
-		for (const line of view.model.lines) {
-			const count = counts.get(line.id);
-			if (!count) continue;
-			all.push({
-				id: line.id,
-				// A line that is not registered is named with its line setting: the ID alone says little
-				name: line.registered || !line.setting ? line.name : `${line.name} (${line.setting})`,
-				color: isColor(line.color) ? line.color : undefined,
-				registered: line.registered,
-				count
-			});
-		}
-		return { registered: all.filter((l) => l.registered), others: all.filter((l) => !l.registered) };
-	});
+	let { view }: Props = $props();
 
 	const GOOD = rssiClass(-60);
 	const FAIR = rssiClass(-75);
@@ -87,63 +58,8 @@
 	onDestroy(() => darkQuery?.removeEventListener('change', readPalette));
 </script>
 
-{#snippet lineEntry(line: LegendLine)}
-	<li class="line" data-testid="legend-line" data-line={line.id} data-registered={line.registered}>
-		<span
-			class="bullet"
-			style={line.color ? `background-color: ${line.color}` : `border: 1.5px dashed ${palette?.unknownRing ?? 'currentColor'}`}
-		></span>
-		<span class="min-w-0 break-words">{line.name}</span>
-		<span class="text-base-content/50 text-xs">{line.count}</span>
-		{#if line.registered && onEditLine}
-			<button
-				type="button"
-				class="btn btn-ghost btn-xs btn-circle"
-				aria-label={`Edit alarm line ${line.name}`}
-				onclick={() => onEditLine(line.id)}><Edit class="h-4 w-4" /></button
-			>
-		{:else if !line.registered && onAdoptLine}
-			<button
-				type="button"
-				class="btn btn-ghost btn-xs"
-				aria-label={`Adopt alarm line ${line.name}`}
-				onclick={() => onAdoptLine(line.id)}><Adopt class="h-4 w-4" />Adopt</button
-			>
-		{/if}
-	</li>
-{/snippet}
-
 <!-- A label is a few words: what needs a sentence is behind its info icon -->
 <div class="legend-box">
-	{#if lines.registered.length + lines.others.length > 0}
-		<!-- The alarm lines come first: their colours are what tells the smoke detectors apart -->
-		<div class="lines" data-testid="legend-lines">
-			{#if lines.registered.length}
-				<div>
-					<div class="heading">Alarm lines</div>
-					<ul>
-						{#each lines.registered as line (line.id)}{@render lineEntry(line)}{/each}
-					</ul>
-				</div>
-			{/if}
-			{#if lines.others.length}
-				<div>
-					<div class="heading">
-						Not registered
-						<InfoPopover class="align-middle" label="About alarm lines that are not registered" placement="top-start">
-							<p>
-								Alarm lines the gateway heard that are not its own - a neighbour's, for example. If one of
-								them is yours, adopt it.
-							</p>
-						</InfoPopover>
-					</div>
-					<ul>
-						{#each lines.others as line (line.id)}{@render lineEntry(line)}{/each}
-					</ul>
-				</div>
-			{/if}
-		</div>
-	{/if}
 	<div bind:this={root} class="legend">
 		{#if palette && icons}
 			<span class="sym"><img src={icons.gateway} alt="" width="38" /></span><span>Genius Gateway</span>
@@ -304,42 +220,6 @@
 		.legend {
 			grid-template-columns: repeat(3, 44px 1fr);
 		}
-	}
-	.lines {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.75rem 2.5rem;
-		margin-bottom: 0.9rem;
-		padding-bottom: 0.9rem;
-		border-bottom: 1px solid color-mix(in oklab, currentColor 10%, transparent);
-	}
-	.lines .heading {
-		display: flex;
-		align-items: center;
-		gap: 0.25rem;
-		min-height: 1.5rem;
-		margin-bottom: 0.1rem;
-		font-size: 0.75rem;
-		font-weight: 600;
-		opacity: 0.6;
-	}
-	.lines ul {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.25rem 1.25rem;
-	}
-	.line {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		min-height: 1.75rem;
-	}
-	.bullet {
-		flex: none;
-		width: 0.75rem;
-		height: 0.75rem;
-		border-radius: 9999px;
-		box-sizing: border-box;
 	}
 	.legend > span:not(.sym) {
 		padding-right: 1rem;

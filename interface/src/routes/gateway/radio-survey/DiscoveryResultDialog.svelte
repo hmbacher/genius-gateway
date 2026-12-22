@@ -15,7 +15,7 @@
 	import ListDetails from '~icons/tabler/list-details';
 	import Close from '~icons/tabler/x';
 	import Add from '~icons/tabler/circle-plus';
-	import Adopt from '~icons/tabler/shield-check';
+	import Adopt from '~icons/tabler/home-plus';
 	import Again from '~icons/tabler/reload';
 	import Warning from '~icons/tabler/alert-triangle';
 

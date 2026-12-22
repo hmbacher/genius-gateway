@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 	import { notifications } from '$lib/components/toasts/notifications';
 	import Collapsible from '$lib/components/Collapsible.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import DirtyMarker from '$lib/components/DirtyMarker.svelte';
 	import DirtyField from '$lib/components/DirtyField.svelte';
@@ -221,19 +222,14 @@
 					</div>
 				{/if}
 			</div>
-			<div class="divider mb-2 mt-0"></div>
-			<div class="mx-4 flex flex-wrap justify-end gap-2">
-				<button
-					class="btn btn-primary"
-					disabled={!f.anyDirty || hasError || applying}
-					type="submit"
-				>
+			<ApplyRow class="px-4" gap="0.375rem" tail="0.25rem">
+				<button class="btn btn-primary" disabled={!f.anyDirty || hasError || applying} type="submit">
 					{#if applying}
 						<span class="loading loading-spinner loading-sm"></span>
 					{/if}
-					Apply Settings</button
-				>
-			</div>
+					Apply
+				</button>
+			</ApplyRow>
 		</form>
 	</Collapsible>
 {/await}

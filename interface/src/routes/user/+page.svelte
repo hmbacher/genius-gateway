@@ -11,6 +11,7 @@
 	import { notifications } from '$lib/components/toasts/notifications';
 	import InputPassword from '$lib/components/InputPassword.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import EditUser from './EditUser.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
@@ -233,11 +234,9 @@
 						onrevert={() => f.revert('jwt_secret')}
 					/>
 				</div>
-				<div class="mt-6 flex justify-end">
-					<button class="btn btn-primary" disabled={!f.anyDirty} onclick={postSecuritySettings}
-						>Apply Settings</button
-					>
-				</div>
+				<ApplyRow>
+					<button class="btn btn-primary" disabled={!f.anyDirty} onclick={postSecuritySettings}>Apply</button>
+				</ApplyRow>
 			{/await}
 		</SettingsCard>
 	</div>
