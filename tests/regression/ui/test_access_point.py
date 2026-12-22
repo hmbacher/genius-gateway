@@ -35,7 +35,7 @@ def set_mode(webui, page, mode):
     ap_form = form(webui, page)
     if page.locator("#apmode").input_value() != mode:
         page.locator("#apmode").select_option(mode)
-        ap_form.get_by_role("button", name="Apply Settings").click()
+        ap_form.get_by_role("button", name="Apply", exact=True).click()
         page.wait_for_timeout(2000)
 
 

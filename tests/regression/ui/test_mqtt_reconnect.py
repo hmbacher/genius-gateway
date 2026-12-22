@@ -27,7 +27,7 @@ def set_mqtt(webui, page, enabled):
         toggle.wait_for(state="attached", timeout=5000)
     if toggle.is_checked() != enabled:
         toggle.set_checked(enabled)
-        toggle.locator("xpath=ancestor::form").get_by_role("button", name="Apply Settings").click()
+        toggle.locator("xpath=ancestor::form").get_by_role("button", name="Apply", exact=True).click()
         page.wait_for_timeout(2000)
 
 

@@ -41,7 +41,7 @@ def form(webui, page):
 
 
 def apply(page, mqtt_form):
-    mqtt_form.get_by_role("button", name="Apply Settings").click()
+    mqtt_form.get_by_role("button", name="Apply", exact=True).click()
     page.wait_for_timeout(2000)
 
 
@@ -114,7 +114,7 @@ def test_address_that_is_no_address_is_not_applied(webui, admin, dev_gg, setting
     admin.locator(HOST).fill("not a broker address")
     admin.locator("#clientid").click()  # leave the field: it is checked then
     admin.wait_for_timeout(500)
-    assert mqtt_form.get_by_role("button", name="Apply Settings").is_disabled()
+    assert mqtt_form.get_by_role("button", name="Apply", exact=True).is_disabled()
     assert status(dev_gg)["connected"] is True
 
 

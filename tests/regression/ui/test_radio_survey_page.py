@@ -1,6 +1,6 @@
 """The Radio Survey page (Gateway > Radio Survey): map and matrix of the smoke detectors, a smoke detector
-dragged to its place, the lock, back to the rings, the buttons above it, the legend that names what the map
-shows and folds away, the guided
+dragged to its place, the lock, back to the rings, the buttons above it, the alarm lines below it that choose
+what is shown, the legend that names what the map shows and folds away, the guided
 discovery ("Find smoke detectors") and what it offers to add, and that the page is for administrators.
 
 Three made-up smoke detectors on two made-up alarm lines. Nothing is transmitted and nothing found is
@@ -90,7 +90,7 @@ def page(webui, admin_credentials, detectors):
 # The page keeps the view, the alarm line and the filters per user in the browser. The tests start from these:
 # as a first visit, but with the unknown smoke detectors hidden - Dev-GG hears radio modules by itself, and
 # they would be on the map of every test.
-AS_BEFORE = {"mode": "map", "filter": {"line": "all", "unknown": False, "links": True, "mark": True}}
+AS_BEFORE = {"mode": "map", "filter": {"lines": [], "unknown": False, "links": True, "mark": True}}
 KEEP = object()  # open the page with what the browser has
 STORE = """(settings) => {
     const name = JSON.parse(localStorage.getItem('user') || '{}').username || '';
@@ -184,7 +184,7 @@ def test_map_shows_the_gateway_and_every_registered_smoke_detector(webui, page, 
     assert webui.errors == []
 
 
-BOTH_VIEWS = ["Map", "Matrix", "Unknown detectors"]  # the view, the alarm line and the first filter
+BOTH_VIEWS = ["Map", "Matrix", "Unknown detectors"]  # the view and the first filter
 TOOLS = BOTH_VIEWS + ["Radio links", "Weak spots", "Fit", "Back to the rings", "Lock the arrangement"]
 ICON_ONLY = """els => els.map(e => !!e.querySelector('svg')
     && ![...e.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim()))"""
@@ -211,7 +211,7 @@ TIP_AT = """b => {
 
 
 def toolbar_order(page):
-    """The buttons and the alarm line on the map, a separator as "|"."""
+    """The buttons above the drawing, a separator as "|"."""
     return page.locator(TOOLBAR + " :is(button, select, [data-separator])").evaluate_all(
         "els => els.map(e => e.dataset.separator !== undefined ? '|' : e.getAttribute('aria-label'))")
 
@@ -227,7 +227,7 @@ def test_buttons_above_the_map_choose_what_it_shows(webui, page):
     open_map(webui, page)
     bar, buttons = page.locator(TOOLBAR), page.locator(TOOLBAR + " button")
     assert buttons.evaluate_all("els => els.map(e => e.getAttribute('aria-label'))") == TOOLS
-    assert toolbar_order(page) == ["Map", "Matrix", "|", "Alarm line", "Unknown detectors", "Radio links",
+    assert toolbar_order(page) == ["Map", "Matrix", "|", "Unknown detectors", "Radio links",
                                    "Weak spots", "|", "Fit", "Back to the rings", "Lock the arrangement"]
     assert page.evaluate(SEPARATORS) == [[True, True]] * 2, "one row on a wide screen"
     assert buttons.evaluate_all(ICON_ONLY) == [True] * len(TOOLS), "icons, no words"
@@ -253,7 +253,7 @@ def test_buttons_above_the_map_choose_what_it_shows(webui, page):
     assert tip(weak) == "Mark weak spots" and "btn-primary" not in weak.get_attribute("class")
     switch(page, "Weak spots", True)
 
-    page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_B))
+    choose_lines(page, LINE_B)
     page.wait_for_timeout(1000)
     assert page.evaluate(CY + ".nodes('[kind = \"own\"]').length") == 1
     assert webui.errors == []
@@ -279,19 +279,33 @@ def info(page, section, label):
     return page.locator(section + " " + INFO_TEXT).inner_text()
 
 
-SIGNS, LEGEND_LINES = LEGEND + " .legend", LEGEND + " [data-testid=legend-line]"
+LINES = "[data-testid=survey-lines]"  # the alarm lines below the drawing: what is shown is chosen there
+SIGNS, LEGEND_LINES = LEGEND + " .legend", LINES + " [data-testid=survey-line]"
 
 
 def legend_labels(page):
-    """The signs the legend explains - the alarm lines above them are a list of their own."""
+    """The signs the legend explains."""
     return [line.strip() for line in page.locator(SIGNS).inner_text().splitlines() if line.strip()]
 
 
 def legend_lines(page):
-    """The alarm lines of the legend: [(id, registered, colour of the bullet, text)]."""
+    """The alarm lines below the drawing: [(id, registered, colour of the bullet, text)]."""
     return [tuple(entry) for entry in page.locator(LEGEND_LINES).evaluate_all("""els => els.map(e => [
         Number(e.dataset.line), e.dataset.registered === 'true',
         getComputedStyle(e.querySelector('.bullet')).backgroundColor, e.innerText.replace(/\\s+/g, ' ').trim()])""")]
+
+
+def chosen_lines(page):
+    """The alarm lines chosen below the drawing; none: all of them are shown."""
+    return page.locator(LEGEND_LINES + "[data-chosen=true]").evaluate_all("els => els.map(e => Number(e.dataset.line))")
+
+
+def choose_lines(page, *lines):
+    """Show these alarm lines only; none: all of them."""
+    for line in set(chosen_lines(page)) ^ set(lines):
+        page.locator(LEGEND_LINES + "[data-line='%d'] button[aria-pressed]" % line).click()
+    page.wait_for_timeout(1000)
+    assert sorted(chosen_lines(page)) == sorted(lines)
 
 
 def rgb(colour):
@@ -354,7 +368,7 @@ def test_alarm_lines_without_a_line_test_are_named(webui, page):
 
 def test_one_alarm_line_shows_its_smoke_detectors_only(webui, page):
     open_map(webui, page)
-    page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_A))
+    choose_lines(page, LINE_A)
     page.wait_for_timeout(1200)
     labels = page.evaluate(CY + ".nodes('[kind = \"own\"]').map(n => n.data('label'))")
     assert sorted(labels) == ["Regression Survey Attic", "Regression Survey Hall"]
@@ -599,7 +613,7 @@ def test_matrix_has_a_row_per_smoke_detector(webui, page):
         assert location in names
     bar, table = page.locator(TOOLBAR).bounding_box(), page.locator("table.matrix").bounding_box()
     assert bar["y"] + bar["height"] <= table["y"], "the buttons above the table, not on it"
-    assert toolbar_order(page) == ["Map", "Matrix", "|", "Alarm line", "Unknown detectors"], \
+    assert toolbar_order(page) == ["Map", "Matrix", "|", "Unknown detectors"], \
         "the filters and the handling of the map go with the map"
     assert page.locator(LEGEND).count() == 0, "the matrix explains itself"
     page.locator("table.matrix tbody tr th button", has_text="Regression Survey Annex").click()
@@ -632,7 +646,8 @@ def with_survey(webui, page, dev_gg, modules, line_test=False):
     page.route("**/rest/radio-survey", lambda route: route.fulfill(json=answer)
                if route.request.method == "GET" else route.continue_())
     open_map(webui, page)
-    page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_A))
+    if LINE_A in [entry[0] for entry in legend_lines(page)]:  # offered while it has smoke detectors to show
+        choose_lines(page, LINE_A)
     page.wait_for_timeout(1200)
 
 
@@ -805,7 +820,7 @@ def test_details_offer_to_add_what_is_not_registered(webui, page, dev_gg, own_su
     adopt the alarm line. The line is listed for the adoption, which nothing proves here; no detector is saved."""
     with_survey(webui, page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN),
                                       module(FOUND, line=NEW_LINE, rssi=-70, rssiTime=SEEN)])
-    page.locator("select[aria-label='Alarm line']").select_option(value="all")
+    choose_lines(page)
     switch(page, "Unknown detectors", True)
     page.wait_for_timeout(500)
     details = select(page, str(FOUND))
@@ -881,20 +896,21 @@ def test_detail_sections_fold_away_and_empty_ones_stay_shut(webui, page, dev_gg,
 def test_alarm_lines_to_choose_name_their_smoke_detectors(webui, page):
     """The number tells the alarm lines apart."""
     open_map(webui, page)
-    options = page.locator("select[aria-label='Alarm line'] option").all_inner_texts()
-    house = next(o for o in options if o.startswith("Regression Survey House ("))
-    annex = next(o for o in options if o.startswith("Regression Survey Annex ("))
-    assert house.endswith("2 detectors)") and annex.endswith("1 detector)"), (house, annex)
+    texts = {entry[0]: entry[3] for entry in legend_lines(page)}
+    assert texts[LINE_A] == "Regression Survey House 2" and texts[LINE_B] == "Regression Survey Annex 1", texts
 
 
 def test_map_says_that_only_unknown_smoke_detectors_are_hidden(webui, page, dev_gg, own_survey):
     """An alarm line of unknown smoke detectors only: the map is not just empty."""
     with_survey(webui, page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN),
                                       module(FOUND, line=NEW_LINE, rssi=-70, rssiTime=SEEN)])
-    lines = page.locator("select[aria-label='Alarm line']")
-    assert "Line %d (1 detector)" % NEW_LINE in lines.locator("option").all_inner_texts()
-    lines.select_option(value=str(NEW_LINE))
+    # hidden with its smoke detectors, the line is not offered; chosen before, it stays to be seen
+    assert NEW_LINE not in [entry[0] for entry in legend_lines(page)]
+    switch(page, "Unknown detectors", True)
+    choose_lines(page, NEW_LINE)
+    switch(page, "Unknown detectors", False)
     page.wait_for_timeout(800)
+    assert chosen_lines(page) == [NEW_LINE]
     hint = page.locator("[data-testid=survey-hidden-unknown]")
     assert hint.inner_text().startswith("1 unknown detector is hidden.")
     hint.get_by_role("button", name="Show unknown detectors").click()
@@ -929,10 +945,6 @@ def pressed(page, *labels):
     return [tool(page, label).get_attribute("aria-pressed") == "true" for label in labels]
 
 
-def chosen_line(page):
-    return page.locator("select[aria-label='Alarm line']").input_value()
-
-
 def answer_survey(page, dev_gg, modules):
     answer = dev_gg.get(SURVEY)
     answer["modules"], answer["runs"] = modules, []
@@ -948,7 +960,7 @@ def test_first_visit_shows_the_unknown_smoke_detectors(webui, page, dev_gg, own_
     open_map(webui, page, settings=None)
     assert pressed(page, "Map", "Matrix", "Unknown detectors", "Radio links", "Weak spots") == \
         [True, False, True, True, True]
-    assert chosen_line(page) == "all"
+    assert chosen_lines(page) == []
     assert page.evaluate("(id) => %s.getElementById(id).length" % CY, str(FOUND)) == 1, "on the map without a click"
     assert page.locator("[data-testid=survey-hidden-unknown]").count() == 0
 
@@ -960,13 +972,13 @@ def test_view_alarm_line_and_filters_are_kept_per_user(webui, page, dev_gg, own_
     switch(page, "Unknown detectors", False)
     switch(page, "Radio links", False)
     switch(page, "Weak spots", False)
-    page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_A))
+    choose_lines(page, LINE_A)
     page.wait_for_timeout(500)
     show_matrix(page)
 
     webui.goto(page, PAGE, "table.matrix", settle=1500)
     assert pressed(page, "Map", "Matrix", "Unknown detectors") == [False, True, False]
-    assert chosen_line(page) == str(LINE_A)
+    assert chosen_lines(page) == [LINE_A]
     tool(page, "Map").click()
     page.wait_for_selector(MAP, timeout=10000)
     page.wait_for_timeout(800)
@@ -978,8 +990,62 @@ def test_view_alarm_line_and_filters_are_kept_per_user(webui, page, dev_gg, own_
     page.evaluate("(key) => localStorage.setItem('gg-radio-survey:somebody-else', localStorage.getItem(key))", keys[0])
     open_map(webui, page, settings=None)
     assert pressed(page, "Map", "Unknown detectors", "Radio links", "Weak spots") == [True, True, True, True]
-    assert chosen_line(page) == "all"
+    assert chosen_lines(page) == []
     page.evaluate("() => localStorage.removeItem('gg-radio-survey:somebody-else')")
+
+
+def test_height_of_the_drawing_is_changed_by_its_grip_and_kept(webui, page, dev_gg, own_survey):
+    """The grip in the middle of the drawing's lower edge is dragged for another height - nothing but the
+    height. The height is there at the next visit; a double-click gives the usual one back."""
+    answer_survey(page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN)])
+    open_map(webui, page)
+    area = page.locator(".map-area")
+    corner = page.locator("[data-testid=survey-height]")
+    usual = area.bounding_box()
+    grip = corner.bounding_box()
+    assert abs(grip["x"] + grip["width"] / 2 - usual["x"] - usual["width"] / 2) < 1.5, "in the middle"
+    assert abs(grip["y"] + grip["height"] / 2 - usual["y"] - usual["height"]) < 1.5, "on the lower edge"
+    assert grip["width"] < 80, "the grip only, not the whole edge"
+    assert corner.evaluate("e => getComputedStyle(e).cursor") == "ns-resize"
+    beside = page.evaluate("([x, y]) => document.elementFromPoint(x, y).closest('[data-testid=survey-height]') === null",
+                           [usual["x"] + usual["width"] / 4, usual["y"] + usual["height"]])
+    assert beside, "the edge beside the grip does not react"
+    x, y = grip["x"] + grip["width"] / 2, grip["y"] + grip["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 150, y + 120, steps=6)  # sideways as well: the width stays
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    higher = area.bounding_box()
+    assert abs(higher["height"] - usual["height"] - 120) < 2 and abs(higher["width"] - usual["width"]) < 1
+    kept = page.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('gg-radio-survey'))"
+                         ".map(k => JSON.parse(localStorage.getItem(k)).height)")
+    assert kept == [round(higher["height"])]
+
+    open_map(webui, page, settings=KEEP)
+    assert abs(area.bounding_box()["height"] - higher["height"]) < 1, "kept for the next visit"
+    show_matrix(page)
+    assert abs(area.bounding_box()["height"] - higher["height"]) < 1, "the matrix has the same height"
+    tool(page, "Map").click()
+    page.wait_for_selector(MAP, timeout=10000)
+
+    corner.focus()
+    page.keyboard.press("ArrowUp")
+    page.wait_for_timeout(300)
+    assert abs(area.bounding_box()["height"] - higher["height"] + 20) < 1, "by the keyboard too"
+    grip = corner.bounding_box()
+    page.mouse.move(grip["x"] + grip["width"] / 2, grip["y"] + grip["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(grip["x"] + grip["width"] / 2, grip["y"] - 3000, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    assert area.bounding_box()["height"] == 240, "never lower than 240 px"
+
+    corner.dblclick()
+    page.wait_for_timeout(500)
+    assert abs(area.bounding_box()["height"] - usual["height"]) < 1, "the usual height again"
+    open_map(webui, page, settings=KEEP)
+    assert abs(area.bounding_box()["height"] - usual["height"]) < 1
 
 
 @pytest.mark.parametrize("kept", [
@@ -990,7 +1056,7 @@ def test_view_alarm_line_and_filters_are_kept_per_user(webui, page, dev_gg, own_
 def test_kept_settings_that_do_not_fit_are_not_used(webui, page, dev_gg, own_survey, kept):
     answer_survey(page, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN)])
     open_map(webui, page, settings=kept)
-    assert chosen_line(page) == "all", "an alarm line the gateway does not have is not chosen"
+    assert chosen_lines(page) == [], "an alarm line the gateway does not have is not chosen"
     assert pressed(page, "Map", "Weak spots") == [True, True]
     rest = isinstance(kept, dict) and kept["filter"]["unknown"] is False
     assert pressed(page, "Unknown detectors", "Radio links") == ([False, False] if rest else [True, True]), \
@@ -1238,7 +1304,7 @@ def survey_of_three_lines(webui, page, dev_gg):
                                       module(ATTIC, [(HALL, SEEN, BY_PROBE)], rssi=-72, rssiTime=SEEN),
                                       module(ANNEX, line=LINE_B, rssi=-66, rssiTime=SEEN),
                                       module(FOUND, line=NEW_LINE, rssi=-75, rssiTime=SEEN)])
-    page.locator("select[aria-label='Alarm line']").select_option(value="all")
+    choose_lines(page)
     page.wait_for_timeout(1200)
 
 
@@ -1268,9 +1334,10 @@ def test_smoke_detectors_are_drawn_in_the_colour_of_their_alarm_line(webui, page
     assert sorted(dots) == sorted([rgb(house), rgb(house), rgb(annex), rgb(heard_line["color"])]), dots
 
 
-def test_legend_lists_the_alarm_lines_on_the_map(webui, page, dev_gg, own_survey, heard_line):
-    """Above the signs: the registered lines, apart from them the ones that are not - a bullet in the colour of
-    the line, its name and the number of its smoke detectors on the map."""
+def test_alarm_lines_are_listed_below_the_drawing(webui, page, dev_gg, own_survey, heard_line):
+    """In the frame of the map, below the drawing: the registered lines, after them the ones that are not, with a
+    dashed outline - a bullet in the colour of the line, its name and the number of its smoke detectors. A click
+    on a line shows the chosen lines only; with none chosen all are shown."""
     house, annex = line_of(dev_gg, LINE_A)["color"], line_of(dev_gg, LINE_B)["color"]
     survey_of_three_lines(webui, page, dev_gg)
     assert legend_lines(page) == [(LINE_A, True, rgb(house), "Regression Survey House 2"),
@@ -1278,35 +1345,50 @@ def test_legend_lists_the_alarm_lines_on_the_map(webui, page, dev_gg, own_survey
     switch(page, "Unknown detectors", True)
     assert legend_lines(page) == [(LINE_A, True, rgb(house), "Regression Survey House 2"),
                                   (LINE_B, True, rgb(annex), "Regression Survey Annex 1"),
-                                  (NEW_LINE, False, rgb(heard_line["color"]), "Line %d (C.4) 1 Adopt" % NEW_LINE)]
-    lists = page.locator(LEGEND + " [data-testid=legend-lines]")
-    headings = lists.locator(".heading").all_inner_texts()
-    assert [h.strip() for h in headings] == ["Alarm lines", "Not registered"]
-    signs = page.locator(SIGNS).bounding_box()
-    assert lists.bounding_box()["y"] + lists.bounding_box()["height"] <= signs["y"] + 1, "above the signs"
-    assert "adopt it" in info(page, LEGEND, "About alarm lines that are not registered")
-    page.keyboard.press("Escape")
+                                  (NEW_LINE, False, rgb(heard_line["color"]), "Line %d (C.4) 1" % NEW_LINE)]
+    lists = page.locator(LINES)
+    # one list without headings: a line that is not registered is told by its dashed outline
+    assert "Alarm lines" not in lists.inner_text() and "Not registered" not in lists.inner_text()
+    outlines = lists.locator("[data-testid=survey-line] button[aria-pressed]").evaluate_all(
+        "els => els.map(e => getComputedStyle(e).borderTopStyle)")
+    assert outlines == ["solid", "solid", "dashed"], outlines
+    box, area, stage = lists.bounding_box(), page.locator(MAP).bounding_box(), page.locator(STAGE).bounding_box()
+    assert box["y"] >= area["y"] + area["height"] - 1, "below the drawing"
+    assert box["y"] + box["height"] <= stage["y"] + stage["height"] + 1, "in its frame"
+    assert page.locator(LEGEND + " [data-testid=survey-line]").count() == 0, "not in the legend"
+    assert "Alarm lines" not in page.locator(LEGEND).inner_text()
+    assert page.locator("select[aria-label='Alarm line']").count() == 0, "the buttons are the choice"
     # no symbol of a smoke detector in the list: a bullet only
     assert page.locator(LEGEND_LINES + " img").count() == 0
-    # one alarm line chosen: the legend names that one
-    page.locator("select[aria-label='Alarm line']").select_option(value=str(LINE_A))
-    page.wait_for_timeout(1200)
-    assert [entry[0] for entry in legend_lines(page)] == [LINE_A]
-    # folded away with the rest of the legend
-    page.locator(LEGEND + FOLD).first.click()
-    page.wait_for_timeout(600)
-    assert page.locator(LEGEND_LINES).count() == 0
-    page.locator(LEGEND + FOLD).first.click()
-    page.wait_for_timeout(600)
-    assert page.locator(LEGEND_LINES).count() == 1
+
+    def on_map(*nodes):
+        return [page.evaluate("(id) => %s.getElementById(id).length" % CY, str(node)) == 1 for node in nodes]
+
+    show_all = page.locator("[data-testid=survey-lines-all]")
+    assert chosen_lines(page) == [] and show_all.is_disabled(), "nothing chosen: all alarm lines"
+    assert on_map(HALL, ANNEX, FOUND) == [True, True, True]
+    choose_lines(page, LINE_A)
+    assert on_map(HALL, ANNEX, FOUND) == [True, False, False]
+    assert len(legend_lines(page)) == 3, "the other lines stay to be chosen"
+    choose_lines(page, LINE_A, NEW_LINE)
+    assert on_map(HALL, ANNEX, FOUND) == [True, False, True], "the lines chosen, one or the other"
+    show_all.click()
+    page.wait_for_timeout(1000)
+    assert chosen_lines(page) == [] and on_map(HALL, ANNEX, FOUND) == [True, True, True]
+    # the matrix has the alarm lines and the choice as well
+    show_matrix(page)
+    assert len(legend_lines(page)) == 3
+    choose_lines(page, LINE_B)
+    assert page.locator("table.matrix tbody tr").count() == 1
+    choose_lines(page)
 
 
-def test_legend_edits_a_registered_alarm_line(webui, page, dev_gg, own_survey, heard_line):
+def test_registered_alarm_line_is_edited_from_below_the_drawing(webui, page, dev_gg, own_survey, heard_line):
     """The pencil opens the dialog of the Alarm Lines page; a new colour is on the map at once."""
     before = line_of(dev_gg, LINE_A)["color"]
     survey_of_three_lines(webui, page, dev_gg)
     try:
-        page.locator(LEGEND).get_by_role("button", name="Edit alarm line Regression Survey House").click()
+        page.locator(LINES).get_by_role("button", name="Edit alarm line Regression Survey House").click()
         dialog = page.locator(DIALOG)
         dialog.wait_for()
         assert dialog.locator("#AlarmLineID").input_value() == str(LINE_A)
@@ -1329,11 +1411,11 @@ def test_legend_edits_a_registered_alarm_line(webui, page, dev_gg, own_survey, h
     assert line_of(dev_gg, LINE_A)["color"] == before
 
 
-def test_legend_adopts_an_alarm_line_that_is_not_registered(webui, page, dev_gg, own_survey, heard_line):
+def test_alarm_line_that_is_not_registered_is_adopted_from_below_the_drawing(webui, page, dev_gg, own_survey, heard_line):
     """Adopt opens the adoption; nothing proves it here, so closing the dialog ends it and the line stays."""
     survey_of_three_lines(webui, page, dev_gg)
     switch(page, "Unknown detectors", True)
-    page.locator(LEGEND).get_by_role("button", name="Adopt alarm line Line %d" % NEW_LINE).click()
+    page.locator(LINES).get_by_role("button", name="Adopt alarm line Line %d" % NEW_LINE).click()
     waiting = page.locator(ADOPT_DIALOG + "[data-phase=waiting]")
     waiting.wait_for(timeout=10000)
     assert "Line %d" % NEW_LINE in waiting.inner_text()
@@ -1431,13 +1513,13 @@ def test_page_fits_a_phone(webui, admin_credentials, dev_gg, detectors):
         assert overflow <= 1, "%s makes the page scroll sideways by %d px" % (label, overflow)
 
 
-def test_alarm_lines_of_the_legend_fit_a_phone(webui, admin_credentials, dev_gg, detectors, heard_line):
+def test_alarm_lines_below_the_drawing_fit_a_phone(webui, admin_credentials, dev_gg, detectors, heard_line):
     """Three alarm lines, one of them not registered: bullets, names and Adopt stay on the screen."""
     phone = webui.sign_in(*admin_credentials, width=390, height=844)
     with_survey(webui, phone, dev_gg, [module(HALL, rssi=-60, rssiTime=SEEN), module(ATTIC),
                                        module(ANNEX, line=LINE_B),
                                        module(FOUND, line=NEW_LINE, code=0x24, rssi=-75, rssiTime=SEEN)])
-    phone.locator("select[aria-label='Alarm line']").select_option(value="all")
+    choose_lines(phone)
     switch(phone, "Unknown detectors", True)
     phone.wait_for_timeout(5000)  # the notification about the connection is gone
     overflow = phone.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
@@ -1447,15 +1529,11 @@ def test_alarm_lines_of_the_legend_fit_a_phone(webui, admin_credentials, dev_gg,
     entries = phone.locator(LEGEND_LINES)
     for i in range(entries.count()):
         box = entries.nth(i).bounding_box()
-        assert box["x"] >= 0 and box["x"] + box["width"] <= 390, "alarm line %d of the legend: %r" % (i, box)
+        assert box["x"] >= 0 and box["x"] + box["width"] <= 390, "alarm line %d below the drawing: %r" % (i, box)
     for name in ("Edit alarm line Regression Survey House", "Adopt alarm line Line %d" % NEW_LINE):
-        button = phone.locator(LEGEND).get_by_role("button", name=name)
+        button = phone.locator(LINES).get_by_role("button", name=name)
         box = button.bounding_box()
         assert button.is_visible() and box["x"] >= 0 and box["x"] + box["width"] <= 390, "%s: %r" % (name, box)
-    info(phone, LEGEND, "About alarm lines that are not registered")
-    box = phone.locator(INFO_TEXT).bounding_box()
-    assert box["x"] >= 0 and box["x"] + box["width"] <= 390, box
-    phone.keyboard.press("Escape")
 
 
 def test_non_admin_user_does_not_get_the_page(webui, guest):

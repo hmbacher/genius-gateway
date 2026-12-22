@@ -114,7 +114,8 @@ def test_add_dialog_lists_the_line_and_opens_its_adoption(webui, admin, dev_gg, 
     assert line(dev_gg, LEARNED) is not None and line(dev_gg, DELETED) is not None, "the others are kept"
     assert adoption.state(dev_gg)["lineId"] == NEW, "the gateway waits for the test of this line"
     text = " ".join(waiting.inner_text().split())
-    assert "Start a line test or a network test at one of the smoke detectors of this alarm line now." in text
+    assert ("To prove that the smoke detectors of this alarm line are in your hands, start a line test or a "
+            "network test at one of them now.") in text
     assert re.match(r"^(5:00|4:\d\d)$", admin.locator("[data-testid=adopt-countdown]").inner_text().strip())
 
     waiting.get_by_role("button", name="Cancel").click()
@@ -241,6 +242,10 @@ def test_registered_line_keeps_its_id(webui, admin, dev_gg, made_up):
     assert edited["registered"] is True
 
 
+def LINE_COLOURS_SHOWN(swatches):
+    return swatches.evaluate_all("els => els.map(e => e.dataset.color)")
+
+
 def test_colour_of_a_line_is_set_in_its_edit_dialog(webui, admin, dev_gg, made_up):
     """One of the proposed colours with a click, any other one typed; something that is no colour is refused."""
     before = line(dev_gg, LEARNED)["color"]
@@ -253,9 +258,18 @@ def test_colour_of_a_line_is_set_in_its_edit_dialog(webui, admin, dev_gg, made_u
     assert swatches.count() == 16
     assert dialog.locator("[data-testid=color-swatch][aria-checked=true]").get_attribute("data-color") == before
     assert dialog.locator("[data-testid=color-text]").input_value() == before
+    # a colour another line has is marked, and that line is named once the colour is picked
+    other = next(x for x in dev_gg.lines() if x["id"] != LEARNED and x["color"] in LINE_COLOURS_SHOWN(swatches))
+    has = dialog.locator("[data-testid=color-swatch][data-color='%s']" % other["color"])
+    assert has.get_attribute("data-taken") == "true"
+    assert dialog.locator("[data-testid=color-taken]").count() == 0
+    has.click()
+    assert dialog.locator("[data-testid=color-taken]").inner_text() == "Also the colour of %s." % other["name"]
+    assert dialog.locator("[data-testid=color-picker] .tooltip[data-tip*='#']").count() == 0, "no tooltip on a colour"
     free = next(c for c in swatches.evaluate_all("els => els.map(e => e.dataset.color)") if c not in taken)
     dialog.locator("[data-testid=color-swatch][data-color='%s']" % free).click()
     assert dialog.locator("[data-testid=color-text]").input_value() == free
+    assert dialog.locator("[data-testid=color-taken]").count() == 0
     dialog.get_by_role("button", name="Save").click()
     dialog.wait_for(state="detached")
     admin.wait_for_timeout(1500)

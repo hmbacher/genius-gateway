@@ -64,7 +64,7 @@ def mqtt_form(webui, page):
 def set_host(webui, page, host):
     form = mqtt_form(webui, page)
     page.locator(HOST).fill(host)
-    form.get_by_role("button", name="Apply Settings").click()
+    form.get_by_role("button", name="Apply", exact=True).click()
     page.wait_for_timeout(2000)
 
 
