@@ -271,12 +271,13 @@ def test_discovery_without_proper_alarm_lines_is_refused(dev_gg, body):
 
 
 def test_discovery_of_an_alarm_line_nobody_knows_is_refused(dev_gg):
-    """Neither the gateway nor the survey knows the line: its line setting is not known, nothing is sent."""
+    """Neither the gateway nor the survey knows the line: the gateway tests its own alarm lines only, nothing is
+    sent."""
     assert not any(line["id"] == NO_LINE for line in dev_gg.lines())
     assert not any(m.get("line") == NO_LINE for m in dev_gg.get(SURVEY)["modules"])
     before = dev_gg.get(SURVEY)["discovery"]
     r = dev_gg.request("POST", DISCOVERY, json={"lines": [NO_LINE]})
-    assert r.status_code == 404 and "not known" in r.json()["reason"]
+    assert r.status_code == 409 and "not registered" in r.json()["reason"]
     time.sleep(1)
     now = dev_gg.get(SURVEY)
     assert now["discovery"] == before

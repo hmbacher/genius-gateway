@@ -288,11 +288,23 @@ def legend_labels(page):
     return [line.strip() for line in page.locator(SIGNS).inner_text().splitlines() if line.strip()]
 
 
-def legend_lines(page):
-    """The alarm lines below the drawing: [(id, registered, colour of the bullet, text)]."""
-    return [tuple(entry) for entry in page.locator(LEGEND_LINES).evaluate_all("""els => els.map(e => [
+def legend_lines(page, outline=False):
+    """The made-up alarm lines below the drawing: [(id, registered, colour of the bullet, text)], with `outline`
+    the outline of each instead. A line of the house that Dev-GG has smoke detectors of its own on is listed
+    there as well and is none of the test."""
+    found = page.locator(LEGEND_LINES).evaluate_all("""els => els.map(e => [
         Number(e.dataset.line), e.dataset.registered === 'true',
-        getComputedStyle(e.querySelector('.bullet')).backgroundColor, e.innerText.replace(/\\s+/g, ' ').trim()])""")]
+        getComputedStyle(e.querySelector('.bullet')).backgroundColor, e.innerText.replace(/\\s+/g, ' ').trim(),
+        getComputedStyle(e.querySelector('button[aria-pressed]')).borderTopStyle])""")
+    return [entry[4] if outline else tuple(entry[:4]) for entry in found if testdata.is_test_line(entry[0])]
+
+
+def own_line_colours(dev_gg):
+    """The colour of the alarm line of every smoke detector Dev-GG has of its own, as the browser reports it."""
+    colours = {line["id"]: line["color"] for line in dev_gg.lines()}
+    return [rgb(colours[d["radioModule"]["lineId"]]) for d in dev_gg.devices()
+            if not testdata.is_made_up(d) and (d.get("radioModule") or {}).get("sn")
+            and d["radioModule"].get("lineId") in colours]
 
 
 def chosen_lines(page):
@@ -1331,7 +1343,8 @@ def test_smoke_detectors_are_drawn_in_the_colour_of_their_alarm_line(webui, page
     show_matrix(page)
     dots = page.locator("[data-testid=matrix-line-colour]").evaluate_all(
         "els => els.map(e => getComputedStyle(e).backgroundColor)")
-    assert sorted(dots) == sorted([rgb(house), rgb(house), rgb(annex), rgb(heard_line["color"])]), dots
+    assert sorted(dots) == sorted([rgb(house), rgb(house), rgb(annex), rgb(heard_line["color"])]
+                                  + own_line_colours(dev_gg)), dots
 
 
 def test_alarm_lines_are_listed_below_the_drawing(webui, page, dev_gg, own_survey, heard_line):
@@ -1349,8 +1362,7 @@ def test_alarm_lines_are_listed_below_the_drawing(webui, page, dev_gg, own_surve
     lists = page.locator(LINES)
     # one list without headings: a line that is not registered is told by its dashed outline
     assert "Alarm lines" not in lists.inner_text() and "Not registered" not in lists.inner_text()
-    outlines = lists.locator("[data-testid=survey-line] button[aria-pressed]").evaluate_all(
-        "els => els.map(e => getComputedStyle(e).borderTopStyle)")
+    outlines = legend_lines(page, outline=True)
     assert outlines == ["solid", "solid", "dashed"], outlines
     box, area, stage = lists.bounding_box(), page.locator(MAP).bounding_box(), page.locator(STAGE).bounding_box()
     assert box["y"] >= area["y"] + area["height"] - 1, "below the drawing"

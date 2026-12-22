@@ -316,12 +316,14 @@ def test_faults_of_the_readout_are_pointed_out(readout, sent):
     assert listed.strip() == " ".join(readout["file"]["faults"])
 
 
-def test_unknown_alarm_line_is_offered_only_if_the_readout_names_one(readout, sent, dev_gg):
+def test_adoption_of_the_alarm_line_is_offered_only_if_the_readout_names_one(readout, sent, dev_gg):
+    """A readout is no proof of whose the alarm line is: the page offers to adopt a line that is not registered."""
     file = readout["file"]
-    offers = [text for text in readout["follow-ups"] if text.startswith("Unknown Alarm Line detected")]
-    known = [line["id"] for line in dev_gg.lines()]
-    if file["radio"] == FM_BASIS_X and file["line"][0] and file["line"][0] not in known:
-        assert len(offers) == 1 and "Alarm Line ID %d " % file["line"][0] in offers[0]
+    offers = [text for text in readout["follow-ups"] if text.startswith("Alarm line not registered")]
+    registered = [line["id"] for line in dev_gg.lines() if line["registered"]]
+    if file["radio"] == FM_BASIS_X and file["line"][0] and file["line"][0] not in registered:
+        assert len(offers) == 1 and "is on alarm line %d, which is not registered" % file["line"][0] in offers[0]
+        assert offers[0].endswith("Skip Adopt alarm line")
     else:
         assert offers == []
     assert not [text for text in readout["follow-ups"] if text.startswith("Set alarm line")], \

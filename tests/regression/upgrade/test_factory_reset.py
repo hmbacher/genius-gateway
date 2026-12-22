@@ -167,8 +167,10 @@ def test_defaults_are_written_as_files_again(reset):
     """Every settings file the gateway had is there again - with defaults."""
     missing = [name for name in reset["before"]["files"] if name not in reset["after"]["files"]]
     # the scheme of the gateway entity IDs is only noted once Home Assistant was served; the device list
-    # as one file is only there for an older firmware, where the list was split from it - not written anew
-    assert [name for name in missing if name not in ("/config/ha-identity.json", "/config/gateway-devices.json")] == []
+    # as one file is only there for an older firmware, where the list was split from it - not written anew.
+    # The log files are no settings: they are gone, and the log starts anew if it is kept in a file
+    assert [name for name in missing if name not in ("/config/ha-identity.json", "/config/gateway-devices.json")
+            and not name.startswith("/log/")] == []
 
 
 def test_flash_written_back_brings_everything_back(reset, dev_gg):

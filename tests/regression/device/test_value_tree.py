@@ -142,11 +142,12 @@ def test_switching_on_publishes_every_value(tree, watch, dev_gg):
         if line["id"] == BROADCAST_LINE:
             continue
         p = "lines/%d/" % line["id"]
-        if not line["registered"]:  # a line the gateway only hears is no line of it: nothing is published
+        on_line = [d for d in devices if (d.get("radioModule") or {}).get("lineId") == line["id"]]
+        if not line["registered"] and not on_line:  # a line the gateway only hears: nothing is published
             assert not [topic for topic in values if topic.startswith(p)], line["id"]
             continue
-        on_line = [d for d in devices if (d.get("radioModule") or {}).get("lineId") == line["id"]]
-        assert values[p + "name"] == line["name"]
+        # a line that is not registered and has smoke detectors of the gateway: their sums, not its name
+        assert values.get(p + "name", "") == (line["name"] if line["registered"] else "")
         assert values[p + "device_count"] == str(len(on_line)), "every configured line is published, also an empty one"
         assert values[p + "alarm"] == ("true" if any(d.get("isAlarming") for d in on_line) else "false")
 

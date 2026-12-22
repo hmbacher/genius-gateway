@@ -22,7 +22,6 @@ from bench.env import REPO_ROOT
 RX_TASK_FUNCTIONS = {
     "src/GeniusGateway.cpp": [
         "GeniusGateway::_rx_packets", "GeniusGateway::_handlePacket", "GeniusGateway::_handleStatusChange",
-        "GeniusGateway::_addAlarmLineFromPacket",
         "GeniusGateway::_recordProbeResponse", "GeniusGateway::_requestAlarmStateEmit",
         "GeniusGateway::_requestDeviceStatusEmit", "GeniusGateway::_requestHaPublishOfAdded",
     ],
@@ -37,7 +36,8 @@ RX_TASK_FUNCTIONS = {
         "GeniusDevicesService::_syncRuntimeTable",
     ],
     "src/AlarmLinesService.cpp": [
-        "AlarmLinesService::learnLineCode", "AlarmLinesService::addAlarmLineFromPacket", "AlarmLinesService::addAlarmLine",
+        "AlarmLinesService::learnLineCode", "AlarmLinesService::noteLineHeard", "AlarmLinesService::addAlarmLine",
+        "AlarmLinesService::testStartHeard",
     ],
     "src/AlarmBlocker.cpp": ["AlarmBlocker::blockAlarm", "AlarmBlocker::alarmEnded"],
     "src/WSLogger.cpp": ["WSLogger::logPacket"],
