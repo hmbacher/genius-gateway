@@ -65,7 +65,19 @@ def pytest_configure(config):
     path = config.getoption("--firmware-bin")
     if path:
         with open(path, "rb") as f:
-            RUN_INFO["firmware file"] = "%s (md5 %s)" % (os.path.basename(path), hashlib.md5(f.read()).hexdigest())
+            md5 = hashlib.md5(f.read()).hexdigest()
+        RUN_INFO["firmware file"] = "%s (md5 %s)" % (os.path.basename(path), md5)
+        # The upgrade stage uploads the MD5 file beside the firmware first, as a user does. The gateway takes
+        # exactly the 32 characters and nothing else: a line end in the file made every upload of a complete
+        # run fail after three hours (2026-12-23). So the file is looked at before anything runs.
+        md5_file = os.path.splitext(path)[0] + ".md5"
+        if os.path.isfile(md5_file):
+            with open(md5_file, "rb") as f:
+                written = f.read()
+            if written != md5.encode():
+                raise pytest.UsageError(
+                    "%s does not hold exactly the MD5 of the firmware file (%d bytes, expected the 32 characters %s)"
+                    % (md5_file, len(written), md5))
 
 
 def release_run(config):

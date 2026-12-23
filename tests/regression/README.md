@@ -209,6 +209,10 @@ python -m pytest --profile=release \
     --junitxml=report.xml --html=report.html --self-contained-html
 ```
 
+A `.md5` file beside the firmware file is uploaded before it in the upgrade stage, as a user does it. It has
+to hold exactly the 32 characters of the MD5, no line end - the build writes it that way. The run checks the
+file at its start and does not begin with another one.
+
 | Profile | Runs | A stage that cannot run |
 |---|---|---|
 | `quick` | Everything but the radio stage, the upgrade stage and the test files marked `slow` - those that restart the gateway, change how it is connected, or simply take long. About 25 minutes | - |
