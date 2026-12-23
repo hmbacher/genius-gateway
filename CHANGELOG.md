@@ -63,7 +63,7 @@ See **[Adopting an Alarm Line](https://hmbacher.github.io/genius-gateway/feature
 A release that changes something which needs attention - entities that Home Assistant creates anew, a setting that is gone - names it in its release notes as a breaking change. The gateway now shows these before it updates.
 
 - **In the release list**: a release with breaking changes carries an icon; a click opens its release notes
-- **Before the update**: a dialog lists the breaking changes of the chosen release and of every release the update skips, oldest first. **Update** can be clicked only after the switch *I have read the breaking changes* is on. The update button of the header asks the same way
+- **Before the update**: a dialog lists the breaking changes of the chosen release and of every release the update skips, oldest first, each one a section that opens with a click on its heading. **Update** can be clicked only after every section was open and the switch *I have read the breaking changes* is on. The update button of the header asks the same way
 - **Uploaded files**: the gateway cannot tell which version a file holds; the confirmation dialog says that nothing is checked
 - **Home Assistant**: the update entity names the versions with breaking changes in its release summary - Home Assistant installs without a further question
 - `/rest/github-release?all=true` lists them per release as `breaking`

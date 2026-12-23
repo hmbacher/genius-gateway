@@ -121,20 +121,26 @@ function inlineHtml(text: string): string {
 }
 
 /**
- * One breaking change for display: its short form and the rest as HTML.
+ * One breaking change for display: its heading and its text as HTML.
  *
- * Release notes start a breaking change with its short form in bold. The rest is shown with what
- * release notes use: paragraphs, lists, bold, italics, code and links. Everything else stays text - the
- * notes come from GitHub and are never taken as HTML.
+ * Release notes start a breaking change with its short form in bold: that is the heading, and the rest
+ * is the text. A change without a short form (`titled` false) is headed by its first line and keeps
+ * that line in its text. The text is shown with what release notes use: paragraphs, lists, bold,
+ * italics, code and links. Everything else stays text - the notes come from GitHub and are never taken
+ * as HTML.
  */
-export function breakingChangeHtml(markdown: string): { title: string; body: string } {
+export function breakingChangeHtml(markdown: string): {
+	title: string;
+	body: string;
+	titled: boolean;
+} {
 	const lines = markdown.split('\n');
-	let title = '';
+	let title: string;
 	const short = /^\*\*(.+?)\*\*\s*(.*)$/.exec(lines[0].trim());
 	if (short) {
 		title = inlineHtml(short[1]);
 		lines[0] = short[2];
-	}
+	} else title = inlineHtml(lines[0].trim().replace(/^[-*]\s+/, ''));
 
 	const html: string[] = [];
 	let paragraph: string[] = [];
@@ -164,5 +170,5 @@ export function breakingChangeHtml(markdown: string): { title: string; body: str
 		}
 	}
 	flush();
-	return { title, body: html.join('') };
+	return { title, body: html.join(''), titled: !!short };
 }

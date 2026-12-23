@@ -28,8 +28,8 @@ Breaking changes are GitHub alerts of the kind **CAUTION** in the section `## Up
 > - a [link](https://hmbacher.github.io/genius-gateway/) to the details in the docs
 ```
 
-- **One alert per breaking change.** Each one is shown as a block of its own.
-- **The first line starts with the short form in bold** - a sentence that says what changes. The dialog shows it as the heading of the block.
+- **One alert per breaking change.** Each one is shown as a section of its own, which the reader opens.
+- **The first line starts with the short form in bold** - a sentence that says what changes. The dialog shows it as the heading of the section, and it is all a reader sees of a section that is closed.
 - **CAUTION is used for nothing else.** Advice, hints and changes that break nothing are `[!WARNING]`, `[!IMPORTANT]` or `[!NOTE]`, as before.
 - **Short.** At most 2,000 characters per alert and eight alerts per release are taken over; the details belong in the docs, linked from the alert.
 - **Plain Markdown.** The dialog shows paragraphs, lists, **bold**, *italics*, `code` and links. Everything else - tables, pictures, HTML - is shown as text.

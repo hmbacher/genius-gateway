@@ -3,8 +3,10 @@
 Release notes name a breaking change in a block of its own (a GitHub alert of the kind CAUTION). The gateway
 hands these blocks out with the list of releases (device/test_system_endpoints.py); here the page gets made-up
 lists and must show the right ones: those of the chosen release and of every release the update skips - not
-those of the installed release, of older ones or of pre-releases in between. The update starts only after the
-switch "I have read the breaking changes". Nothing reaches GitHub, and no download or upload reaches Dev-GG.
+those of the installed release, of older ones or of pre-releases in between. Each breaking change is a section
+that opens and closes, one open at a time and the first one at the start. The update starts only after the
+switch "I have read the breaking changes", and the switch works only once every section was open. Nothing
+reaches GitHub, and no download or upload reaches Dev-GG.
 """
 import json
 
@@ -84,10 +86,28 @@ def row(page, tag):
 
 
 def shown(page):
-    """What the dialog lists: [(release, [text of each change])]."""
+    """What the dialog lists: [(release, [heading of each change, with its text if it is open])]."""
     return page.evaluate("""() => [...document.querySelectorAll("[data-testid='breaking-release']")].map(r =>
         [r.dataset.release, [...r.querySelectorAll("[data-testid='breaking-change']")].map(c =>
             c.innerText.replace(/\\s+/g, ' ').trim())])""")
+
+
+def sections(page):
+    """The sections of the dialog in their order: [(open, was open once)]."""
+    return [tuple(pair) for pair in page.evaluate(
+        """() => [...document.querySelectorAll("[data-testid='breaking-change']")].map(c =>
+            [c.dataset.open === 'true', c.dataset.seen === 'true'])""")]
+
+
+def open_section(dialog, index):
+    dialog.locator("[data-testid='breaking-change-title']").nth(index).click()
+    dialog.page.wait_for_timeout(500)  # (the section slides open)
+
+
+def open_every_section(dialog):
+    for index, (_, seen) in enumerate(sections(dialog.page)):
+        if not seen:
+            open_section(dialog, index)
 
 
 def close_dialogs(page):
@@ -122,9 +142,19 @@ def test_update_shows_the_breaking_changes_of_the_release_and_of_those_it_skips(
     assert "from v%s to v1.9.0" % INSTALLED in intro
     assert dialog.locator("section[data-release='v1.8.0'] a").first.get_attribute("href").endswith("/v1.8.0")
 
+    # one section is open at a time, the first one at the start; the switch waits for all of them
+    read, unseen = dialog.locator("[data-testid='breaking-read']"), dialog.locator("[data-testid='breaking-unseen']")
+    assert sections(admin) == [(True, True), (False, False), (False, False)]
+    assert dialog.locator("[data-testid='breaking-change-text']").count() == 1
+    assert "Their entity IDs may change." in listed[0][1][0] and "first thing to do" not in listed[1][1][0]
+    assert read.is_disabled() and unseen.inner_text().strip() == "2 of 3 not opened yet"
+    open_section(dialog, 2)
+    assert sections(admin) == [(False, True), (False, False), (True, True)], "opening one closes the other"
+    assert read.is_disabled() and unseen.inner_text().strip() == "1 of 3 not opened yet"
+
     # the notes are shown as what they are: bold short form, code, italics, link, list - and never as HTML
     nine = dialog.locator("section[data-release='v1.9.0'] [data-testid='breaking-change']")
-    assert nine.locator("p.font-semibold").inner_text().strip() == "Setting X was removed."
+    assert nine.locator("[data-testid='breaking-change-title']").inner_text().strip() == "Setting X was removed."
     assert nine.locator("code").inner_text() == "setting_y"
     assert nine.locator("em").all_inner_texts() == ["instead"], "italics around whole words only"
     assert "sub_device_id or a*b*c" in nine.inner_text()
@@ -132,13 +162,21 @@ def test_update_shows_the_breaking_changes_of_the_release_and_of_those_it_skips(
     assert (link.get_attribute("href"), link.get_attribute("target")) == ("https://example.org/docs?a=1&b=2", "_blank")
     assert [" ".join(t.split()) for t in nine.locator("li").all_inner_texts()] == \
         ["first thing to do", "second thing that goes on"]
-    assert dialog.locator("img").count() == 0 and "<img src=x" in listed[0][1][1], "HTML in the notes stays text"
+    # a change without a short form is headed by its first line
+    assert "<img src=x" in listed[0][1][1]
+    open_section(dialog, 1)
+    assert sections(admin) == [(False, True), (True, True), (False, True)]
+    text = dialog.locator("[data-testid='breaking-change-text']").inner_text()
+    assert dialog.locator("img").count() == 0 and "<img src=x" in text, "HTML in the notes stays text"
     assert admin.evaluate("() => window.hacked") is None
+    open_section(dialog, 1)
+    assert sections(admin) == [(False, True), (False, True), (False, True)], "a click on the open one closes it"
 
     update = dialog.locator("[data-testid='breaking-update']")
     assert update.is_disabled(), "not before the changes are confirmed as read"
     assert started["downloads"] == []
-    dialog.locator("[data-testid='breaking-read']").click()
+    assert read.is_enabled() and not unseen.is_visible(), "every section was open"
+    read.click()
     assert update.is_enabled()
     update.click()
     admin.wait_for_selector("text=Downloading Firmware", timeout=10000)
@@ -194,6 +232,7 @@ def test_the_update_button_of_the_header_asks_the_same(webui, admin):
     assert [(tag, len(changes)) for tag, changes in shown(admin)] == [("v1.8.0", 2), ("v1.9.0", 1)]
     update = dialog.locator("[data-testid='breaking-update']")
     assert update.is_disabled()
+    open_every_section(dialog)
     dialog.locator("[data-testid='breaking-read']").click()
     update.click()
     admin.wait_for_selector("text=Downloading Firmware", timeout=10000)
@@ -241,6 +280,8 @@ def test_the_dialog_fits_a_phone(webui, admin_credentials):
     assert read.evaluate("""el => { const b = el.getBoundingClientRect();
         return el.contains(document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)); }"""), \
         "the switch stays in view below the list"
+    open_every_section(dialog)
+    assert sections(page)[-1] == (True, True)
     read.click()  # (a disabled button takes no pointer: looked at once it is enabled)
     assert update.is_enabled() and update.evaluate(SHOWN_IN_FULL), "and so do the buttons"
     past_the_edge = dialog.evaluate("""d => [...d.querySelectorAll('p, li, a, code, h3, span')].filter(e => {

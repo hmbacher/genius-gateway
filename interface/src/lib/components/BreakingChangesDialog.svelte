@@ -1,10 +1,14 @@
 <script lang="ts">
 	import { modals, type ModalProps } from 'svelte-modals';
 	import { focusTrap } from 'svelte-focus-trap';
-	import { fly } from 'svelte/transition';
+	import { fly, slide } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { breakingChangeHtml, type BreakingRelease } from '$lib/utils/githubRelease';
 	import Breaking from '~icons/tabler/alert-octagon';
 	import Cancel from '~icons/tabler/x';
+	import Check from '~icons/tabler/check';
+	import Down from '~icons/tabler/chevron-down';
 	import CloudDown from '~icons/tabler/cloud-download';
 	import ExternalLink from '~icons/tabler/external-link';
 	import WarningIcon from '~icons/tabler/alert-triangle';
@@ -25,9 +29,33 @@
 
 	let read = $state(false);
 
+	// Each breaking change is a section that opens and closes, one open at a time. The dialog starts
+	// with the first one open, and the switch "I have read" works once every section was open.
+	const key = (tag: string, index: number) => `${tag}#${index}`;
+	const firstKey = () => (releases[0]?.changes.length ? key(releases[0].tag, 0) : '');
+	const total = $derived(releases.reduce((sum, release) => sum + release.changes.length, 0));
+	const start = firstKey();
+	let open = $state(start);
+	const seen = new SvelteSet<string>(start ? [start] : []);
+	const unseen = $derived(total - seen.size);
+
+	function toggle(id: string) {
+		open = open === id ? '' : id;
+		if (open) seen.add(open);
+	}
+
+	// The dialog does not shrink when a long section closes: it would jump about under the pointer
+	let listHeight = $state(0);
+	let keptHeight = $state(0);
+	$effect(() => {
+		if (listHeight > keptHeight) keptHeight = listHeight;
+	});
+
 	const version = (v: string) => (/^v/i.test(v) ? v : 'v' + v);
 	const titleId = `breaking-changes-title-${Math.random().toString(36).slice(2)}`;
 </script>
+
+<svelte:window onresize={() => (keptHeight = 0)} />
 
 {#if isOpen}
 	<div
@@ -46,7 +74,11 @@
 				<Breaking class="text-error h-7 w-7 flex-shrink-0" />Breaking changes
 			</h2>
 			<div class="divider my-2"></div>
-			<div class="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain text-sm">
+			<div
+				class="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain text-sm"
+				style:min-height={keptHeight ? `${keptHeight}px` : undefined}
+				bind:clientHeight={listHeight}
+			>
 				<p class="text-base" data-testid="breaking-intro">
 					{#if from}
 						The update from <strong>{version(from)}</strong> to <strong>{version(to)}</strong>
@@ -71,16 +103,51 @@
 								rel="noopener noreferrer">Release notes<ExternalLink class="h-3.5 w-3.5" /></a
 							>
 						</div>
-						{#each release.changes as change}
+						{#each release.changes as change, index}
 							{@const shown = breakingChangeHtml(change)}
+							{@const id = key(release.tag, index)}
+							{@const isShown = open === id}
 							<div
-								class="border-base-content/10 mt-2 space-y-1.5 border-t pt-2 break-words"
+								class="border-base-content/10 mt-2 border-t pt-2 break-words"
 								data-testid="breaking-change"
+								data-open={isShown}
+								data-seen={seen.has(id)}
 							>
-								{#if shown.title}
-									<p class="font-semibold">{@html shown.title}</p>
+								<button
+									type="button"
+									class="flex w-full cursor-pointer items-start gap-2 text-start"
+									aria-expanded={isShown}
+									onclick={() => toggle(id)}
+									data-testid="breaking-change-title"
+								>
+									<span
+										class="min-w-0 flex-1 font-semibold {shown.titled
+											? ''
+											: 'line-clamp-1'}">{@html shown.title}</span
+									>
+									<Check
+										class="text-success h-5 w-5 shrink-0 {seen.has(id) ? '' : 'invisible'}"
+									/>
+									<Down
+										class="h-5 w-5 shrink-0 transition-transform duration-300 ease-in-out {isShown
+											? 'rotate-180'
+											: ''}"
+									/>
+								</button>
+								{#if isShown}
+									<div
+										class="space-y-1.5 pt-1.5"
+										transition:slide={{ duration: 300, easing: cubicOut }}
+										onintroend={(event) =>
+											(event.currentTarget as HTMLElement).parentElement?.scrollIntoView({
+												block: 'nearest',
+												behavior: 'smooth'
+											})}
+										data-testid="breaking-change-text"
+									>
+										{@html shown.body}
+									</div>
 								{/if}
-								{@html shown.body}
 							</div>
 						{/each}
 					</section>
@@ -98,15 +165,29 @@
 			<div class="divider my-2"></div>
 			<!-- "fieldset" as in the other forms: it sets the size of the label -->
 			<div class="fieldset py-0">
-				<label class="label cursor-pointer items-center justify-start gap-2 whitespace-normal">
+				<label
+					class="label items-center justify-start gap-2 whitespace-normal {unseen > 0
+						? ''
+						: 'cursor-pointer'}"
+				>
 					<input
 						type="checkbox"
 						class="toggle toggle-primary shrink-0"
 						bind:checked={read}
+						disabled={unseen > 0}
 						data-testid="breaking-read"
 					/>
 					<span class="text-base-content">I have read the breaking changes</span>
 				</label>
+				{#if total > 1}
+					<!-- (keeps its line when it has nothing to say: the buttons below stay where they are) -->
+					<p
+						class="text-base-content/70 text-xs {unseen > 0 ? '' : 'invisible'}"
+						data-testid="breaking-unseen"
+					>
+						{unseen} of {total} not opened yet
+					</p>
+				{/if}
 			</div>
 			<div class="mt-3 flex justify-end gap-2">
 				<button class="btn btn-primary inline-flex items-center" onclick={() => modals.close()}>
