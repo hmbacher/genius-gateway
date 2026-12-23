@@ -61,8 +61,8 @@ def test_request_above_the_limit_is_refused_and_the_gateway_goes_on(dev_gg, anon
     for _ in range(10):
         try:
             refused = requests.get(anonymous_gg.base + "/", headers={"Cookie": cookies(LIMIT + 800)}, timeout=20)
-        except requests.ConnectionError:
-            continue  # the gateway may end the connection before the client has sent all of it
+        except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
+            continue  # the gateway may end the connection before the client has sent or read all of it
         assert refused.status_code == TOO_LONG, refused.status_code
         assert "too long" in refused.text
     after = dev_gg.system_status()

@@ -68,10 +68,13 @@ def test_new_connection_survives_the_end_of_the_one_before(dev_gg, record_proper
             try:
                 stream = EventStream(dev_gg, "rssi")
                 last = stream.wait("rssi", since=started, timeout=4 * RSSI_EVERY_S)
-            except ConnectionError:
-                stream, last = None, None
+                how = "connected, no event in %d s, connection %s" % (
+                    4 * RSSI_EVERY_S, "still open" if stream.connected else "ended")
+            except ConnectionError as error:  # (its text names the kind of failure, nothing of the address)
+                stream, last, how = None, None, str(error)
             if last is None:
-                dropped.append("%d (broke off %d ms before the event)" % (round_ + 1, lead * 1000))
+                dropped.append("%d (broke off %d ms before the event; %s after %.1f s)"
+                               % (round_ + 1, lead * 1000, how, time.time() - started))
                 if stream is not None:
                     stream.close()
                 time.sleep(2 * RSSI_EVERY_S)

@@ -44,6 +44,18 @@ def wait(condition, timeout=60):
         time.sleep(1)
 
 
+def settled(read, timeout=90):
+    """What `read` gives once it gave the same twice in a row. The gateway publishes its configs one after the
+    other: a reading in between holds only some of them."""
+    end, last = time.time() + timeout, None
+    while True:
+        now = read()
+        if (now and now == last) or time.time() > end:
+            return now
+        last = now
+        time.sleep(2)
+
+
 def configs_of(broker, prefix, node):
     """{(component, object): config} the broker retains for one node of the discovery tree."""
     found = broker.retained(prefix + "+/%s/+/config" % node, 3)
@@ -69,7 +81,7 @@ def bench(dev_gg, broker, ha_or_none, register_lines):
         register_lines(lines + [testdata.alarm_line(LINE_NAME, LINE)])
     dev_gg.post(HA_SETTINGS, dict(settings, discovery_prefix=PREFIX))
     dev_gg.put_device(testdata.detector(DEVICE, LOCATION, line_id=LINE))
-    gateway = wait(lambda: configs_of(broker, PREFIX, "genius-gateway-" + mac))
+    gateway = settled(lambda: configs_of(broker, PREFIX, "genius-gateway-" + mac))
     assert gateway, "Dev-GG publishes below the test prefix"
     state = {"settings": settings, "mac": mac, "gateway": gateway, "own": {}, "foreign": {},
              "status": broker.watch("genius-gateway/%s/status" % mac), "restarts": []}
