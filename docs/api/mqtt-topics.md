@@ -104,8 +104,10 @@ The gateway device publishes:
 
 - **1 Status Sensor** - Connection state of the gateway (`online` / `offline`)
 - **3 Diagnostic Sensors** - Free heap memory (%), core temperature (°C) and the reason of the last reset
+- **1 Radio Sensor** - Whether the gateway listens
 - **1 Restart Button** - Remote gateway restart capability
-- **4 Configuration Switches** - Remote control of gateway settings
+- **1 Configuration Switch** - Remote control of a gateway setting
+- **1 Update Entity** - Firmware update
 
 **Topic Structure:**
 ```
@@ -484,9 +486,9 @@ The gateway publishes two diagnostic sensors that share a common state topic for
 
 ---
 
-#### Configuration Switches
+#### Configuration Switch
 
-Four switches provide remote control of gateway configuration settings that affect device discovery and alert processing.
+One switch gives remote control of a gateway setting.
 
 **:material-message-outline: Config Topic Pattern**
 ```

@@ -192,8 +192,9 @@ The gateway device registers with:
 - **Device Information** - Manufacturer, model, firmware version, and web interface link
 - **1 Status Sensor** - Online/Offline state
 - **3 Diagnostic Sensors** - System health (free heap memory, core temperature) and the reason of the last reset
+- **1 Radio Sensor** - Whether the gateway listens
 - **1 Restart Button** - Remote restart capability
-- **4 Configuration Switches** - Remote settings control
+- **1 Configuration Switch** - Remote control of a gateway setting
 - **1 Update Entity** - Firmware update management with automatic version checking
 
 This integration enables proactive monitoring, remote maintenance, and dynamic configuration without requiring physical access to the gateway.
