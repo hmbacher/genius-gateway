@@ -48,10 +48,13 @@ class Tree:
         self.values = {}  # what the full publish under the default root contained
 
     def set(self, enabled, root):
+        """Returns the time before the request: the gateway may publish the first topics of the tree before
+        its answer is here (with no smoke detectors the whole tree is three topics)."""
+        asked = time.time()
         self.gg.post(SETTINGS, {"treeEnabled": enabled, "treeBaseTopic": root})
         if enabled:
             self.root = root or self.default_root
-        return time.time()
+        return asked
 
     def retained(self, root=None):
         """What a new subscriber gets under the root, relative to it. The status topic of the gateway
@@ -140,8 +143,11 @@ def test_switching_on_publishes_every_value(tree, watch, dev_gg):
             continue
         p = "lines/%d/" % line["id"]
         on_line = [d for d in devices if (d.get("radioModule") or {}).get("lineId") == line["id"]]
-        assert values[p + "name"] == line["name"]
-        assert values[p + "device_count"] == str(len(on_line)), "every configured line is published, also an empty one"
+        if not line["registered"]:  # nothing is published, with or without smoke detectors of the gateway on it
+            assert not [topic for topic in values if topic.startswith(p)], line["id"]
+            continue
+        assert values.get(p + "name", "") == line["name"]
+        assert values[p + "device_count"] == str(len(on_line)), "every registered line is published, also an empty one"
         assert values[p + "alarm"] == ("true" if any(d.get("isAlarming") for d in on_line) else "false")
 
 
@@ -194,8 +200,8 @@ def test_added_detector_appears(tree, watch, dev_gg):
     line = "%s/lines/%d/" % (tree.root, testdata.TEST_LINE)
 
     assert watch.wait(device + "location", "Regression Tree", since=t0) is not None
-    assert watch.wait(line + "device_count", "1", since=t0) is not None, "its alarm line appears with it"
-    time.sleep(2)
+    time.sleep(4)
+    assert not [m for m in watch.since(t0, line) if m.payload], "its alarm line is not registered: no topic of it"
     assert watch.last(device + "reported_missing", t0) == "false"
     assert watch.last(device + "battery_low", t0) is None, "no status yet: the topic is not published at all"
     assert watch.last(device + "last_seen", t0) is None, "not heard yet: the topic is not published at all"
@@ -209,11 +215,18 @@ def test_edited_detector_changes_one_topic(tree, watch, dev_gg):
     assert sorted(stable(relative(watch, tree.root, t0))) == ["devices/%d/location" % DEVICE_ID]
 
 
-def test_renamed_alarm_line_changes_one_topic(tree, watch, dev_gg):
-    name_topic = "%s/lines/%d/name" % (tree.root, testdata.TEST_LINE)
+def test_renamed_alarm_line_changes_one_topic(tree, watch, dev_gg, register_lines):
+    line = "%s/lines/%d/" % (tree.root, testdata.TEST_LINE)
+    name_topic = line + "name"
     t0 = time.time()
     dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression line")])
-    assert watch.wait(name_topic, "Regression line", since=t0) is not None, "the line gets its name"
+    time.sleep(4)
+    assert not [m for m in watch.since(t0, line) if m.payload], \
+        "a line that is not registered is not in the tree, also with a smoke detector of the gateway on it"
+    register_lines(dev_gg.lines())
+    assert watch.wait(name_topic, "Regression line", since=t0, timeout=30) is not None, \
+        "the adopted line appears with its name"
+    assert watch.wait(line + "device_count", "1", since=t0) is not None, "and with its smoke detector"
     time.sleep(3)
 
     t0 = time.time()

@@ -34,9 +34,12 @@ public:
     String username;
     String password;
     bool admin;
+    /// Number of the tokens of this user. A token names it (0 is left out) and is only valid while
+    /// the user still has that number - a new password gives the user a new one.
+    uint32_t tokenVersion;
 
 public:
-    User(String username, String password, bool admin) : username(username), password(password), admin(admin)
+    User(String username, String password, bool admin, uint32_t tokenVersion = 0) : username(username), password(password), admin(admin), tokenVersion(tokenVersion)
     {
     }
 };
@@ -99,6 +102,12 @@ public:
      * Check the request header for the Authorization token
      */
     virtual Authentication authenticateRequest(PsychicRequest *request) = 0;
+
+    /*
+     * Who a token belongs to, if it is (still) valid. For connections that stay open after their
+     * handshake: a WebSocket keeps the token it was opened with and can ask again later.
+     */
+    virtual Authentication authenticateToken(const String &token) = 0;
 
     /**
      * Filter a request with the provided predicate, only returning true if the predicate matches.

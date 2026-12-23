@@ -5,7 +5,6 @@
 	import { slide, fade } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { user } from '$lib/stores/user';
-	import { page } from '$app/state';
 	import { notifications } from '$lib/components/toasts/notifications';
 	import type { AlarmLines, AlarmLine } from '$lib/types/models';
 	import { AlarmLineAcquisition } from '$lib/types/enums';
@@ -21,8 +20,12 @@
 	import { homeAssistantCutOff, cutOffWarning, tellNotInformed } from '$lib/genius/haCutOff';
 	import InfoPopover from '$lib/components/InfoPopover.svelte';
 	import EditAlarmLine from './EditAlarmLine.svelte';
+	import AdoptAlarmLine from '$lib/components/genius/AdoptAlarmLine.svelte';
+	import { ADOPTION_EVENT, type AdoptionEvent } from '$lib/genius/adoption';
+	import Adopt from '~icons/tabler/home-plus';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import Delete from '~icons/tabler/trash';
+	import Forget from '~icons/tabler/eraser';
 	import Add from '~icons/tabler/circle-plus';
 	import Edit from '~icons/tabler/pencil';
 	import Ring from '~icons/tabler/topology-ring-2';
@@ -44,10 +47,10 @@
 		resolveLineSetting,
 		lineSettingClass,
 		detectorLineBadge,
-		lineMismatchWarningHtml
+		lineMismatchWarningHtml,
+		collectivePairings
 	} from '$lib/genius/line';
-
-	const BROADCAST_ID = 0xffffffff; // 4294967295
+	import Link from '~icons/tabler/link';
 
 	interface Props {
 		data: PageData;
@@ -61,6 +64,11 @@
 
 	let alarmLines: AlarmLines = $state({ lines: [] });
 	let alarmLinesLoaded = $state(false);
+
+	// Registered lines are the lines of the gateway. The others were heard on the radio, created or
+	// imported: listed below, without actions, until they are adopted.
+	let registeredCount = $derived(alarmLines.lines.filter((line) => line.registered).length);
+	let notRegistered = $derived(alarmLines.lines.filter((line) => !line.registered));
 
 	let activeActions = $state({
 		lineTestStart: [] as boolean[],
@@ -100,6 +108,9 @@
 	// is under way, and not while the radio is switched off (the banner below the top bar says why).
 	let sendDisabled = $derived(isActionActive || cc1101Status.off);
 
+	// Collective alarm (line setting H.x): which alarm lines a collective alarm crosses between
+	let pairings = $derived(collectivePairings(alarmLines.lines, geniusDevices.devices));
+
 	function resetActiveActions() {
 		activeActions.lineTestStart.fill(false);
 		activeActions.lineTestStop.fill(false);
@@ -111,6 +122,8 @@
 	type NewAlarmLineEvent = {
 		newAlarmLineId: number;
 	};
+
+	let stopAdoptionEvents: (() => void) | undefined;
 
 	type AlarmLineActionStartedEvent = {
 		lineId: number;
@@ -144,10 +157,15 @@
 	}
 
 	onMount(() => {
-		// Event that signals a new alarm line has been detected (by reception of a Genius packet)
+		// Event that signals that an alarm line was heard for the first time (it is not registered)
 		socket.on<NewAlarmLineEvent>('new-alarm-line', (data) => {
 			getAlarmLines(); // Reload alarm lines
-			notifications.success('New alarm line detected.', 3000);
+			notifications.info('An alarm line was heard. It is listed as not registered.', 3000);
+		});
+
+		// A line was adopted - here or in another window
+		stopAdoptionEvents = socket.on<AdoptionEvent>(ADOPTION_EVENT, (event) => {
+			if (event.state === 'adopted') getAlarmLines();
 		});
 
 		// Event that signals an action has been started (from any trigger source:
@@ -171,6 +189,7 @@
 	});
 
 	onDestroy(() => {
+		stopAdoptionEvents?.();
 		socket.off('new-alarm-line');
 		socket.off('alarm-line-action-started');
 		socket.off('alarm-line-action-finished');
@@ -223,7 +242,7 @@
 				delete answer.haInformed;
 				alarmLines = answer;
 				if (!informed && !opts.warned && opts.removed?.length) {
-					tellNotInformed('alarm line', opts.removed);
+					tellNotInformed('alarm line', opts.removed, alarmLines.lines.length);
 				}
 				return true;
 			} else {
@@ -268,6 +287,37 @@
 		return !failed;
 	}
 
+	/** Adopt a line that is not registered (see lib/genius/adoption.ts) */
+	function handleAdopt(line: AlarmLine) {
+		modals.open(AdoptAlarmLine, {
+			lineId: line.id,
+			lineName: line.name,
+			onClosed: () => getAlarmLines()
+		});
+	}
+
+	/** Take a line that is not registered off the list. Home Assistant never knew it. */
+	function confirmForget(line: AlarmLine) {
+		modals.open(ConfirmDialog, {
+			title: 'Forget alarm line',
+			message:
+				'Take the alarm line "' +
+				escapeHtml(line.name) +
+				' (' +
+				line.id +
+				')" off the list?<br /><br />It is listed again when the gateway hears it.',
+			labels: {
+				cancel: { label: 'Abort', icon: Cancel },
+				confirm: { label: 'Yes', icon: Check }
+			},
+			onConfirm: () => {
+				alarmLines.lines = alarmLines.lines.filter((l) => l.id !== line.id);
+				modals.close();
+				postAlarmLines(alarmLines);
+			}
+		});
+	}
+
 	async function confirmDelete(index: number) {
 		const line = alarmLines.lines[index];
 		// Home Assistant is told over MQTT that the line is gone - say so if it cannot be told now
@@ -280,7 +330,7 @@
 				' (' +
 				line.id +
 				')"?' +
-				(cutOff ? cutOffWarning('alarm line', [line.name]) : ''),
+				(cutOff ? cutOffWarning('alarm line', [line.name], alarmLines.lines.length - 1) : ''),
 			labels: {
 				cancel: { label: 'Abort', icon: Cancel },
 				confirm: { label: 'Yes', icon: Check }
@@ -312,13 +362,16 @@
 			title: 'Add alarm line',
 			titleIcon: Add,
 			existingAlarmLines: alarmLines.lines,
-			onSaveAlarmLine: (newAlarmLine: AlarmLine) => {
+			onSaveAlarmLine: async (newAlarmLine: AlarmLine) => {
 				alarmLines.lines = [...alarmLines.lines, newAlarmLine];
 				modals.close();
-				postAlarmLines(alarmLines);
+				// A new line is not registered: go on with its adoption
+				if (await postAlarmLines(alarmLines)) {
+					const added = alarmLines.lines.find((line) => line.id === newAlarmLine.id);
+					if (added && !added.registered) handleAdopt(added);
+				}
 			}
 		});
-		//
 	}
 
 	function handleLineTestStart(index: number) {
@@ -441,11 +494,33 @@
 		);
 	}
 
+	/**
+	 * A file holds the alarm lines of a gateway - the registered ones - and replaces them. The lines
+	 * the gateway only lists are no part of that: they are not in a file it writes, and they stay
+	 * when a file is loaded.
+	 */
+	function linesForFile(): AlarmLines {
+		return { ...alarmLines, lines: alarmLines.lines.filter((line) => line.registered) };
+	}
+
 	/** Replace the alarm lines of the gateway by those of a file. */
 	async function importAlarmLines(fromFile: AlarmLines, removed: string[] = [], warned = false) {
-		const ok = await postAlarmLines(fromFile, { suppressNotifications: true, removed, warned });
+		const inFile = new Set(fromFile.lines.map((line) => line.id >>> 0));
+		const listed = alarmLines.lines.filter((line) => !line.registered && !inFile.has(line.id >>> 0));
+		const ok = await postAlarmLines(
+			{ ...fromFile, lines: [...fromFile.lines, ...listed] },
+			{ suppressNotifications: true, removed, warned }
+		);
 		if (ok) {
-			notifications.success('Alarm lines imported.', 3000);
+			const toAdopt = alarmLines.lines.filter(
+				(line) => !line.registered && inFile.has(line.id >>> 0)
+			).length;
+			notifications.success(
+				toAdopt > 0
+					? `Alarm lines imported. ${toAdopt} of them ${toAdopt === 1 ? 'is' : 'are'} not registered.`
+					: 'Alarm lines imported.',
+				toAdopt > 0 ? 6000 : 3000
+			);
 		} else {
 			await getAlarmLines();
 			modals.open(InfoDialog, {
@@ -458,16 +533,17 @@
 	}
 
 	/**
-	 * A file replaces all alarm lines at once: say what goes before it does. Asked whenever the
-	 * gateway has alarm lines - a wrong file would remove every one of them, and with it its
-	 * device in Home Assistant.
+	 * A file replaces all alarm lines of the gateway at once: say what goes before it does. Asked
+	 * whenever the gateway has registered alarm lines - a wrong file would remove every one of
+	 * them, and with it its device in Home Assistant.
 	 */
 	async function confirmImport(fromFile: AlarmLines) {
 		const inFile = new Map(fromFile.lines.map((l) => [l.id >>> 0, l]));
-		const removed = alarmLines.lines.filter((l) => !inFile.has(l.id >>> 0));
+		const own = alarmLines.lines.filter((l) => l.registered);
+		const removed = own.filter((l) => !inFile.has(l.id >>> 0));
 		// Home Assistant is told over MQTT that a line is gone - say so if it cannot be told now
 		const cutOff = removed.length > 0 && (await homeAssistantCutOff());
-		const renamed = alarmLines.lines.filter(
+		const renamed = own.filter(
 			(l) => inFile.has(l.id >>> 0) && inFile.get(l.id >>> 0)!.name !== l.name
 		);
 		const lines = (n: number) => `${n} alarm line${n === 1 ? '' : 's'}`;
@@ -475,7 +551,7 @@
 
 		let message =
 			`The file holds ${lines(fromFile.lines.length)}. They replace the ` +
-			`${lines(alarmLines.lines.length)} of the gateway.`;
+			`${lines(own.length)} of the gateway.`;
 		if (removed.length > 0) {
 			message +=
 				'<br><br><strong>Removed</strong> - not in the file:' +
@@ -495,10 +571,20 @@
 		if (removed.length === 0 && renamed.length === 0) {
 			message += '<br><br>No alarm line of the gateway is removed or renamed.';
 		}
+		// A file does not make a line one of the gateway
+		const registered = new Set(own.map((l) => l.id >>> 0));
+		const toAdopt = fromFile.lines.filter((l) => !registered.has(l.id >>> 0));
+		if (toAdopt.length > 0) {
+			message +=
+				(removed.length > 0 || renamed.length > 0 ? '' : '<br><br>') +
+				'<strong>Not registered</strong> - to be adopted before the gateway sends for them:' +
+				list(toAdopt.map((l) => `${escapeHtml(l.name)} (${l.id >>> 0})`));
+		}
 		if (cutOff) {
 			message += cutOffWarning(
 				'alarm line',
-				removed.map((l) => l.name)
+				removed.map((l) => l.name),
+				fromFile.lines.length
 			);
 		}
 
@@ -537,7 +623,7 @@
 				const parsedData = JSON.parse(fileContent, jsonDateReviver);
 				if (!isValidAlarmLines(parsedData)) {
 					notifications.error('Invalid alarm lines format.', 3000);
-				} else if (alarmLines.lines.length > 0) {
+				} else if (alarmLines.lines.some((line) => line.registered)) {
 					await confirmImport(parsedData);
 				} else {
 					await importAlarmLines(parsedData);
@@ -573,6 +659,33 @@
 		};
 	});
 </script>
+
+{#snippet sourceIcon(line: AlarmLine, iconClass: string, wrapClass: string)}
+	{#if line.acquisition === AlarmLineAcquisition.Manual}
+		<div class="tooltip tooltip-top {wrapClass}" data-tip="Manually added alarm line">
+			<Manual class={iconClass} />
+		</div>
+	{:else if line.acquisition === AlarmLineAcquisition.GeniusPacket}
+		<div class="tooltip tooltip-top {wrapClass}" data-tip="Alarm line heard on the radio">
+			<Automatic class={iconClass} />
+		</div>
+	{:else if line.acquisition === AlarmLineAcquisition.Acoustic}
+		<div class="tooltip tooltip-top {wrapClass}" data-tip="Alarm line discovered via acoustic device readout">
+			<Microphone class={iconClass} />
+		</div>
+	{:else if line.acquisition === AlarmLineAcquisition.SignalProbe}
+		<div class="tooltip tooltip-top {wrapClass}" data-tip="Alarm line discovered via signal probe">
+			<Radar class={iconClass} />
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet lineSetting(line: AlarmLine, testId: string)}
+	{@const ls = resolveLineSetting(line, geniusDevices.devices)}
+	<div class="tooltip tooltip-top flex items-center" data-tip={ls.tooltip}>
+		<span class="{lineSettingClass(ls)} whitespace-nowrap" data-testid={testId}>{ls.label}</span>
+	</div>
+{/snippet}
 
 {#if $user.admin}
 	<div class="mx-0 my-1 flex flex-col space-y-4 sm:mx-8 sm:my-8">
@@ -617,7 +730,7 @@
 						class="btn btn-primary btn-md"
 						aria-label="Save alarm lines to file"
 						disabled={!alarmLinesLoaded}
-						onclick={() => downloadObjectAsJson(alarmLines, 'genius-alarm-lines')}
+						onclick={() => downloadObjectAsJson(linesForFile(), 'genius-alarm-lines')}
 					>
 						<Save class="h-6 w-6" />
 					</button>
@@ -626,13 +739,23 @@
 			{#await getAlarmLines()}
 				<Spinner />
 			{:then nothing}
-				{#if alarmLines.lines.length === 0}
+				{#if registeredCount === 0}
 					<div class="divider my-0"></div>
-					<div class="flex flex-col items-center justify-center p-4 text-sm text-gray-500">
+					<div class="flex flex-col items-center justify-center p-4 text-sm text-gray-500" data-testid="no-registered-lines">
 						<p class="mb-4 font-semibold">No alarm lines registered yet.</p>
 						<p class="mx-20 text-center">
-							Click the "+" button to manually add an alarm line or start the comissioning procedure
-							of your smoke detectors.
+							{#if notRegistered.length > 0}
+								Adopt one of the alarm lines below, or click the "+" button to add an alarm line by its ID.
+							{:else}
+								The alarm lines the gateway hears are listed here. Click the "+" button to add an alarm line
+								by its ID.
+							{/if}
+						</p>
+						<p class="mx-20 mt-2 text-center">
+							<a class="link" href="/gateway/radio-survey?discover=1" data-testid="find-smoke-detectors"
+								><Radar class="inline h-4 w-4 align-text-bottom" /> Find smoke detectors</a
+							>
+							shows the smoke detectors in range and their alarm lines.
 						</p>
 					</div>
 				{:else}
@@ -640,19 +763,19 @@
 						<!-- Mobile cards (< md) -->
 						<div class="md:hidden space-y-2">
 							{#each alarmLines.lines as line, index}
-								{#if line.id !== BROADCAST_ID || (line.id === BROADCAST_ID && page.data.features.allow_broadcast)}
-									<div
-										class="rounded-box bg-base-100 p-3 flex flex-col gap-1.5 {line.id ===
-										BROADCAST_ID
-											? 'opacity-60'
-											: ''}"
-									>
+								{#if line.registered}
+									<div class="rounded-box bg-base-100 p-3 flex flex-col gap-1.5">
 										<!-- Row 1: name · id · acquisition icon (id+icon wrap below name as a unit) -->
 										<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+											<span
+												class="h-3 w-3 shrink-0 rounded-full"
+												style="background-color: {line.color ?? 'transparent'}"
+												data-testid="line-colour"
+											></span>
 											<span class="text-lg font-bold truncate min-w-0">{line.name}</span>
 											<div class="flex items-center gap-2 shrink-0">
 												<span class="text-base leading-none text-base-content/40 shrink-0">#{line.id}</span>
-												{#if line.id !== BROADCAST_ID && geniusDevices.isLoaded}
+												{#if geniusDevices.isLoaded}
 													{@const ls = resolveLineSetting(line, geniusDevices.devices)}
 													<div class="tooltip tooltip-top flex items-center" data-tip={ls.tooltip}>
 														{#if ls.mismatched.length > 0}<span class="indicator"
@@ -662,35 +785,17 @@
 															><span class="{lineSettingClass(ls)} whitespace-nowrap" data-testid="line-setting-mobile">{ls.label}</span></span
 														>{:else}<span class="{lineSettingClass(ls)} whitespace-nowrap" data-testid="line-setting-mobile">{ls.label}</span>{/if}
 													</div>
-												{/if}
-												{#if line.id !== BROADCAST_ID}
-													{#if line.acquisition === AlarmLineAcquisition.Manual}
-														<div class="tooltip tooltip-top flex items-center" data-tip="Manually added alarm line">
-															<Manual class="block flex-shrink-0 h-6 w-6 text-base-content/50" />
-														</div>
-													{:else if line.acquisition === AlarmLineAcquisition.GeniusPacket}
-														<div
-															class="tooltip tooltip-top flex items-center"
-															data-tip="Alarm line extracted from Genius radio packet"
-														>
-															<Automatic class="block flex-shrink-0 h-6 w-6 text-base-content/50" />
-														</div>
-													{:else if line.acquisition === AlarmLineAcquisition.Acoustic}
-														<div
-															class="tooltip tooltip-top flex items-center"
-															data-tip="Alarm line discovered via acoustic device readout"
-														>
-															<Microphone class="block flex-shrink-0 h-6 w-6 text-base-content/50" />
-														</div>
-													{:else if line.acquisition === AlarmLineAcquisition.SignalProbe}
-														<div
-															class="tooltip tooltip-top flex items-center"
-															data-tip="Alarm line discovered via signal probe"
-														>
-															<Radar class="block flex-shrink-0 h-6 w-6 text-base-content/50" />
+													{@const cp = pairings.get(line.id)}
+													{#if cp}
+														<div class="tooltip tooltip-top flex items-center" data-tip={cp.tooltip}>
+															<span
+																class="flex items-center gap-0.5 text-xs whitespace-nowrap text-base-content/60"
+																data-testid="line-pairing-mobile"><Link class="h-3 w-3" />{cp.short}</span
+															>
 														</div>
 													{/if}
 												{/if}
+												{@render sourceIcon(line, 'block flex-shrink-0 h-6 w-6 text-base-content/50', 'flex items-center')}
 											</div>
 										</div>
 										{#if hasXSeriesHardware}
@@ -732,7 +837,7 @@
 														(document.activeElement as HTMLElement)?.blur();
 														handleCommissioningStart(index);
 													}}
-													disabled={sendDisabled || line.id === BROADCAST_ID}
+													disabled={sendDisabled}
 												>
 													<Commission class="h-6 w-6" />
 												</button>
@@ -820,7 +925,6 @@
 														(document.activeElement as HTMLElement)?.blur();
 														handleEdit(index);
 													}}
-													disabled={line.id === BROADCAST_ID}
 												>
 													<Edit class="h-6 w-6" />
 												</button>
@@ -831,9 +935,8 @@
 														(document.activeElement as HTMLElement)?.blur();
 														confirmDelete(index);
 													}}
-													disabled={line.id === BROADCAST_ID}
 												>
-													<Delete class="h-6 w-6" />
+													<Delete class="text-error h-6 w-6" />
 												</button>
 											</div>
 										</div>
@@ -885,15 +988,18 @@
 							<!-- Rows -->
 							<div class="divide-y divide-base-content/5">
 								{#each alarmLines.lines as line, index}
-									{#if line.id !== BROADCAST_ID || (line.id === BROADCAST_ID && page.data.features.allow_broadcast)}
+									{#if line.registered}
 										<div class="grid {gridColsClass} gap-x-3 items-center px-3 py-3 text-sm">
-											<div
-												class="min-w-0 break-words text-left {line.id === BROADCAST_ID
-													? 'text-base-content/50'
-													: ''}"
-											>
-												<div>{line.name}</div>
-												<div class="text-xs text-base-content/50">#{line.id}</div>
+											<div class="flex min-w-0 items-start gap-2 text-left">
+												<span
+													class="mt-1 h-3 w-3 shrink-0 rounded-full"
+													style="background-color: {line.color ?? 'transparent'}"
+													data-testid="line-colour"
+												></span>
+												<div class="min-w-0 break-words">
+													<div>{line.name}</div>
+													<div class="text-xs text-base-content/50">#{line.id}</div>
+												</div>
 											</div>
 											{#if hasXSeriesHardware}
 												<div class="min-w-0 break-words text-left" transition:fade={{ duration: 150 }}>
@@ -910,52 +1016,32 @@
 													{/if}
 												</div>
 											{/if}
-											<div class="flex justify-center">
-												{#if line.id !== BROADCAST_ID}
-													{#if !geniusDevices.isLoaded}
-														<SpinnerSmall />
-													{:else}
-														{@const ls = resolveLineSetting(line, geniusDevices.devices)}
-														<div class="tooltip tooltip-top" data-tip={ls.tooltip}>
-															{#if ls.mismatched.length > 0}<span class="indicator"
-																><span
-																	class="indicator-item badge badge-neutral badge-xs h-4 min-w-4 rounded-full px-1 text-[10px]"
-																	data-testid="line-setting-count">{ls.mismatched.length}</span
-																><span class="{lineSettingClass(ls)} whitespace-nowrap" data-testid="line-setting">{ls.label}</span></span
-															>{:else}<span class="{lineSettingClass(ls)} whitespace-nowrap" data-testid="line-setting">{ls.label}</span>{/if}
+											<div class="flex flex-col items-center justify-center gap-0.5">
+												{#if !geniusDevices.isLoaded}
+													<SpinnerSmall />
+												{:else}
+													{@const ls = resolveLineSetting(line, geniusDevices.devices)}
+													<div class="tooltip tooltip-top" data-tip={ls.tooltip}>
+														{#if ls.mismatched.length > 0}<span class="indicator"
+															><span
+																class="indicator-item badge badge-neutral badge-xs h-4 min-w-4 rounded-full px-1 text-[10px]"
+																data-testid="line-setting-count">{ls.mismatched.length}</span
+															><span class="{lineSettingClass(ls)} whitespace-nowrap" data-testid="line-setting">{ls.label}</span></span
+														>{:else}<span class="{lineSettingClass(ls)} whitespace-nowrap" data-testid="line-setting">{ls.label}</span>{/if}
+													</div>
+													{@const cp = pairings.get(line.id)}
+													{#if cp}
+														<div class="tooltip tooltip-top" data-tip={cp.tooltip}>
+															<span
+																class="flex items-center gap-0.5 text-xs whitespace-nowrap text-base-content/60"
+																data-testid="line-pairing"><Link class="h-3 w-3" />{cp.short}</span
+															>
 														</div>
 													{/if}
 												{/if}
 											</div>
 											<div class="flex justify-center">
-												{#if line.id != BROADCAST_ID}
-													{#if line.acquisition === AlarmLineAcquisition.Manual}
-														<div class="tooltip tooltip-top" data-tip="Manually added alarm line">
-															<Manual class="h-6 w-6" />
-														</div>
-													{:else if line.acquisition === AlarmLineAcquisition.GeniusPacket}
-														<div
-															class="tooltip tooltip-top"
-															data-tip="Alarm line extracted from Genius radio packet"
-														>
-															<Automatic class="h-6 w-6" />
-														</div>
-													{:else if line.acquisition === AlarmLineAcquisition.Acoustic}
-														<div
-															class="tooltip tooltip-top"
-															data-tip="Alarm line discovered via acoustic device readout"
-														>
-															<Microphone class="h-6 w-6" />
-														</div>
-													{:else if line.acquisition === AlarmLineAcquisition.SignalProbe}
-														<div
-															class="tooltip tooltip-top"
-															data-tip="Alarm line discovered via signal probe"
-														>
-															<Radar class="h-6 w-6" />
-														</div>
-													{/if}
-												{/if}
+												{@render sourceIcon(line, 'h-6 w-6', '')}
 											</div>
 											<div class="flex flex-nowrap items-center justify-center">
 												<!-- Group: Commissioning -->
@@ -965,7 +1051,7 @@
 															class="btn btn-ghost btn-circle btn-sm"
 															aria-label="Start commissioning"
 															onclick={() => handleCommissioningStart(index)}
-															disabled={sendDisabled || line.id === BROADCAST_ID}
+															disabled={sendDisabled}
 														>
 															<Commission class="h-6 w-6" />
 														</button>
@@ -1057,7 +1143,6 @@
 														class="btn btn-ghost btn-circle btn-sm"
 														aria-label="Edit alarm line"
 														onclick={() => handleEdit(index)}
-														disabled={line.id === BROADCAST_ID}
 													>
 														<Edit class="h-6 w-6" />
 													</button>
@@ -1067,9 +1152,8 @@
 														class="btn btn-ghost btn-circle btn-sm"
 														aria-label="Delete alarm line"
 														onclick={() => confirmDelete(index)}
-														disabled={line.id === BROADCAST_ID}
 													>
-														<Delete class="h-6 w-6" />
+														<Delete class="text-error h-6 w-6" />
 													</button>
 												</div>
 											</div>
@@ -1077,6 +1161,79 @@
 									{/if}
 								{/each}
 							</div>
+						</div>
+					</div>
+				{/if}
+				{#if notRegistered.length > 0}
+					<!-- Lines that were heard, created or imported: no actions until they are adopted -->
+					<div class="mt-4" data-testid="not-registered-lines" transition:slide|local={{ duration: 300, easing: cubicOut }}>
+						<div class="flex items-center gap-2 border-b border-base-content/5 px-3 py-3 text-sm font-semibold text-base-content/60">
+							<span>Not registered</span>
+							<span class="badge badge-neutral badge-sm" data-testid="not-registered-count">{notRegistered.length}</span>
+							<InfoPopover class="align-middle" label="About alarm lines that are not registered">
+								<p>
+									Alarm lines the gateway heard on the radio - yours and those of other installations in
+									range - and alarm lines that were created or imported.
+								</p>
+								<p class="mt-2">Adopt an alarm line to make it one of yours.</p>
+							</InfoPopover>
+						</div>
+						<div>
+							{#each notRegistered as line (line.id)}
+								{@const lineDevices = geniusDevices.isLoaded
+									? geniusDevices.devices.filter((d) => d.radioModule.lineId === line.id)
+									: []}
+								<div
+									class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm"
+									data-testid="not-registered-line"
+									data-line-id={line.id}
+								>
+									<span
+										class="h-3 w-3 shrink-0 rounded-full"
+										style="background-color: {line.color ?? 'transparent'}"
+										data-testid="line-colour"
+									></span>
+									<div class="min-w-0 flex-1 basis-40 break-words">
+										<div>{line.name}</div>
+										<div class="text-xs text-base-content/50">
+											#{line.id}{#if lineDevices.length > 0}
+												· {lineDevices.map((d) => d.location).join(', ')}{/if}
+										</div>
+									</div>
+									{#if geniusDevices.isLoaded}
+										{@render lineSetting(line, 'line-setting-not-registered')}
+									{/if}
+									{@render sourceIcon(line, 'h-6 w-6 text-base-content/50', 'flex items-center')}
+									<div class="ml-auto flex items-center gap-1">
+										<div class="tooltip tooltip-left" data-tip="Adopt alarm line">
+											<button
+												class="btn btn-primary btn-square btn-sm"
+												aria-label="Adopt alarm line"
+												disabled={cc1101Status.off}
+												onclick={() => {
+													(document.activeElement as HTMLElement)?.blur();
+													handleAdopt(line);
+												}}
+											>
+												<Adopt class="h-5 w-5" />
+											</button>
+										</div>
+										<div class="tooltip tooltip-left" data-tip="Forget alarm line">
+											<button
+												class="btn btn-ghost btn-circle btn-sm"
+												aria-label="Forget alarm line"
+												onclick={() => {
+													(document.activeElement as HTMLElement)?.blur();
+													confirmForget(line);
+												}}
+											>
+												<!-- Not the trash can of a deletion: the line is only taken off the list -->
+												<Forget class="text-error h-6 w-6" />
+											</button>
+										</div>
+									</div>
+								</div>
+							{/each}
 						</div>
 					</div>
 				{/if}

@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.cleanup import remove_test_data
 
 pytestmark = [pytest.mark.device, pytest.mark.ha, pytest.mark.slow]
@@ -25,8 +25,8 @@ def _expand(topic, config):
 
 
 @pytest.fixture(scope="module")
-def made_up(dev_gg, ha):
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression availability", LINE)])
+def made_up(dev_gg, ha, register_lines):
+    register_lines(dev_gg.lines() + [testdata.alarm_line("Regression availability", LINE)])
     time.sleep(2)
     dev_gg.put_device(testdata.detector(DEVICE, LOCATION, line_id=LINE))
     time.sleep(8)  # published by the HA publish task
@@ -38,10 +38,11 @@ def made_up(dev_gg, ha):
 @pytest.fixture(scope="module")
 def configs(broker, dev_gg, made_up):
     """Discovery configs of the gateway, the made-up detector and the made-up line: {topic: config}."""
-    mine = ("/genius-gateway-%s/" % dev_gg.mac_id, "/genius-%d/" % DEVICE, "/genius-alarmline-%d/" % LINE)
+    detector, line = "/%s/" % haid.detector(DEVICE), "/%s/" % haid.line(LINE)
+    mine = ("/genius-gateway-%s/" % dev_gg.mac_id, detector, line)
     found = {t: json.loads(p) for t, p in broker.retained("homeassistant/+/+/+/config", 4).items()
              if p and any(m in t for m in mine)}
-    assert any("/genius-%d/" % DEVICE in t for t in found) and any("/genius-alarmline-%d/" % LINE in t for t in found)
+    assert any(detector in t for t in found) and any(line in t for t in found)
     return found
 
 

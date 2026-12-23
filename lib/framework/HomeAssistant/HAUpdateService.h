@@ -121,6 +121,8 @@ private:
     // Update state
     String _latestVersion;
     String _latestReleaseName;
+    String _breakingVersions;   ///< Releases up to the latest that name breaking changes ("v2.0.0, v2.1.0")
+    String _breakingCheckedFor; ///< The latest version _breakingVersions was looked up for
     String _downloadUrl;
     bool _updateAvailable;
 

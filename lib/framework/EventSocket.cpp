@@ -14,7 +14,12 @@ EventSocket::EventSocket(PsychicHttpServer *server,
 
 void EventSocket::begin()
 {
-    _socket.setFilter(_securityManager->filterRequest(_authenticationPredicate));
+    _socket.setFilter([this](PsychicRequest *request)
+                      {
+        if (!_securityManager->filterRequest(_authenticationPredicate)(request))
+            return false;
+        rememberHandshake(request);
+        return true; });
     _socket.onOpen((std::bind(&EventSocket::onWSOpen, this, std::placeholders::_1)));
     _socket.onClose(std::bind(&EventSocket::onWSClose, this, std::placeholders::_1));
     _socket.onFrame(std::bind(&EventSocket::onFrame, this, std::placeholders::_1, std::placeholders::_2));
@@ -23,12 +28,14 @@ void EventSocket::begin()
     ESP_LOGV(SVK_TAG, "Registered event socket endpoint: %s", EVENT_SERVICE_PATH);
 }
 
-void EventSocket::registerEvent(String event)
+void EventSocket::registerEvent(String event, AuthenticationPredicate predicate)
 {
     if (!isEventValid(event))
     {
         ESP_LOGD(SVK_TAG, "Registering event: %s", event.c_str());
         events.push_back(event);
+        if (predicate)
+            event_predicates[event] = predicate;
     }
     else
     {
@@ -58,6 +65,76 @@ void EventSocket::removeSubscriptions(const std::vector<int> &sockets)
     }
 }
 
+void EventSocket::rememberHandshake(PsychicRequest *request)
+{
+    // The filter also runs for every frame of an open connection, with a request that has neither
+    // a URI nor a method (see SecuritySettingsService::filterRequest). Only the handshake counts.
+    if (request->uri().isEmpty() && request->method() == HTTP_DELETE)
+        return;
+
+    String token;
+    if (request->hasHeader(AUTHORIZATION_HEADER))
+    {
+        String value = request->header(AUTHORIZATION_HEADER);
+        if (value.startsWith(AUTHORIZATION_HEADER_PREFIX))
+            token = value.substring(AUTHORIZATION_HEADER_PREFIX_LEN);
+    }
+    else if (request->hasParam(ACCESS_TOKEN_PARAMATER))
+    {
+        token = request->getParam(ACCESS_TOKEN_PARAMATER)->value();
+    }
+
+    // A socket number is used again as soon as it is free. Whatever an earlier connection left under
+    // this number is not this client's: it starts without subscriptions.
+    const int socket = httpd_req_to_sockfd(request->request());
+    xSemaphoreTake(clientSubscriptionsMutex, portMAX_DELAY);
+    removeSubscriptions({socket});
+    client_tokens[socket] = token;
+    xSemaphoreGive(clientSubscriptionsMutex);
+}
+
+bool EventSocket::mayUse(const String &event, int socket)
+{
+    auto restricted = event_predicates.find(event);
+    if (restricted == event_predicates.end())
+        return true;
+
+    String token;
+    xSemaphoreTake(clientSubscriptionsMutex, portMAX_DELAY);
+    auto known = client_tokens.find(socket);
+    if (known != client_tokens.end())
+        token = known->second;
+    xSemaphoreGive(clientSubscriptionsMutex);
+
+    Authentication authentication = _securityManager->authenticateToken(token);
+    return restricted->second(authentication);
+}
+
+void EventSocket::closeClientsWithInvalidToken()
+{
+    xSemaphoreTake(clientSubscriptionsMutex, portMAX_DELAY);
+    std::vector<int> invalid;
+    for (auto &entry : client_tokens)
+    {
+        Authentication authentication = _securityManager->authenticateToken(entry.second);
+        if (!_authenticationPredicate(authentication))
+            invalid.push_back(entry.first);
+    }
+    for (int socket : invalid)
+    {
+        ESP_LOGI(SVK_TAG, "ws[%d] its token is no longer valid - disconnecting the client", socket);
+        {
+            PsychicClientsLock lock(_server); // the client stays while it is used
+            auto *client = _socket.getClient(socket);
+            if (client)
+                client->close();
+        }
+        client_tokens.erase(socket);
+    }
+    removeSubscriptions(invalid);
+    xSemaphoreGive(clientSubscriptionsMutex);
+}
+
 void EventSocket::onWSOpen(PsychicWebSocketClient *client)
 {
     setSendTimeout(client->socket(), EVENT_SOCKET_SEND_TIMEOUT_MS);
@@ -71,6 +148,7 @@ void EventSocket::onWSClose(PsychicWebSocketClient *client)
     {
         event_subscriptions.second.remove(client->socket());
     }
+    client_tokens.erase(client->socket());
     xSemaphoreGive(clientSubscriptionsMutex);
     ESP_LOGI(SVK_TAG, "ws[%s][%u] disconnect", client->remoteIP().toString().c_str(), client->socket());
 }
@@ -103,7 +181,11 @@ esp_err_t EventSocket::onFrame(PsychicWebSocketRequest *request, httpd_ws_frame 
             if (event == "subscribe")
             {
                 // only subscribe to events that are registered
-                if (isEventValid(doc["data"].as<String>()))
+                if (isEventValid(doc["data"].as<String>()) && !mayUse(doc["data"].as<String>(), request->client()->socket()))
+                {
+                    ESP_LOGW(SVK_TAG, "ws[%u] may not subscribe to event: %s", request->client()->socket(), doc["data"].as<String>().c_str());
+                }
+                else if (isEventValid(doc["data"].as<String>()))
                 {
                     // The lists are walked by emitEvent() in other tasks. The callbacks run
                     // without the mutex: they usually emit the current state themselves.
@@ -123,7 +205,7 @@ esp_err_t EventSocket::onFrame(PsychicWebSocketRequest *request, httpd_ws_frame 
                 client_subscriptions[doc["data"]].remove(request->client()->socket());
                 xSemaphoreGive(clientSubscriptionsMutex);
             }
-            else
+            else if (mayUse(event, request->client()->socket()))
             {
                 JsonObject jsonObject = doc["data"].as<JsonObject>();
                 handleEventCallbacks(event, jsonObject, request->client()->socket());
@@ -140,7 +222,7 @@ void EventSocket::emitEvent(String event, JsonObject &jsonObject, const char *or
     // Only process valid events
     if (!isEventValid(String(event)))
     {
-        ESP_LOGW(SVK_TAG, "Method tried to emit unregistered event: %s", event);
+        ESP_LOGW(SVK_TAG, "Method tried to emit unregistered event: %s", event.c_str());
         return;
     }
 
@@ -186,13 +268,18 @@ void EventSocket::emitEvent(String event, JsonObject &jsonObject, const char *or
 
     auto sendTo = [&](int subscription)
     {
+        // Held from the lookup to the end of the send: the HTTP server neither deletes the client
+        // meanwhile nor closes its socket, so the frame cannot reach a new connection that got the
+        // socket number. Taken after clientSubscriptionsMutex, never the other way round.
+        PsychicClientsLock lock(_server);
         auto *client = _socket.getClient(subscription);
         if (!client)
         {
             gone.push_back(subscription);
             return;
         }
-        ESP_LOGV(SVK_TAG, "Emitting event: %s to %s[%u], Message[%d]: %s", event, client->remoteIP().toString().c_str(), client->socket(), len, output);
+        // Without the message: it is binary with MessagePack, and it is what was just logged for the event "log"
+        ESP_LOGV(SVK_TAG, "Emitting event: %s to %s[%u], %u bytes", event.c_str(), client->remoteIP().toString().c_str(), client->socket(), (unsigned)len);
         if (client->sendMessage(frameType, output, len) != ESP_OK)
         {
             // The send timed out or the connection is broken. A frame may have gone out
@@ -262,6 +349,15 @@ void EventSocket::onSubscribe(String event, SubscribeCallback callback)
     }
     subscribe_callbacks[event].push_back(callback);
     ESP_LOGI(SVK_TAG, "onSubscribe for event: %s", event.c_str());
+}
+
+bool EventSocket::hasSubscribers(const String &event)
+{
+    xSemaphoreTake(clientSubscriptionsMutex, portMAX_DELAY);
+    auto subscriptions = client_subscriptions.find(event);
+    const bool any = subscriptions != client_subscriptions.end() && !subscriptions->second.empty();
+    xSemaphoreGive(clientSubscriptionsMutex);
+    return any;
 }
 
 bool EventSocket::isEventValid(String event)

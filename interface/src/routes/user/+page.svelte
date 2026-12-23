@@ -11,6 +11,7 @@
 	import { notifications } from '$lib/components/toasts/notifications';
 	import InputPassword from '$lib/components/InputPassword.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import EditUser from './EditUser.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
@@ -224,18 +225,18 @@
 						users will be signed out.</span
 					>
 				</div>
-				<label class="label" for="secret">JWT Secret</label>
-				<InputPassword
-					bind:value={f.current.jwt_secret}
-					id="secret"
-					baseline={f.baseline.jwt_secret}
-					onrevert={() => f.revert('jwt_secret')}
-				/>
-				<div class="mt-6 flex justify-end">
-					<button class="btn btn-primary" disabled={!f.anyDirty} onclick={postSecuritySettings}
-						>Apply Settings</button
-					>
+				<div class="fieldset">
+					<label class="label" for="secret">JWT Secret</label>
+					<InputPassword
+						bind:value={f.current.jwt_secret}
+						id="secret"
+						baseline={f.baseline.jwt_secret}
+						onrevert={() => f.revert('jwt_secret')}
+					/>
 				</div>
+				<ApplyRow>
+					<button class="btn btn-primary" disabled={!f.anyDirty} onclick={postSecuritySettings}>Apply</button>
+				</ApplyRow>
 			{/await}
 		</SettingsCard>
 	</div>

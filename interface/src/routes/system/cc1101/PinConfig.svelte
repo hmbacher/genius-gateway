@@ -4,6 +4,7 @@
 	import { modals } from 'svelte-modals';
 	import { user } from '$lib/stores/user';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import { createDirtyState } from '$lib/utils/dirtyState.svelte';
 	import IconSelect from '$lib/components/IconSelect.svelte';
@@ -207,10 +208,8 @@
 	{:else}
 		<div class="flex w-full flex-col space-y-4">
 			{#if profile.presets.length > 0}
-				<div class="form-control">
-					<label class="label py-1" for="wiring-select">
-						<span class="label-text">Wiring</span>
-					</label>
+				<div class="fieldset py-0">
+					<label class="label" for="wiring-select">Wiring</label>
 					<select
 						id="wiring-select"
 						class="select select-bordered w-full sm:w-64"
@@ -260,12 +259,12 @@
 				</div>
 			{/if}
 
-			<div class="flex flex-wrap justify-end gap-2">
+			<ApplyRow gap="1rem">
 				<button class="btn btn-primary" onclick={openTest} disabled={!canApply}>
 					<IconTest class="h-5 w-5" />
 					Test &amp; Save
 				</button>
-			</div>
+			</ApplyRow>
 		</div>
 	{/if}
 </SettingsCard>

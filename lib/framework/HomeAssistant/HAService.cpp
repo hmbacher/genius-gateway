@@ -26,10 +26,12 @@ HAService::HAService(PsychicMqttClient *mqttClient)
       _enabled(false),
       _renameEntityIds(false),
       _publishTaskHandle(nullptr),
+      _sweepMutex(xSemaphoreCreateMutex()),
       _registryMutex(xSemaphoreCreateRecursiveMutex()),
       _topicMutex(xSemaphoreCreateMutex()),
       _nextSubscriptionId(1)
 {
+    _idSuffix = std::string("-") + SettingValue::getUniqueId().c_str();
     // Topic identity is derived from the compile-time firmware name, never from
     // the user-editable display name. Renaming the device in the UI therefore
     // leaves both the MQTT topics and HA's device registry entry untouched.
@@ -50,6 +52,10 @@ void HAService::begin()
     }
 
     _loadMainUniqueIdState();
+    {
+        Lock guard(this);
+        _ensureMessageCallback();
+    }
 
     BaseType_t ok = xTaskCreate(
         _publishTaskImpl,
@@ -71,6 +77,7 @@ void HAService::begin()
                                {
                                    if (_publishTaskHandle != nullptr)
                                    {
+                                       _publishRequested = true;
                                        xTaskNotifyGive(_publishTaskHandle);
                                    } });
     }
@@ -85,12 +92,277 @@ void HAService::_publishTaskImpl(void *param)
 
 void HAService::_publishTask()
 {
+    bool requested = false;
     while (true)
     {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        ESP_LOGI(TAG, "Publish requested (MQTT connect or settings change) - invoking publishAll()");
-        publishAll();
+        if (!requested)
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        // Woken for a publish, or only to look for leftovers (requestLeftoverSweep())
+        if (_publishRequested.exchange(false))
+        {
+            ESP_LOGI(TAG, "Publish requested (MQTT connect or settings change) - invoking publishAll()");
+            publishAll();
+        }
+        requested = _sweepLeftovers();
     }
+}
+
+// ============================================================================
+// Leftovers of sub-devices
+// ============================================================================
+
+#define HA_SWEEP_FIND_IDS_MS 5000    ///< The broker gets this long to deliver what it retains
+#define HA_SWEEP_FIND_TOPICS_MS 3000 ///< ... and this long for the topics of the leftovers
+#define HA_SWEEP_MAX_IDS 300         ///< Names noted in the first step (bounds the memory)
+#define HA_SWEEP_MAX_LEFTOVERS 20    ///< Leftovers cleared per run; the next connect takes the rest
+#define HA_SWEEP_MAX_TOPICS 400      ///< Topics cleared per run
+
+void HAService::enableLeftoverSweep(const String &idPrefix, LeftoverGuard mayClear)
+{
+    Lock guard(this);
+    _sweepIdPrefix = idPrefix;
+    _sweepGuard = std::move(mayClear);
+    _ensureMessageCallback();
+}
+
+void HAService::_ensureMessageCallback()
+{
+    if (_sweepRegistered || _mqttClient == nullptr)
+        return;
+    _sweepRegistered = true;
+    _mqttClient->onMessage([this](char *topic, char *payload, int retain, int qos, bool dup)
+                           {
+                               if (topic == nullptr || payload == nullptr)
+                                   return;
+                               _sweepOnMessage(topic, payload, retain); });
+}
+
+std::string HAService::_subIdOfNode(const std::string &node) const
+{
+    if (node.size() > _idSuffix.size() && node.compare(node.size() - _idSuffix.size(), _idSuffix.size(), _idSuffix) == 0)
+        return node.substr(0, node.size() - _idSuffix.size());
+    return node;
+}
+
+void HAService::_sweepOnMessage(const char *topic, const char *payload, int retain)
+{
+    // MQTT task: every message the device receives passes here. All but the retained ones of a
+    // running sweep leave at once - what the device publishes itself comes back without the flag.
+    const SweepPhase phase = _sweepPhase.load();
+    if (phase == SweepPhase::IDLE || !retain || topic == nullptr || payload == nullptr || payload[0] == '\0')
+        return;
+
+    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+    const size_t baseLength = _sweepBase.size();
+    if (baseLength != 0 && strncmp(topic, _sweepBase.c_str(), baseLength) == 0)
+    {
+        // {base}/{sub-device id}/...
+        const char *id = topic + baseLength;
+        const char *end = strchr(id, '/');
+        if (end != nullptr && end != id)
+        {
+            const std::string name(id, end - id);
+            if (phase == SweepPhase::FIND_IDS)
+            {
+                // The entities of the main device have their topics on this level as well
+                if (name.rfind(_sweepNamePrefix, 0) == 0 && _sweepIds.size() < HA_SWEEP_MAX_IDS)
+                    _sweepIds.insert(name);
+            }
+            else if (_sweepIds.count(name) != 0 && _sweepTopics.size() < HA_SWEEP_MAX_TOPICS)
+            {
+                _sweepTopics.emplace_back(topic);
+            }
+        }
+    }
+    else if (phase == SweepPhase::FIND_TOPICS && !_sweepConfigPrefix.empty() &&
+             strncmp(topic, _sweepConfigPrefix.c_str(), _sweepConfigPrefix.size()) == 0)
+    {
+        // {prefix}{component}/{sub-device id}/{object id}/config
+        const char *component = topic + _sweepConfigPrefix.size();
+        const char *id = strchr(component, '/');
+        const char *object = id != nullptr ? strchr(id + 1, '/') : nullptr;
+        if (object != nullptr && strcmp(strrchr(topic, '/'), "/config") == 0)
+        {
+            // The node is the id of the sub-device (v1.7.0 and before) or its id in Home Assistant
+            const std::string name = _subIdOfNode(std::string(id + 1, object - id - 1));
+            // Ours only if it points to our base topic - another device may use the same id
+            auto pointsTo = [&](const std::string &base)
+            {
+                const std::string own = base + name;
+                const char *found = base.empty() ? nullptr : strstr(payload, own.c_str());
+                return found != nullptr && (found[own.size()] == '"' || found[own.size()] == '/');
+            };
+            if (_sweepIds.count(name) != 0 && (pointsTo(_sweepBase) || pointsTo(_sweepOldBase)) &&
+                _sweepTopics.size() < HA_SWEEP_MAX_TOPICS)
+                _sweepTopics.emplace_back(topic);
+        }
+    }
+    xSemaphoreGive(_sweepMutex);
+}
+
+bool HAService::_sweepWait(uint32_t ms)
+{
+    return ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms)) != 0;
+}
+
+bool HAService::_sweepLeftovers()
+{
+    String idPrefix, base, discoveryPrefix;
+    LeftoverGuard mayClear;
+    {
+        Lock guard(this);
+        idPrefix = _sweepIdPrefix;
+        mayClear = _sweepGuard;
+        base = getBaseTopic() + "/";
+        discoveryPrefix = _discoveryPrefix;
+    }
+    // Wildcards in a prefix would subscribe to more than the device's own topics
+    if (idPrefix.isEmpty() || !isReady() || base.indexOf('#') >= 0 || base.indexOf('+') >= 0 ||
+        discoveryPrefix.isEmpty() || discoveryPrefix.indexOf('#') >= 0 || discoveryPrefix.indexOf('+') >= 0)
+        return false;
+
+    // The message callback is switched off before anything is unsubscribed or published
+    std::vector<String> subscribed;
+    auto finish = [&]()
+    {
+        _sweepPhase = SweepPhase::IDLE;
+        if (_mqttClient->connected())
+            for (const String &filter : subscribed)
+                _mqttClient->unsubscribe(filter.c_str());
+        subscribed.clear();
+        xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+        _sweepIds.clear();
+        _sweepTopics.clear();
+        xSemaphoreGive(_sweepMutex);
+    };
+    auto subscribe = [&](const String &filter)
+    {
+        subscribed.push_back(filter);
+        return _mqttClient->subscribe(filter.c_str(), 0) != -1;
+    };
+
+    // --- 1. Which sub-devices does the broker have topics for? ---------------------------------
+    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+    _sweepBase = base.c_str();
+    _sweepConfigPrefix = discoveryPrefix.c_str();
+    _sweepNamePrefix = idPrefix.c_str();
+    _sweepIds.clear();
+    _sweepTopics.clear();
+    xSemaphoreGive(_sweepMutex);
+    _sweepPhase = SweepPhase::FIND_IDS; // before subscribing: the retained messages follow at once
+    if (!subscribe(base + "+/#"))
+    {
+        ESP_LOGW(TAG, "Could not subscribe to look for leftovers of sub-devices");
+        finish();
+        return false;
+    }
+    const bool interrupted = _sweepWait(HA_SWEEP_FIND_IDS_MS);
+    _sweepPhase = SweepPhase::IDLE;
+    if (_mqttClient->connected())
+        _mqttClient->unsubscribe(subscribed.back().c_str());
+    subscribed.clear();
+    if (interrupted || !isReady())
+    {
+        finish();
+        return interrupted;
+    }
+
+    std::set<std::string> seen;
+    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+    seen.swap(_sweepIds);
+    xSemaphoreGive(_sweepMutex);
+
+    // Leftovers: named like the sub-devices that may be cleared, and not registered
+    auto registered = [this](const std::string &id)
+    {
+        for (const auto &dev : _subDevices)
+            if (dev && dev->getDeviceId() == id.c_str())
+                return true;
+        return false;
+    };
+    std::vector<std::string> candidates;
+    {
+        Lock guard(this);
+        for (const std::string &id : seen)
+            if (id.rfind(idPrefix.c_str(), 0) == 0 && !registered(id))
+                candidates.push_back(id);
+    }
+    std::set<std::string> leftovers;
+    size_t kept = 0;
+    for (const std::string &id : candidates)
+    {
+        if (mayClear && !mayClear(String(id.c_str())))
+            kept++;
+        else if (leftovers.size() < HA_SWEEP_MAX_LEFTOVERS)
+            leftovers.insert(id);
+    }
+    if (kept != 0)
+        ESP_LOGW(TAG, "%u sub-devices on the broker are not known here and are left alone: their kind is not known, or its list is empty or incomplete",
+                 (unsigned)kept);
+    if (leftovers.empty())
+    {
+        finish();
+        return false;
+    }
+
+    // --- 2. What does the broker retain for them? ----------------------------------------------
+    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+    _sweepIds = leftovers;
+    xSemaphoreGive(_sweepMutex);
+    _sweepPhase = SweepPhase::FIND_TOPICS;
+    bool ok = true;
+    for (const std::string &id : leftovers)
+    {
+        ok = ok && subscribe(base + id.c_str() + "/#");
+        ok = ok && subscribe(discoveryPrefix + "+/" + id.c_str() + "/+/config");
+        ok = ok && subscribe(discoveryPrefix + "+/" + id.c_str() + _idSuffix.c_str() + "/+/config"); // discoveryId()
+    }
+    if (!ok)
+        ESP_LOGW(TAG, "Could not subscribe to the topics of leftover sub-devices");
+    const bool requested = ok && _sweepWait(HA_SWEEP_FIND_TOPICS_MS);
+    if (!ok || requested || !isReady())
+    {
+        finish();
+        return requested;
+    }
+
+    std::vector<std::string> topics;
+    _sweepPhase = SweepPhase::IDLE;
+    xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+    topics.swap(_sweepTopics);
+    xSemaphoreGive(_sweepMutex);
+    finish(); // unsubscribed: the clears do not come back
+
+    // A sub-device registered since is no leftover any more. The registry lock keeps one from being
+    // added - and published - while its old topics are cleared.
+    size_t cleared = 0;
+    std::set<std::string> gone;
+    {
+        Lock guard(this);
+        for (const std::string &topic : topics)
+        {
+            // {base}{id}/... or {prefix}{component}/{id}/{object}/config
+            std::string id;
+            if (topic.compare(0, base.length(), base.c_str()) == 0)
+                id = topic.substr(base.length(), topic.find('/', base.length()) - base.length());
+            else
+            {
+                const size_t start = topic.find('/', discoveryPrefix.length()) + 1;
+                id = _subIdOfNode(topic.substr(start, topic.find('/', start) - start));
+            }
+            if (leftovers.count(id) == 0 || registered(id) || !isReady())
+                continue;
+            if (_mqttClient->publish(topic.c_str(), 0, true, "", 0, false) != -1)
+            {
+                cleared++;
+                gone.insert(id);
+            }
+        }
+    }
+    if (cleared != 0)
+        ESP_LOGI(TAG, "Cleared %u retained topics of %u sub-devices that no longer exist",
+                 (unsigned)cleared, (unsigned)gone.size());
+    return false;
 }
 
 // ============================================================================
@@ -159,6 +431,11 @@ void HAService::setEnabled(bool enabled)
 void HAService::setRenameEntityIds(bool enabled)
 {
     _renameEntityIds = enabled;
+}
+
+String HAService::discoveryId(const String &deviceId) const
+{
+    return (deviceId != _deviceId) ? deviceId + _idSuffix.c_str() : deviceId;
 }
 
 // ============================================================================
@@ -520,6 +797,13 @@ void HAService::publishAll()
     ESP_LOGI(TAG, "Publishing all HA entities (%d callbacks, main+%d sub-devices)",
              (int)callbackIds.size(), (int)subDevices.size());
 
+    // v1.8.0 ids of the sub-devices (once after every start): their configs under the ids of
+    // before go first. Until then none of their configs is published (HADevice::publishConfig()).
+    // Without a sub-device there is nothing to clear and nothing that waits: the first one that
+    // is added asks for this run again (addSubDevice()).
+    if (_subIdSwitchPending && !subDevices.empty() && !_retireOldSubDeviceIds())
+        return; // connection lost: the next run takes it up
+
     // v1.6.1 unique_id switch (once): clear the main device's configs first.
     if (_mainUniqueIdSwitchPending)
         _clearMainDeviceConfigs(callbackIds);
@@ -585,16 +869,25 @@ void HAService::publishAll()
     // leaves it pending - the next run repeats it, which is harmless.
     if (_mainUniqueIdSwitchPending && _mqttClient != nullptr && _mqttClient->connected())
     {
-        _storeMainUniqueIdSwitched();
         _mainUniqueIdSwitchPending = false;
+        _storeMainUniqueIdSwitched();
         ESP_LOGI(TAG, "Entities of the main device published with their v1.6.1 unique IDs");
     }
+}
+
+void HAService::requestLeftoverSweep()
+{
+    if (_publishTaskHandle != nullptr)
+        xTaskNotifyGive(_publishTaskHandle);
 }
 
 void HAService::requestPublishAll()
 {
     if (_publishTaskHandle != nullptr)
+    {
+        _publishRequested = true;
         xTaskNotifyGive(_publishTaskHandle);
+    }
     else
         publishAll();
 }
@@ -698,6 +991,10 @@ HADevice *HAService::addSubDevice(std::unique_ptr<HADevice> device)
     {
         ESP_LOGI(TAG, "Adding sub-device '%s' - publishing immediately", raw->getDeviceId().c_str());
         raw->publishAll();
+        // Its configs are held while the v1.8.0 id switch is pending: the publish task takes it
+        // up, now that there is a sub-device to clear the old configs of
+        if (_subIdSwitchPending)
+            requestPublishAll();
     }
     else
     {
@@ -720,6 +1017,10 @@ bool HAService::removeSubDevice(const String &deviceId)
             ESP_LOGI(TAG, "Removing sub-device '%s'", deviceId.c_str());
             (*it)->unpublishAll();
             _subDevices.erase(it);
+            // Its configs under the id of v1.7.0 and before are not cleared by this. (Not
+            // connected: the leftover sweep finds them after the next connect.)
+            if (_subIdSwitchPending && isReady())
+                _retireAlso.emplace_back(deviceId.c_str());
             return true;
         }
     }
@@ -774,7 +1075,7 @@ void HAService::_syncMainDeviceIdentity()
 
 String HAService::uniqueIdPrefix(const String &deviceId) const
 {
-    return (deviceId == _deviceId) ? _deviceId + "_main" : deviceId;
+    return (deviceId == _deviceId) ? _deviceId + "_main" : discoveryId(deviceId);
 }
 
 void HAService::_loadMainUniqueIdState()
@@ -804,6 +1105,110 @@ void HAService::_storeMainUniqueIdSwitched()
     doc["main_unique_id_scheme"] = MAIN_UNIQUE_ID_SCHEME;
     serializeJson(doc, file);
     file.close();
+}
+
+// ============================================================================
+// Ids of the sub-devices towards Home Assistant
+// ============================================================================
+
+bool HAService::_retireOldSubDeviceIds()
+{
+    String base, oldBase, discoveryPrefix;
+    std::vector<std::string> ids;
+    {
+        Lock guard(this);
+        base = getBaseTopic() + "/";
+        // A release before v1.6.0 had another base topic: its configs point there
+        if (!_legacyBaseTopic.isEmpty())
+            oldBase = _legacyBaseTopic + "/";
+        discoveryPrefix = _discoveryPrefix;
+        for (const auto &dev : _subDevices)
+            if (dev)
+                ids.emplace_back(dev->getDeviceId().c_str());
+    }
+    _ensureMessageCallback();
+    ESP_LOGI(TAG, "Looking for entries of the %u sub-devices in Home Assistant under their ids of v1.7.0 and before", (unsigned)ids.size());
+
+    // Wildcards in a prefix would subscribe to more than the configs of the sub-devices
+    const bool searchable = base.indexOf('#') < 0 && base.indexOf('+') < 0 && !discoveryPrefix.isEmpty() &&
+                            discoveryPrefix.indexOf('#') < 0 && discoveryPrefix.indexOf('+') < 0;
+    size_t cleared = 0;
+    for (size_t next = 0; searchable;)
+    {
+        {
+            Lock guard(this);
+            for (const std::string &id : _retireAlso)
+                ids.push_back(id);
+            _retireAlso.clear();
+        }
+        if (next >= ids.size())
+            break;
+        const size_t end = std::min(ids.size(), next + SUB_ID_SWITCH_CHUNK);
+
+        // The configs of these sub-devices under the ids they had: found like the topics of
+        // leftovers - retained, and pointing to the base topic of this device. What another
+        // device published under such an id stays.
+        xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+        _sweepBase = base.c_str();
+        _sweepOldBase = oldBase.c_str();
+        _sweepConfigPrefix = discoveryPrefix.c_str();
+        _sweepIds.clear();
+        _sweepIds.insert(ids.begin() + next, ids.begin() + end);
+        _sweepTopics.clear();
+        xSemaphoreGive(_sweepMutex);
+        _sweepPhase = SweepPhase::FIND_TOPICS;
+        std::vector<String> subscribed;
+        for (size_t i = next; i < end; i++)
+        {
+            subscribed.push_back(discoveryPrefix + "+/" + ids[i].c_str() + "/+/config");
+            _mqttClient->subscribe(subscribed.back().c_str(), 0);
+        }
+        next = end;
+        // The broker delivers them at once - a hundred and more of them. Waited for until none
+        // has come for a while, as a slow connection takes longer than a fixed time allows.
+        size_t found = 0;
+        for (uint32_t waited = 0; waited < SUB_ID_SWITCH_FIND_MAX_MS && isReady();)
+        {
+            const uint32_t step = waited == 0 ? SUB_ID_SWITCH_FIND_MS : SUB_ID_SWITCH_QUIET_MS;
+            vTaskDelay(pdMS_TO_TICKS(step));
+            waited += step;
+            xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+            const size_t now = _sweepTopics.size();
+            xSemaphoreGive(_sweepMutex);
+            if (now == found)
+                break;
+            found = now;
+        }
+        _sweepPhase = SweepPhase::IDLE;
+        const bool connected = isReady();
+        if (_mqttClient->connected())
+            for (const String &filter : subscribed)
+                _mqttClient->unsubscribe(filter.c_str());
+        std::vector<std::string> topics;
+        xSemaphoreTake(_sweepMutex, portMAX_DELAY);
+        topics.swap(_sweepTopics);
+        _sweepIds.clear();
+        _sweepOldBase.clear();
+        xSemaphoreGive(_sweepMutex);
+        if (!connected)
+            return false;
+        for (const std::string &topic : topics)
+            if (_mqttClient->publish(topic.c_str(), 0, true, "", 0, false) != -1)
+                cleared++;
+    }
+
+    if (cleared != 0)
+    {
+        ESP_LOGW(TAG, "Cleared %u discovery configs under the ids of before: Home Assistant creates the sub-devices and their entities anew",
+                 (unsigned)cleared);
+        // Let Home Assistant drop the entities first: the new ones take over their entity IDs
+        vTaskDelay(pdMS_TO_TICKS(MAIN_UNIQUE_ID_SWITCH_PAUSE_MS));
+    }
+    if (!isReady())
+        return false;
+    // Not recorded: the next start looks again, as an older version may have run in between
+    _subIdSwitchPending = false;
+    return true;
 }
 
 void HAService::_updateLegacyTopicIdentity()

@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.broker import TEST_PREFIX
 from bench.cleanup import remove_test_data
 
@@ -27,7 +27,7 @@ def set_mqtt(webui, page, enabled):
         toggle.wait_for(state="attached", timeout=5000)
     if toggle.is_checked() != enabled:
         toggle.set_checked(enabled)
-        toggle.locator("xpath=ancestor::form").get_by_role("button", name="Apply Settings").click()
+        toggle.locator("xpath=ancestor::form").get_by_role("button", name="Apply", exact=True).click()
         page.wait_for_timeout(2000)
 
 
@@ -53,12 +53,12 @@ def reconnect(webui, admin, dev_gg, ha, broker):
     dev_gg.post(PUBLISHING, dict(found, alarmEnabled=True, alarmTopic=ALARM_TOPIC))
     time.sleep(3)
     status_topic = "genius-gateway/%s/status" % dev_gg.mac_id
-    with broker.watch(status_topic, ALARM_TOPIC, "homeassistant/+/genius-%d/+/config" % DEVICE) as watch:
+    with broker.watch(status_topic, ALARM_TOPIC, "homeassistant/+/%s/+/config" % haid.detector(DEVICE)) as watch:
         time.sleep(2)
         off_at = time.time()
         set_mqtt(webui, admin, False)
         went_off = wait(lambda: not connected(dev_gg), timeout=20)
-        unavailable = wait(lambda: (ha.state(ha.entity_by_unique_id("genius-%d_smoke" % DEVICE)["entity_id"]) or {})
+        unavailable = wait(lambda: (ha.state(ha.entity_by_unique_id(haid.detector(DEVICE) + "_smoke")["entity_id"]) or {})
                            .get("state") == "unavailable", timeout=20)
         on_at = time.time()
         set_mqtt(webui, admin, True)
@@ -93,7 +93,7 @@ def test_switching_on_brings_everything_back(reconnect, ha):
     assert json.loads(watch.last(ALARM_TOPIC, since=since)) == {"isAlarming": False, "numAlarmingDevices": 0}, \
         "the alarm topic is published again on the connect"
     assert any(m.topic.endswith("/smoke/config") for m in watch.since(since)), "the detector's discovery again"
-    entity = ha.entity_by_unique_id("genius-%d_smoke" % DEVICE)["entity_id"]
+    entity = ha.entity_by_unique_id(haid.detector(DEVICE) + "_smoke")["entity_id"]
     assert ha.wait_state(entity, "off", timeout=30) == "off", "available again in Home Assistant"
 
 

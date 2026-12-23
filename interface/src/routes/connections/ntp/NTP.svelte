@@ -3,6 +3,7 @@
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Collapsible from '$lib/components/Collapsible.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import DirtyField from '$lib/components/DirtyField.svelte';
@@ -300,9 +301,9 @@
 						<DirtyMarker dirty={f.isDirty('tz_label')} onrevert={() => f.revert('tz_label')} />
 					</label>
 
-					<div class="mt-4 place-self-end">
-						<button class="btn btn-primary" type="submit" disabled={!f.anyDirty || serverError}>Apply Settings</button>
-					</div>
+					<ApplyRow gap="0.375rem" tail="0.25rem">
+						<button class="btn btn-primary" type="submit" disabled={!f.anyDirty || serverError}>Apply</button>
+					</ApplyRow>
 				</form>
 			{/if}
 		</Collapsible>

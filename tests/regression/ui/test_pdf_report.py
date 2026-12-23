@@ -20,7 +20,7 @@ pytestmark = pytest.mark.ui
 ONE, TWO = 900289, 900291
 LOCATIONS = {ONE: "Regression Report One", TWO: "Regression Report Two"}
 REPORT = {"propertyName": "Regression Property", "propertyAddress": "Line one\nLine two",
-          "customerName": "Regression Customer"}
+          "customerName": "Regression Customer Größe Łódź"}  # letters beyond ASCII: the fonts are a reduced set
 
 
 @pytest.fixture(scope="module")
@@ -83,11 +83,20 @@ def test_one_page_per_detector_after_the_overview(report, dev_gg):
         assert "SN %d" % device["smokeDetector"]["sn"] in page
 
 
+def test_fonts_are_the_reduced_ones(dev_gg):
+    """The fonts of pdfmake itself (854 KB, 467 KB compressed) no longer fit next to the rest of the firmware."""
+    fonts = dev_gg.request("GET", "/pdf/vfs_fonts.js")
+    assert fonts.status_code == 200
+    assert 100_000 < len(fonts.content) < 450_000
+    for style in ("Roboto-Regular.ttf", "Roboto-Medium.ttf", "Roboto-Italic.ttf", "Roboto-MediumItalic.ttf"):
+        assert style in fonts.text, style
+
+
 def test_overview_carries_the_report_settings_and_the_summary(report, dev_gg):
     _, pages, _ = report
     overview = pages[0]
     assert "Smoke Detector Report" in overview
-    for expected in ("Property Regression Property", "Customer Regression Customer", "Line one", "Line two"):
+    for expected in ("Property Regression Property", "Customer " + REPORT["customerName"], "Line one", "Line two"):
         assert expected in overview, expected
     devices = dev_gg.devices()
     assert "%d devices" % len(devices) in overview

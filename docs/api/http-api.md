@@ -46,6 +46,9 @@ Authorization: Bearer <token>
 | `/rest/alarm-lines` | GET | 🔒 | Read the alarm lines (RF groups) |
 | `/rest/alarm-lines` | POST | 🛡️ | Replace the alarm lines |
 | `/rest/alarm-lines/do` | POST | 🛡️ | Execute alarm line actions |
+| `/rest/alarm-lines/adopt` | GET | 🛡️ | The adoption of an alarm line that is waiting |
+| `/rest/alarm-lines/adopt` | POST | 🛡️ | Start the adoption of an alarm line |
+| `/rest/alarm-lines/adopt/cancel` | POST | 🛡️ | End the adoption that is waiting |
 | `/rest/gateway-settings` | GET, POST | 🛡️ | Configure gateway behavior |
 | `/rest/alarm-publishing` | GET | 🔒 | Read the simple alarm publishing settings |
 | `/rest/alarm-publishing` | POST | 🛡️ | Configure simple alarm publishing |
@@ -58,6 +61,15 @@ Authorization: Bearer <token>
 | `/rest/config-check-probe/stop` | POST | 🛡️ | Finish the running survey now and keep its results |
 | `/rest/config-check-probe/cancel` | POST | 🛡️ | Abort the running survey and discard its results |
 | `/rest/config-check-probe/discovered` | GET | 🔒 | Unregistered radio modules that answered the last survey |
+| `/rest/radio-survey` | GET | 🛡️ | Radio survey: who hears whom, signal of the gateway, map |
+| `/rest/radio-survey/discovery` | POST | 🛡️ | Start a discovery: Signal Probe, then line tests |
+| `/rest/radio-survey/discovery/lines` | POST | 🛡️ | The alarm lines a discovery tests after its Signal Probe |
+| `/rest/radio-survey/discovery/cancel` | POST | 🛡️ | End the discovery now |
+| `/rest/radio-survey/discovery/end-test` | POST | 🛡️ | End a line test the discovery could not end |
+| `/rest/radio-survey/discovery/dismiss` | POST | 🛡️ | Put the result of the discovery away |
+| `/rest/radio-survey/positions` | POST | 🛡️ | Store places on the map and the lock |
+| `/rest/radio-survey/clear` | POST | 🛡️ | Forget what the survey holds |
+| `/rest/radio-survey/forget` | POST | 🛡️ | Forget one radio module of the survey |
 | `/rest/cc1101/state` | GET | 🔒 | Get radio transceiver status |
 | `/rest/cc1101/rx` | POST | 🛡️ | Force radio into RX state |
 | `/rest/cc1101/status` | GET | 🔒 | Set-up state of the radio |
@@ -70,6 +82,9 @@ Authorization: Bearer <token>
 | `/rest/wslogger` | GET | 🔒 | Read the WebSocket logger setting |
 | `/rest/wslogger` | POST | 🛡️ | Configure WebSocket logger |
 | `/rest/wslogger/clients` | GET | 🛡️ | Clients connected to the WebSocket logger |
+| `/rest/wslogger/token` | GET | 🛡️ | Read the logger token |
+| `/rest/wslogger/token` | POST | 🛡️ | Generate a new logger token |
+| `/rest/wslogger/token` | DELETE | 🛡️ | Revoke the logger token |
 | `/rest/packet-visualizer` | GET, POST | 🛡️ | Configure packet visualizer |
 | `/rest/migrations` | GET | 🔒 | List config migrations with state |
 | `/rest/migrations/retry` | POST | 🛡️ | Clear migration failure records |
@@ -343,7 +358,7 @@ The list is empty when nothing was lost.
 #### `/rest/alarm-lines`
 - **Methods:** GET, POST
 - **Auth:** GET 🔒 User, POST 🛡️ Admin
-- **Description:** Manage configured alarm lines (RF communication groups)
+- **Description:** The alarm lines the gateway knows (RF communication groups): its own - the registered ones - and the ones it only heard. Only a registered line takes [actions](#restalarm-linesdo) and is published to Home Assistant and MQTT; a line becomes one by [adoption](#restalarm-linesadopt)
 
 **GET Response:**
 ```json
@@ -355,7 +370,9 @@ The list is empty when nothing was lost.
       "created": "2025-01-15T10:00:00Z",
       "acquisition": 1,
       "lineCodeSource": 1,
-      "lineCode": 3
+      "lineCode": 3,
+      "color": "#257de0",
+      "registered": true
     }
   ]
 }
@@ -363,12 +380,14 @@ The list is empty when nothing was lost.
 
 **Alarm Line Fields:**
 
-- `id` - Unique 32-bit alarm line ID (0xFFFFFFFF = broadcast)
+- `id` - Unique 32-bit alarm line ID
 - `name` - Human-readable alarm line name
 - `created` - Creation timestamp
 - `acquisition` - How line was discovered (0=built-in, 1=packet, 2=manual, 3=acoustic, 4=signal probe)
 - `lineCodeSource` - Where the [line setting](../features/alarm-lines-management.md#line-setting) comes from: 0 = automatic (from the smoke detectors, A.0 when they do not tell it), 1 = set by hand, 2 = taken from a radio packet. Optional in a POST; missing = automatic
 - `lineCode` - The line setting as line code, `letter << 4 | number` (A.0 = 0, A.3 = 3, B.2 = 18, H.7 = 119). Only with `lineCodeSource` 1 or 2. Valid: A.0 - G.9, H.0, H.1, H.2, H.4, H.5, H.7; an invalid one makes the line automatic
+- `color` - The colour of the line on the [Radio Survey](../features/radio-survey.md) page, as `#rrggbb`. Optional in a POST: a line without one is given the next colour of a table of 16 that no other line has. Any colour is taken; something that is no colour is refused
+- `registered` - Read only: `true` for a line of the gateway, `false` for one that is only listed - heard in a radio packet, added by hand or imported. A POST cannot change it: a line the request adds is not registered, a line that is registered stays so as long as it is in the list. Lines the gateway had when it was updated to v1.8.0 were taken over as registered
 
 **POST Request:** Same format as GET response. The list replaces the stored one. Each `id` may appear once, `name` must have 1 to 100 characters and `acquisition` one of the values above; at most 100 lines. Entries with the reserved IDs 0 and 0xFFFFFFFF are left out
 
@@ -394,7 +413,7 @@ The list is empty when nothing was lost.
 - `fire-alarm-start`, `fire-alarm-stop` - Start / stop a fire alarm
 - `commissioning-start` - Start the radio commissioning of the line
 
-**Responses:** 200 when the transmission started, 409 while the [radio is switched off](#restcc1101radio), 500 when the line is not registered or the action is unknown, 503 while another action is still being sent
+**Responses:** 200 when the transmission started, 404 when the line is not registered, 409 while the [radio is switched off](#restcc1101radio), 500 when the action is unknown, 503 while another action is still being sent
 
 **Response:**
 ```json
@@ -402,6 +421,50 @@ The list is empty when nothing was lost.
   "success": true
 }
 ```
+
+---
+
+#### `/rest/alarm-lines/adopt`
+- **Methods:** GET, POST
+- **Auth:** 🛡️ Admin
+- **Description:** Adopt an alarm line: make a line the gateway lists a registered one. The gateway waits 5 minutes for the start of a line test or network test that a smoke detector of this line sends - the proof that the detectors of the line are in the hands of whoever asks. A start sent by a gateway is no proof. When it hears the start, the line is registered and the gateway ends the test. One adoption at a time; asked again for the line that is waiting, its 5 minutes start anew
+
+**POST Request:**
+```json
+{ "lineId": 123456789 }
+```
+
+**GET Response / POST Response:**
+```json
+{
+  "success": true,
+  "active": true,
+  "state": "waiting",
+  "lineId": 123456789,
+  "secondsLeft": 300
+}
+```
+
+- `active` - An adoption is waiting or is being finished
+- `state` - `waiting` for the test, `ending` (the line is registered, the test is being ended) or `idle`
+- `lineId` - The line that is being adopted, 0 when idle
+- `secondsLeft` - What is left of the 5 minutes while waiting
+- `success` - In the answer to a POST only
+
+**POST Responses:** 200 when the gateway waits; 400 without `lineId`; 404 for a line the gateway does not list; 409 with a `reason` if the line is registered already, another line is being adopted, the radio is not ready or [switched off](#restcc1101radio), or a [discovery](#restradio-surveydiscovery) is running
+
+How it ends is told by the event [`alarm-line-adoption`](websocket-api.md#alarm-line-adoption).
+
+---
+
+#### `/rest/alarm-lines/adopt/cancel`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** End the adoption that is waiting. The line stays as it is. An adoption whose test was heard already is not undone
+
+**Request:** No body
+
+**Response:** 200 OK with `{"success": true}`, also when no adoption waits
 
 ---
 
@@ -415,21 +478,17 @@ The list is empty when nothing was lost.
 **GET Response / POST Request:**
 ```json
 {
-  "alert_on_unknown_detectors": true,
-  "add_alarm_line_from_commissioning_packet": true,
-  "add_alarm_line_from_alarm_packet": false,
-  "add_alarm_line_from_line_test_packet": false
+  "alert_on_unknown_detectors": true
 }
 ```
 
 **Settings:**
 
 - `alert_on_unknown_detectors` - Generate alerts for unregistered devices
-- `add_alarm_line_from_commissioning_packet` - Auto-add lines from commissioning
-- `add_alarm_line_from_alarm_packet` - Auto-add lines from alarm packets
-- `add_alarm_line_from_line_test_packet` - Auto-add lines from line tests
 
-A POST may carry any subset of these fields; fields that are left out keep their value (up to v1.6.2 they were set to their default, `true`).
+A field that is left out of a POST keeps its value (up to v1.6.2 it was set to its default, `true`).
+
+Up to v1.7.0 three more settings - `add_alarm_line_from_commissioning_packet`, `add_alarm_line_from_alarm_packet`, `add_alarm_line_from_line_test_packet` - made an alarm line heard in a packet a line of the gateway. They are gone: every line that is heard is listed, and becomes a line of the gateway by [adoption](#restalarm-linesadopt). A request that still names them is taken; they are ignored.
 
 **POST Response:** 200 OK with updated settings
 
@@ -570,7 +629,7 @@ All fields are strings, empty by default. A POST may carry any subset of these f
 
 ### Signal Probe
 
-The [Signal Probe](../features/device-management.md#signal-probe-discovery) surveys which radio modules the gateway reaches directly. A survey sends two sweeps and listens for about 30 seconds after each; it takes about a minute. Its progress and result are reported with the [`config-check-probe`](websocket-api.md#config-check-probe) WebSocket event.
+The [Signal Probe](../features/device-management.md#finding-smoke-detectors) surveys which radio modules the gateway reaches directly. A survey sends two sweeps and listens for about 30 seconds after each; it takes about a minute. Its progress and result are reported with the [`config-check-probe`](websocket-api.md#config-check-probe) WebSocket event.
 
 #### `/rest/config-check-probe`
 - **Method:** POST
@@ -628,7 +687,8 @@ The [Signal Probe](../features/device-management.md#signal-probe-discovery) surv
       "rssi": -71,
       "lineId": 123456789,
       "status": 0,
-      "groupLine": 3
+      "groupLine": 3,
+      "gwRssi": -66
     }
   ]
 }
@@ -639,9 +699,179 @@ The [Signal Probe](../features/device-management.md#signal-probe-discovery) surv
 - `rssi` - Best signal strength of its answers in dBm
 - `lineId` - Alarm line the module belongs to
 - `status` - Status byte of its answer, as received
-- `groupLine` - Line setting of the module as line code, `letter << 4 | number` (see `lineCode` in [`/rest/alarm-lines`](#restalarm-lines))
+- `groupLine` - A byte of its answer, as received. Not the line setting of the module: FM Basis X modules, all set to A.0, send 40 or 41
+- `gwRssi` - Best signal strength in dBm at which the module heard the Signal Probe, as its answers tell; missing if they do not tell
 
 Registered modules are not listed here: their signal strength is stored in the device list (`radioModule.rssi`, `radioModule.lastRangeTest`; `rssi` 0 = included in a survey but did not answer).
+
+---
+
+### Radio Survey
+
+The [Radio Survey](../features/radio-survey.md) keeps which radio modules hear each other and how well the gateway hears them, taken from the packets the modules exchange after the start of a line test and from the answers to a [Signal Probe](#signal-probe). A discovery runs both: a Signal Probe, then the line tests of the alarm lines the user chooses. Its progress and changes of the survey are reported with the [`radio-survey`](websocket-api.md#radio-survey) WebSocket event.
+
+#### `/rest/radio-survey`
+- **Method:** GET
+- **Auth:** 🛡️ Admin
+- **Description:** The survey: radio modules, who hears whom, the arrangement of the map, the last line test of each alarm line and the discovery
+
+**Response:**
+```json
+{
+  "version": 1,
+  "locked": false,
+  "modules": [
+    {
+      "sn": 87654321,
+      "line": 123456789,
+      "code": 3,
+      "rssi": -62,
+      "rssiTime": 1765540800,
+      "gwRssi": -57,
+      "gwRssiTime": 1765540740,
+      "seen": 1765540800,
+      "asked": 1,
+      "hears": [[87654322, 1765540795, 1], [87654323, 1765540797, 3]],
+      "misses": [[87654324, 1765537200]]
+    }
+  ],
+  "positions": [{ "sn": 87654321, "x": 140, "y": -85 }],
+  "runs": [{ "line": 123456789, "time": 1765540860, "modules": 7, "links": 30 }],
+  "full": false,
+  "limits": { "modules": 128, "links": 2048 },
+  "discovery": { "id": 0, "step": "idle" }
+}
+```
+
+- `locked` - The arrangement of the map is locked against dragging
+- `modules` - Every radio module the survey holds, registered or not
+    - `sn` - Serial number of the radio module
+    - `line` - Alarm line ID of the module; missing if not known. Taken from the packets of the module, and from a line test of a discovery: a module that asks who hears it during the test, or whose question is answered, belongs to the alarm line under test. A module that only answers may belong to another installation
+    - `code` - Line setting of the module as line code, `letter << 4 | number`; missing if not known
+    - `rssi`, `rssiTime` - Signal strength in dBm at which the gateway heard the module, and when (Unix time); missing if the gateway never heard it directly
+    - `gwRssi`, `gwRssiTime` - The other direction: signal strength in dBm at which the module heard a [Signal Probe](#signal-probe) of the gateway, as its answer told, and when (Unix time); missing if it never answered one of this gateway. Forgotten together with `rssi`
+    - `seen` - When the module was last heard or reported by another one (Unix time; 0 if the gateway had no time then, or if the module is only known from a report that it is missing)
+    - `asked` - How often the module asked who hears it in the last line test of its alarm line; missing if it was not heard asking
+    - `hears` - The modules this module hears, as `[serial number, Unix time, source]`. The source tells what the link is known from, as a sum of `1` - the module answered the other one's question after the start of a test, `2` - it passed a packet on that it received from the other one itself, `4` - it confirmed in the radio link supervision that it hears the other one
+    - `misses` - The modules this module reported as missing in the radio link supervision, as `[serial number, Unix time]`; left out if there are none. A module is listed in `hears` or in `misses`, never in both: the report ends the link, and a later packet that tells the module is heard again ends the report
+- `positions` - Places on the map set by hand, in map units; the gateway itself has the serial number 4294967294
+- `runs` - The last line test of each alarm line that a discovery ran to its end: `line`, `time` of its end, the radio modules of the line and the "hears" entries heard during it
+- `full` - Something was not kept since the start of the gateway because the survey holds its maximum, given in `limits`
+- `openTest` - A line test a discovery started and could not end: `line`, `code` (the line setting it was sent with) and `time` of its start. Left out if there is none; kept over a restart of the gateway
+- `discovery` - The discovery under way or the result of the last one, as in the [`radio-survey`](websocket-api.md#radio-survey) event. The result is kept over a restart of the gateway until it is put away
+
+---
+
+#### `/rest/radio-survey/discovery`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Start a discovery. With `{}` it starts with a [Signal Probe](#signal-probe) and then waits up to 10 minutes for the choice of the alarm lines to test (`/rest/radio-survey/discovery/lines`). With `lines` it tests these alarm lines at once, without a Signal Probe. Each line test runs 90 seconds and is ended by the gateway; the smoke detectors of the line signal the test audibly. A line test that ran its full time replaces what earlier tests and Signal Probes said about the line
+- **Note:** An alarm stops the discovery at once. The end of a running line test is then sent once the alarm is over, if the smoke detectors may still be in the test (about 15 minutes after its start)
+
+**Request:**
+```json
+{ "lines": [123456789] }
+```
+
+- `lines` - Optional: up to 16 alarm lines to test. Registered alarm lines only: a line the gateway only heard has to be [adopted](#restalarm-linesadopt) first
+
+**Response:** 202 Accepted with `{"success": true, "id": 3}`; 400 for a body that is not an object or alarm lines that make no sense; 409 with a `reason` for an alarm line that is not registered, or if the radio is not ready or [switched off](#restcc1101radio), a smoke detector is alarming, a Signal Probe is running, an alarm line is being adopted or a discovery is already running
+
+---
+
+#### `/rest/radio-survey/discovery/lines`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** The alarm lines a discovery tests after its Signal Probe, in this order. An empty list ends the discovery after the Signal Probe
+
+**Request:**
+```json
+{ "lines": [123456789, 987654321] }
+```
+
+**Response:** 200 OK with `{"success": true}`; 400 as for `/rest/radio-survey/discovery`; 409 for an alarm line that is not registered or if no discovery waits for the choice
+
+---
+
+#### `/rest/radio-survey/discovery/cancel`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** End the discovery now. A running line test is ended on air at once; what it heard is kept but replaces nothing. The lines not tested yet are skipped
+
+**Request:** No body
+
+**Response:** 200 OK with `{"success": true}`, also when no discovery runs
+
+---
+
+#### `/rest/radio-survey/discovery/end-test`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Send the end of a line test that the last discovery started and could not end - the radio was switched off, an alarm lasted, or the gateway restarted during the test
+
+**Request:**
+```json
+{ "lineId": 123456789 }
+```
+
+**Response:** 200 OK with `{"success": true}`; 400 without `lineId`; 404 if the last discovery left no such test open; 409 with a `reason` while a discovery runs, a smoke detector is alarming, or the radio is not ready, switched off or busy transmitting
+
+---
+
+#### `/rest/radio-survey/discovery/dismiss`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Put the result of the last discovery away: `discovery` goes back to `idle`. A line test that was not ended is no longer offered to be ended
+
+**Request:** No body
+
+**Response:** 200 OK with `{"success": true}`; 409 while a discovery runs
+
+---
+#### `/rest/radio-survey/positions`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Store places on the map and the lock. Every field is optional; places that are not named keep their value
+
+**Request:**
+```json
+{
+  "positions": [{ "sn": 87654321, "x": 140, "y": -85 }],
+  "locked": true,
+  "reset": false
+}
+```
+
+- `positions` - Places to set, at most 160 in one request. `x` and `y` are whole numbers from -32768 to 32767
+- `locked` - Lock or unlock the arrangement
+- `reset` - `true` discards every stored place before `positions` is applied
+
+**Response:** 200 OK with `{"success": true}`; 400 for a body that is not an object or holds more than 160 places; 507 if there is no room for another place (160 are kept)
+
+---
+
+#### `/rest/radio-survey/clear`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Forget every radio module, link and line test of the survey. The arrangement of the map stays
+
+**Request:** No body
+
+**Response:** 200 OK with `{"success": true}`; 409 while a discovery runs
+
+---
+
+#### `/rest/radio-survey/forget`
+- **Method:** POST
+- **Auth:** 🛡️ Admin
+- **Description:** Forget one radio module, with its links and its place on the map. With the last radio module of an alarm line the line test of that line is forgotten as well. The module is taken up again when it is heard again
+
+**Request:**
+```json
+{ "sn": 87654322 }
+```
+
+**Response:** 200 OK with `{"success": true}`; 400 without `sn`; 404 if the survey does not hold the module
 
 ---
 
@@ -853,7 +1083,17 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 - **Auth:** GET 🔒 User, POST 🛡️ Admin
 - **Description:** Configure WebSocket logger settings. Every signed-in user can read the setting; since v1.6.2 changing it requires administrator privileges
 
-**GET Response / POST Request:**
+**GET Response:**
+```json
+{
+  "wsLoggerEnabled": true,
+  "accessTokenSet": false
+}
+```
+
+- `accessTokenSet` - whether there is a [logger token](#restwsloggertoken). The token itself is not part of the settings
+
+**POST Request:**
 ```json
 {
   "wsLoggerEnabled": true
@@ -861,6 +1101,20 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 ```
 
 **POST Response:** 200 OK with updated settings. Switching the logger off disconnects the clients that are still connected.
+
+#### `/rest/wslogger/token`
+- **Methods:** GET, POST, DELETE
+- **Auth:** 🛡️ Admin
+- **Description:** The logger token, with which a tool without a login connects to [`/ws/logger`](websocket-api.md#wslogger-packet-stream). There is one token or none. POST makes up a new one, which replaces the present one; DELETE revokes it. Both disconnect the clients that connected with the token before
+
+**Response (all methods):**
+```json
+{
+  "token": "5f1c0a9e3b7d42e8a6c1d09f4b2e7a35"
+}
+```
+
+- `token` - 32 hexadecimal digits; empty if there is none (always after DELETE)
 
 #### `/rest/wslogger/clients`
 - **Methods:** GET
@@ -878,6 +1132,7 @@ A POST may carry any subset of the pins; pins that are left out keep their value
       "port": 52144,
       "name": "packet-visualizer",
       "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "user": "admin",
       "connectedMs": 754210,
       "packets": 1460,
       "bytes": 116800
@@ -892,6 +1147,8 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 | `address`, `port` | Remote IP address and port |
 | `name` | Name the client gave itself with `?client=...` (missing if none) |
 | `userAgent` | User-Agent of the connection request, shortened to 160 characters (missing if none) |
+| `user` | User whose access token the client connected with (missing for a client with the logger token) |
+| `loggerToken` | `true` for a client that connected with the logger token (missing otherwise) |
 | `connectedMs` | Age of the connection in milliseconds - needs no clock on the gateway |
 | `packets` | Radio packets sent to the client, every repetition counted |
 | `bytes` | Data of these packets in bytes (80 per packet) |
@@ -1012,11 +1269,16 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 | `/rest/mqttSettings` | GET, POST | 🛡️ | Get/update MQTT settings |
 | `/rest/systemStatus` | GET | 🔒 | Get system information |
 | `/rest/restart` | POST | 🛡️ | Restart device |
-| `/rest/sleep` | POST | 🔒 | Put device in deep sleep |
+| `/rest/sleep` | POST | 🛡️ | Put device in deep sleep |
 | `/rest/factoryReset` | POST | 🛡️ | Reset to factory defaults |
 | `/rest/health` | GET | ✅ | Health check |
 | `/rest/features` | GET | ✅ | Get enabled feature flags |
 | `/rest/coreDump` | GET | 🛡️ | Get core dump info |
+| `/rest/logSettings` | GET, POST | 🛡️ | Log level and outputs |
+| `/rest/log` | GET | 🔒 | Read log lines |
+| `/rest/log/status` | GET | 🛡️ | Counters of the log and state of its outputs |
+| `/rest/log/file` | GET | 🔒 | Download the log files |
+| `/rest/log/file` | DELETE | 🛡️ | Delete the log files |
 | `/rest/signIn` | POST | ✅ | Authenticate user |
 | `/rest/verifyAuthorization` | GET | 🔒 | Verify JWT token |
 | `/rest/securitySettings` | GET, POST | 🛡️ | Get/update security settings |
@@ -1294,7 +1556,7 @@ A POST may carry any subset of the pins; pins that are left out keep their value
 
 #### `/rest/sleep`
 - **Method:** POST
-- **Auth:** 🔒 User
+- **Auth:** 🛡️ Admin
 - **Description:** Put device into deep sleep mode
 - **Request:**
 ```json
@@ -1350,13 +1612,11 @@ A POST may carry any subset of the pins; pins that are left out keep their value
   "battery": false,
   "analytics": true,
   "coredump": true,
-  "event_use_json": false,
-  "allow_broadcast": false
+  "event_use_json": false
 }
 ```
 
 - `event_use_json` - `false`: the [WebSocket events](websocket-api.md#message-format) are MessagePack-encoded binary frames
-- `allow_broadcast` - Whether the broadcast alarm line is available
 
 ---
 
@@ -1371,6 +1631,120 @@ A POST may carry any subset of the pins; pins that are left out keep their value
   "status": "error",
   "message": "core dump not available"
 }
+```
+
+---
+
+### Log
+
+Levels are numbers everywhere: `1` error, `2` warning, `3` info, `4` debug, `5` verbose; `0` switches an output off.
+
+#### `/rest/logSettings`
+- **Methods:** GET, POST
+- **Auth:** 🛡️ Admin
+- **Description:** The level of the firmware and where the lines go. See [Log](../setup/system.md#log)
+
+**GET Response / POST Request:**
+```json
+{
+  "level": 3,
+  "serial_level": 3,
+  "file_level": 0,
+  "syslog_level": 0,
+  "syslog_host": "",
+  "syslog_port": 514,
+  "guest_level": 3,
+  "max_level": 5
+}
+```
+
+- `level` - what the firmware logs at all, application and libraries alike (1-5). Takes effect at once
+- `serial_level` - of that, what goes to the serial port (0-5)
+- `syslog_level` - ... and to the syslog server (0-5)
+- `file_level` - ... and to the log files (0-5)
+- `syslog_host`, `syslog_port` - name or address of the syslog server and its UDP port. A host is required while `syslog_level` is not 0
+- `guest_level` - up to which level users without administrator rights read the log (0-5)
+- `max_level` - read only: the highest level the firmware has log lines for - 5 unless it was built with a lower `CORE_DEBUG_LEVEL`. A higher level in a request is stored as this one
+
+**POST Response:** 200 OK with the settings, 400 for a value out of range - nothing is changed then.
+
+#### `/rest/log`
+- **Methods:** GET
+- **Auth:** 🔒 User
+- **Description:** Lines of the buffer in RAM. The gateway numbers its lines from 1 after every start; a request asks for the lines after a number and gets the number to go on from. A user without administrator rights gets the lines up to the guest level
+
+**Query Parameters:**
+
+- `after` - number of the last line the client has; 0 or left out: from the oldest line. A number higher than the newest line (from before a restart) is taken as 0
+
+**GET Response:**
+```json
+{
+  "level": 3,
+  "allowed": 5,
+  "now": 5025310,
+  "lines": [
+    [412, 5018204, 3, "FSPersistence: /config/logSettings.json written by the writer task (deadline, 61 ms)."],
+    [413, 5024877, 2, "HAService: publishAll() called but MQTT is not connected"]
+  ],
+  "next": 413,
+  "more": false
+}
+```
+
+- `level` - the level of the firmware
+- `allowed` - the highest level the caller reads; `0`: none (`lines` is empty then)
+- `now` - milliseconds since the start of the gateway, at the time of the answer
+- `lines` - number, milliseconds since the start, level and text (`tag: message`) of each line. At most 200 lines per answer
+- `next` - the `after` of the next request
+- `more` - there are more lines than the answer holds: ask again
+
+New lines are also sent as [events](websocket-api.md#log-log-guest).
+
+#### `/rest/log/status`
+- **Methods:** GET
+- **Auth:** 🛡️ Admin
+- **Description:** What the log counted since the start, and the state of its outputs
+
+**GET Response:**
+```json
+{
+  "active": true,
+  "level": 3,
+  "newest": 413,
+  "lines": [0, 3, 410, 0, 0],
+  "overwritten": 0,
+  "cut": 0,
+  "from_isr": 0,
+  "limited": 0,
+  "serial": { "skipped": 0 },
+  "file": { "files": 2, "bytes": 81250, "max_bytes": 524288, "writes": 14, "dropped": 0, "lines": 742, "errors": 0, "warnings": 3, "since": "2026-12-11 10:31:48.123", "rotating": false },
+  "syslog": { "address": "192.168.178.20", "sent": 413, "dropped": 0 },
+  "event_lines": 120
+}
+```
+
+- `newest` - number of the newest line
+- `lines` - lines stored, by level: error, warning, info, debug, verbose
+- `overwritten` - lines the full buffer gave up for new ones
+- `cut` - lines longer than 255 characters, stored without their end
+- `from_isr`, `limited` - lines that were not stored: logged in an interrupt handler, or details of a library logged while the log itself was being sent or written
+- `serial.skipped` - lines the buffer gave up before the serial port took them
+- `file` - number and size of the log files, the size they may reach, blocks written and lines that did not reach a file - they came faster than they could be written (the file holds a line that says how many are missing where), or a write failed; counted anew when the files are deleted. `lines` - lines the files hold, `errors` and `warnings` - how many of them are of these levels (all three missing for some seconds after a start, while the gateway counts what it found); `since` - time of the oldest of them as written in the file, empty without files; `rotating` - the files reached their size, the oldest lines make room for new ones
+- `syslog` - the address the messages go to (empty: none found yet), messages sent and messages the network did not take
+- `event_lines` - lines sent as events
+
+The same is sent as the event [`log-status`](websocket-api.md#log-status) every 3 seconds.
+
+#### `/rest/log/file`
+- **Methods:** GET, DELETE
+- **Auth:** GET 🔒 User, DELETE 🛡️ Admin
+- **Description:** GET downloads all log files as one text (`text/plain`), oldest line first, including the lines not written yet. A user without administrator rights gets the lines up to the guest level, or 403 if reading is switched off for guests. DELETE removes the files
+
+**GET Response:** one line per log line - level, time of day (or seconds since the start while the clock was not set) and text:
+```
+I (2026-12-11 10:31:48.123) FSPersistence: /config/logSettings.json written by the writer task (deadline, 61 ms).
+W (+12.345) HAService: publishAll() called but MQTT is not connected
 ```
 
 ---
@@ -1440,7 +1814,7 @@ or 401 Unauthorized if invalid
 #### `/rest/generateToken`
 - **Method:** GET
 - **Auth:** 🛡️ Admin
-- **Description:** Generate an access token for a user, without that user's password. The token is what a sign-in of the user returns: it carries the user's rights and - like every access token - does not expire
+- **Description:** Generate an access token for a user, without that user's password. The token is what a sign-in of the user returns: it carries the user's rights and - like every access token - has no expiry date. It ends when the password of the user changes, when the user is deleted or loses or gains the administrator right, and when the JWT secret changes
 - **Query Parameter:** `username` - Name of the user the token is for
 
 **Response:** 200 OK with the token; 400 without `username`; 401 if there is no such user
@@ -1553,6 +1927,9 @@ Returns all releases, each filtered to only their `.bin` assets. The response is
       "html_url": "https://github.com/owner/repo/releases/tag/1.2.0",
       "published_at": "2025-06-01T12:00:00Z",
       "prerelease": false,
+      "breaking": [
+        "**Setting X was removed.** Use setting Y instead."
+      ],
       "assets": [
         {
           "name": "Genius-Gateway_seeed-xiao-esp32s3_1-2-0.bin",
@@ -1563,6 +1940,8 @@ Returns all releases, each filtered to only their `.bin` assets. The response is
   ]
 }
 ```
+
+- `breaking` - The breaking changes the release notes name, one Markdown text per change; an empty list if there is none. They are the GitHub alerts of the kind CAUTION of the release notes, without the quote marks (see [Release Notes](../development/release-notes.md)). At most eight per release, each up to 2,000 characters. The web interface shows them before an update - those of the chosen release and of every release in between
 
 **Response (failure):**
 ```json

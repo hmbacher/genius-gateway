@@ -56,6 +56,22 @@ The broker notices a gateway that disappeared - no power, no WiFi - after one an
 
 The gateway supports [Home Assistant's MQTT Discovery protocol :material-open-in-new:](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery){ target=_blank } for automatic device integration.
 
+### Smoke Detectors and Alarm Lines: IDs of the Gateway {#sub-device-ids}
+
+A gateway announces its smoke detectors and alarm lines with its own MAC address in what Home Assistant tells devices apart by. The same smoke detector on two gateways is therefore two devices in Home Assistant, and neither gateway touches what the other one announced (see [several gateways on one Home Assistant](../setup/connections.md#several-gateways)).
+
+| | Smoke detector | Alarm line |
+|---|---|---|
+| Discovery topic | `{discovery_prefix}{component}/genius-{device_id}-{mac}/{object_id}/config` | `{discovery_prefix}{component}/genius-alarmline-{line_id}-{mac}/{object_id}/config` |
+| `unique_id` | `genius-{device_id}-{mac}_{object_id}` | `genius-alarmline-{line_id}-{mac}_{object_id}` |
+| `device.identifiers` | `["genius-{device_id}-{mac}"]` | `["genius-alarmline-{line_id}-{mac}"]` |
+| State and command topics (`~`) | `{main_base_topic}/genius-{device_id}` | `{main_base_topic}/genius-alarmline-{line_id}` |
+
+`{mac}` is the MAC address of the gateway in twelve lower-case hex digits, as in its own device ID. The entity IDs do not carry it: Home Assistant builds them from the names, or takes the `default_entity_id` sent with *Update entity IDs when a detector's location changes*.
+
+!!! warning "Changed in v1.8.0"
+    Up to v1.7.0 the discovery topic, the `unique_id` and the device identifier carried no MAC address: `genius-{device_id}` and `genius-alarmline-{line_id}`. At its first MQTT connect after every start a gateway looks for discovery messages it published in that form - those that point to its own base topic, none of another gateway. If there are any - after the update, or after an older firmware ran in between - it clears them, waits three seconds for Home Assistant to drop the devices and publishes them in the form above. The state and command topics did not change.
+
 ### Availability {#availability}
 
 Every discovery config - of the gateway, the smoke detectors and the alarm lines - refers to the [device status topic](#device-status-topic-lwt). While it says `offline`, Home Assistant shows the entity as *unavailable* instead of its last state. The config examples below do not repeat this block:
@@ -88,8 +104,10 @@ The gateway device publishes:
 
 - **1 Status Sensor** - Connection state of the gateway (`online` / `offline`)
 - **3 Diagnostic Sensors** - Free heap memory (%), core temperature (°C) and the reason of the last reset
+- **1 Radio Sensor** - Whether the gateway listens
 - **1 Restart Button** - Remote gateway restart capability
-- **4 Configuration Switches** - Remote control of gateway settings
+- **1 Configuration Switch** - Remote control of a gateway setting
+- **1 Update Entity** - Firmware update
 
 **Topic Structure:**
 ```
@@ -415,7 +433,7 @@ The gateway publishes two diagnostic sensors that share a common state topic for
 **Example:** `homeassistant/button/genius-gateway-1a2b3c4d5e6f/restart/config`
 
 !!! tip "Discovery `node_id`"
-    Home Assistant requires the discovery `node_id` to be a single topic level, so config topics always use the flat `{gateway_device_id}` (or, for sub-devices, `genius-{device_id}`) - never a nested path. Because the device ID already embeds the gateway's MAC address, entities from different gateway instances never collide on a shared MQTT broker.
+    Home Assistant requires the discovery `node_id` to be a single topic level, so config topics always use the flat `{gateway_device_id}` (or, for sub-devices, `genius-{device_id}-{mac}`) - never a nested path. Because the device ID already embeds the gateway's MAC address, entities from different gateway instances never collide on a shared MQTT broker.
 
 **:material-information-outline: Description:** Button entity for remotely restarting the gateway
 
@@ -468,9 +486,9 @@ The gateway publishes two diagnostic sensors that share a common state topic for
 
 ---
 
-#### Configuration Switches
+#### Configuration Switch
 
-Four switches provide remote control of gateway configuration settings that affect device discovery and alert processing.
+One switch gives remote control of a gateway setting.
 
 **:material-message-outline: Config Topic Pattern**
 ```
@@ -482,9 +500,8 @@ Four switches provide remote control of gateway configuration settings that affe
 | Suffix | Display Name | Setting Controlled |
 |--------|--------------|-------------------|
 | `alert_unknown` | Alert on Unknown Detectors | Process alerts from unregistered smoke detectors |
-| `line_commissioning` | Add Line from Commissioning | Auto-add alarm lines from commissioning packets |
-| `line_alarm` | Add Line from Alarm | Auto-add alarm lines from alarm packets |
-| `line_test` | Add Line from Line Test | Auto-add alarm lines from line test packets |
+
+Up to v1.7.0 there were three more switches - `line_commissioning`, `line_alarm` and `line_test` - for settings that are gone (see [Gateway Settings](../features/gateway-settings.md#alarm-lines)). The gateway clears their discovery messages, so Home Assistant removes the entities.
 
 **:material-code-json: Config Payload Example (Alert on Unknown Detectors)**
 ```json
@@ -518,10 +535,7 @@ Four switches provide remote control of gateway configuration settings that affe
 **:material-code-json: State Payload (JSON with all switches)**
 ```json
 {
-  "alert_unknown": "ON",
-  "line_commissioning": "OFF",
-  "line_alarm": "OFF",
-  "line_test": "ON"
+  "alert_unknown": "ON"
 }
 ```
 
@@ -532,9 +546,6 @@ Four switches provide remote control of gateway configuration settings that affe
 
 **Examples:**
 - `homeassistant/genius-gateway-1a2b3c4d5e6f/gateway/alert_unknown/set`
-- `homeassistant/genius-gateway-1a2b3c4d5e6f/gateway/line_commissioning/set`
-- `homeassistant/genius-gateway-1a2b3c4d5e6f/gateway/line_alarm/set`
-- `homeassistant/genius-gateway-1a2b3c4d5e6f/gateway/line_test/set`
 
 **:material-code-json: Command Payloads**
 
@@ -638,7 +649,8 @@ When update is available:
   "installed_version": "1.1.0",
   "latest_version": "1.2.0",
   "title": "Genius Gateway Firmware 1.2.0",
-  "release_url": "https://github.com/hmbacher/genius-gateway/releases/latest"
+  "release_url": "https://github.com/hmbacher/genius-gateway/releases/latest",
+  "release_summary": "Contains breaking changes (v1.2.0) - read the release notes before installing."
 }
 ```
 
@@ -648,6 +660,7 @@ When update is available:
 - `latest_version` - Latest available firmware version from GitHub releases
 - `title` - Human-readable update title
 - `release_url` - URL to GitHub releases page
+- `release_summary` - Names the versions with [breaking changes](../setup/system.md#breaking-changes) the update brings - the latest release and those it skips; empty if there are none or no update is available. Home Assistant shows it next to the install button
 
 **Command Topic:** `{discovery_prefix}{gateway_device_id}/update/install`
 
@@ -726,10 +739,10 @@ homeassistant/genius-gateway-aabbcc/genius-1746234159/...
 
 **:material-message-outline: Config Topic Pattern**
 ```
-{discovery_prefix}binary_sensor/{device_id}/smoke/config
+{discovery_prefix}binary_sensor/genius-{device_id}-{mac}/smoke/config
 ```
 
-**Example:** `homeassistant/binary_sensor/genius-1746234159/smoke/config`
+**Example:** `homeassistant/binary_sensor/genius-1746234159-aabbcc/smoke/config`
 
 **:material-information-outline: Description:** Main alarm state sensor for the smoke detector
 
@@ -742,12 +755,12 @@ homeassistant/genius-gateway-aabbcc/genius-1746234159/...
 {
   "~": "homeassistant/genius-gateway-aabbcc/genius-1746234159",
   "name": "Smoke Detector",
-  "unique_id": "genius-1746234159_smoke",
+  "unique_id": "genius-1746234159-aabbcc_smoke",
   "device_class": "smoke",
   "state_topic": "~/smoke/state",
   "entity_picture": "http://192.168.1.100/hekatron-genius-plus-x.png",
   "device": {
-    "identifiers": ["genius-1746234159"],
+    "identifiers": ["genius-1746234159-aabbcc"],
     "name": "Genius Plus X",
     "manufacturer": "Hekatron Vertriebs GmbH",
     "model": "Genius Plus X",
@@ -765,7 +778,7 @@ homeassistant/genius-gateway-aabbcc/genius-1746234159/...
 - `device_class` - `smoke`
 - `state_topic` - Plain string `ON` / `OFF`
 - `entity_picture` - Detector icon URL (omitted if no valid IP)
-- `device.identifiers` - Stable device ID (`genius-{device_id}`)
+- `device.identifiers` - Stable device ID with the MAC address of the gateway (`genius-{device_id}-{mac}`, see [IDs of the gateway](#sub-device-ids))
 - `device.model` - Smoke detector model name (e.g. `"Genius Plus X"`)
 - `device.name` - Smoke detector model name; the detector's location instead if the *Update entity IDs when a detector's location changes* option is enabled
 - `default_entity_id` - Only sent while that option is enabled (not part of the example above): explicit entity ID `<domain>.<prefix>_<entity>`, e.g. `binary_sensor.living_room_smoke_detector`. The prefix is the detector's location reduced to `[a-z0-9_]` or, without a usable location, `genius_<serial number>`. All entities of the detector, including the diagnostic ones, carry it. When the prefix changes, the gateway clears the retained config topics of the detector (empty payload, QoS 1), waits 3 s and publishes them again
@@ -838,7 +851,7 @@ Each entity's discovery config uses `availability_template` on this same topic, 
 
 **Discovery Config Topic Pattern:**
 ```
-{discovery_prefix}{component}/genius-{device_id}/{object_id}/config
+{discovery_prefix}{component}/genius-{device_id}-{mac}/{object_id}/config
 ```
 
 **Status binary_sensor entities** (`value_template` extracts a boolean as `ON`/`OFF`):
@@ -944,7 +957,7 @@ homeassistant/genius-gateway-aabbcc/genius-alarmline-123456789/...
 
 **:material-message-outline: Topic Pattern**
 ```
-{discovery_prefix}button/genius-alarmline-{line_id}/{object_id}/config
+{discovery_prefix}button/genius-alarmline-{line_id}-{mac}/{object_id}/config
 ```
 
 **:material-information-outline: Description:** Configuration messages for Home Assistant button discovery
@@ -965,7 +978,7 @@ homeassistant/genius-gateway-aabbcc/genius-alarmline-123456789/...
 {
   "~": "homeassistant/genius-gateway-aabbcc/genius-alarmline-123456789",
   "name": "Start Line Test",
-  "unique_id": "genius-alarmline-123456789_linetest-start",
+  "unique_id": "genius-alarmline-123456789-aabbcc_linetest-start",
   "command_topic": "~/linetest-start/set",
   "icon": "mdi:map-marker",
   "availability": [{
@@ -974,7 +987,7 @@ homeassistant/genius-gateway-aabbcc/genius-alarmline-123456789/...
   }],
   "availability_mode": "all",
   "device": {
-    "identifiers": ["genius-alarmline-123456789"],
+    "identifiers": ["genius-alarmline-123456789-aabbcc"],
     "name": "Alarm Line 'First Floor'",
     "manufacturer": "Genius Gateway Project",
     "model": "Genius Plus X Alarm Line",
@@ -1043,10 +1056,10 @@ homeassistant/genius-gateway-aabbcc/genius-alarmline-123456789/...
 
 **:material-message-outline: Config Topic**
 ```
-{discovery_prefix}sensor/genius-alarmline-{line_id}/transmission/config
+{discovery_prefix}sensor/genius-alarmline-{line_id}-{mac}/transmission/config
 ```
 
-**Example:** `homeassistant/sensor/genius-alarmline-123456789/transmission/config`
+**Example:** `homeassistant/sensor/genius-alarmline-123456789-aabbcc/transmission/config`
 
 **:material-message-outline: State Topic**
 ```
@@ -1258,7 +1271,7 @@ The root can be changed in the [settings](../setup/connections.md#mqtt-value-tre
 | `{root}/lines/{lineId}/fault_count` | integer: detectors of the line with at least one fault |
 | `{root}/lines/{lineId}/device_count` | integer: detectors on the line |
 
-`{lineId}` is the alarm line ID as a decimal number, the same value as `devices/{id}/line_id`. A line is published if it is in the list of [alarm lines](../features/alarm-lines-management.md) or if a detector is on it; detectors without a known line and the broadcast line are not lines.
+`{lineId}` is the alarm line ID as a decimal number, the same value as `devices/{id}/line_id`. Only a registered [alarm line](../features/alarm-lines-management.md) of the gateway is published, with or without detectors on it. A line that is not registered has no topics, also if detectors of the gateway are on it: they keep their own topics under `devices/` and count in `{root}/alarm`, `{root}/alarming_count` and `{root}/fault_count`. Detectors without a known line and the broadcast line are not lines.
 
 The four status topics follow the [current status](../features/device-management.md#current-status) of the detector: a flag has a value once the detector reported it over the air or an acoustic readout delivered it, and none before - the gateway does not publish an OK that nobody confirmed.
 

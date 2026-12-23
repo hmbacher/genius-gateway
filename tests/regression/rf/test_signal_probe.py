@@ -19,6 +19,7 @@ PROBE = "/rest/config-check-probe"
 KNOWN, UNKNOWN, SILENT = 900295, 900294, 900297
 LINE = 0x7E57A1A3
 CODE = testdata.line_code("A", 3)
+LEVEL = -57  # how well KNOWN heard the probe, as its answer tells
 MADE_UP = {sim.module_of(KNOWN), sim.module_of(UNKNOWN), sim.module_of(SILENT)}
 
 
@@ -49,7 +50,8 @@ def stopped_survey(dev_gg, simulator, detectors):
         started = phase(events, "started", since=t)
         again = dev_gg.request("POST", PROBE).status_code
         time.sleep(4)  # the gateway's own sweep (about 3 s) is over
-        simulator.send(sim.probe_response(KNOWN, line=LINE, code=CODE), "Probe answer (registered made-up)", settle=1)
+        simulator.send(sim.probe_response(KNOWN, line=LINE, code=CODE, level=LEVEL), "Probe answer (registered made-up)",
+                       settle=1)
         simulator.send(sim.probe_response(UNKNOWN, line=LINE, code=CODE), "Probe answer (unregistered made-up)",
                        settle=1)
         live = wait_for(lambda: made_up_only([e.data["responder"] for e in events.since(t, "config-check-probe")
@@ -83,8 +85,10 @@ def test_answers_are_reported_as_they_come(stopped_survey):
     for event in events.values():
         assert event["sweepId"] == sweep
         r = event["responder"]
-        assert (r["lineId"], r["groupLine"], r["status"]) == (LINE, CODE, 0)
+        assert (r["lineId"], r["groupLine"], r["status"]) == (LINE, sim.PROBE_BYTE_30, 0)
         assert -120 <= r["rssi"] < 0
+    assert events[sim.module_of(KNOWN)]["responder"]["gwRssi"] == LEVEL, "how well it heard the probe"
+    assert "gwRssi" not in events[sim.module_of(UNKNOWN)]["responder"], "an answer that does not tell"
 
 
 def test_stop_ends_the_survey_with_its_answers(stopped_survey):
@@ -127,6 +131,20 @@ def test_cancel_discards_the_survey(dev_gg, stopped_survey):
         assert phase(events, "done", since=t, timeout=1) is None, "no done after a cancel"
     r = dev_gg.get(PROBE + "/discovered")
     assert set(made_up_only(r["discovered"])) == {sim.module_of(UNKNOWN)}, "the last finished survey stays"
+
+
+def test_sweep_is_no_alarm_line_action(dev_gg, stopped_survey):
+    """Up to v1.7.0 every sweep ended with 'alarm-line-action-finished': the Alarm Lines page announced an
+    action nobody had started, and the MQTT state of the last line action was published again."""
+    with EventStream(dev_gg, "config-check-probe", "alarm-line-action-finished") as events:
+        time.sleep(1)  # the subscription is in before the survey starts
+        t = time.time()
+        assert dev_gg.request("POST", PROBE).status_code == 202
+        assert phase(events, "started", since=t) is not None
+        time.sleep(5)  # the gateway's own sweep (about 3 s) is over
+        assert dev_gg.post(PROBE + "/cancel")["success"] is True
+        assert phase(events, "cancelled", since=t, timeout=10) is not None
+        assert not events.since(t, "alarm-line-action-finished"), "a sweep ended as an alarm line action"
 
 
 def test_full_survey_marks_the_silent_module_out_of_range(dev_gg, stopped_survey):

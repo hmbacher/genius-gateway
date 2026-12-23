@@ -116,10 +116,12 @@
 			});
 			
 			if (!response.ok) {
-				// All upload errors (including file size) are handled via WebSocket EVENT_OTA_UPDATE
-				// The backend's handleError() method emits detailed error information
-				// which updates telemetry and displays in FirmwareUpdateDialog
+				// Why the gateway refused a file comes with the WebSocket event EVENT_OTA_UPDATE, and
+				// that text is the one to show. A request that was turned away before it reached the
+				// upload (by the web server or by a proxy in front of it) brings no such event: the
+				// dialog would wait for it for ever, so it is told here.
 				console.error(`Firmware upload failed with HTTP ${response.status}`);
+				telemetry.otaStartFailed(`Upload failed (HTTP ${response.status})`);
 				return;
 			}
 			// Success/progress comes via WebSocket events to telemetry
@@ -178,7 +180,13 @@
 	function confirmBinUpload() {
 		modals.open(ConfirmDialog as unknown as ModalComponent<any>, {
 			title: 'Confirm Flashing the Device',
-			message: 'Are you sure you want to overwrite the existing firmware with a new one?',
+			message:
+				'Are you sure you want to overwrite the existing firmware with a new one?<br><br>' +
+				'<strong>Breaking changes are not checked for an uploaded file.</strong> ' +
+				(page.data.features.download_firmware
+					? 'They are only shown when a release is installed from the GitHub Firmware Manager. '
+					: '') +
+				'Read the release notes of this version and of every version you skip first.',
 			labels: {
 				cancel: { label: 'Abort', icon: Cancel },
 				confirm: { label: 'Upload', icon: OTA }

@@ -73,6 +73,18 @@ def reset(dev_gg, guest_gg, anonymous_gg, broker, bench_env, serial_log, ha_or_n
     if not port:
         pytest.skip("the factory reset is undone over the serial port of Dev-GG (DEV_GG_SERIAL_PORT)")
     as_found = gateway_configuration(dev_gg)
+    try:
+        seen = reset_and_put_back(dev_gg, guest_gg, anonymous_gg, broker, bench_env, serial_log, port)
+    finally:
+        # wherever it stopped: the made-up smoke detector and alarm line do not stay on Dev-GG
+        remove_test_data(dev_gg, ha_or_none, [LOCATION])
+    time.sleep(3)
+    seen["differences"] = differences(as_found, gateway_configuration(dev_gg))
+    yield seen
+
+
+def reset_and_put_back(dev_gg, guest_gg, anonymous_gg, broker, bench_env, serial_log, port):
+    """What was seen on the way; the made-up smoke detector and alarm line are on Dev-GG again at the end."""
     dev_gg.put_device(testdata.detector(DEVICE, LOCATION))
     dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression factory reset")])
     time.sleep(5)  # written to the file system
@@ -117,11 +129,8 @@ def reset(dev_gg, guest_gg, anonymous_gg, broker, bench_env, serial_log, ha_or_n
             pause.__exit__(None, None, None)
     guest_gg.sign_in()
     seen["made-up data back"] = any(d["id"] == DEVICE for d in dev_gg.devices())
-    remove_test_data(dev_gg, ha_or_none, [LOCATION])
-    time.sleep(3)
-    seen["differences"] = differences(as_found, gateway_configuration(dev_gg))
     RUN_INFO["factory reset"] = "; ".join(run.log)
-    yield seen
+    return seen
 
 
 def test_only_an_administrator_resets(reset):
@@ -158,8 +167,10 @@ def test_defaults_are_written_as_files_again(reset):
     """Every settings file the gateway had is there again - with defaults."""
     missing = [name for name in reset["before"]["files"] if name not in reset["after"]["files"]]
     # the scheme of the gateway entity IDs is only noted once Home Assistant was served; the device list
-    # as one file is only there for an older firmware, where the list was split from it - not written anew
-    assert [name for name in missing if name not in ("/config/ha-identity.json", "/config/gateway-devices.json")] == []
+    # as one file is only there for an older firmware, where the list was split from it - not written anew.
+    # The log files are no settings: they are gone, and the log starts anew if it is kept in a file
+    assert [name for name in missing if name not in ("/config/ha-identity.json", "/config/gateway-devices.json")
+            and not name.startswith("/log/")] == []
 
 
 def test_flash_written_back_brings_everything_back(reset, dev_gg):

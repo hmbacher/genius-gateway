@@ -63,6 +63,19 @@ const config: UserConfig = {
 			}
 		}
 	},
+	// Dev server only: found lazily, each of these made the dev server optimise again and reload the
+	// page on its first visit - with a proxy socket error and "Cannot read properties of undefined
+	// (reading 'call')" on the page.
+	optimizeDeps: {
+		include: [
+			'svelte-modals',
+			'svelte-focus-trap',
+			'jwt-decode',
+			'msgpack-lite',
+			'dayjs',
+			'svelte-dnd-action'
+		]
+	},
 	build: {
 		minify: 'terser',
 		sourcemap: false,

@@ -248,11 +248,11 @@
 				{/if}
 				{#if lineRequired}
 					<button
-						class="btn btn-warning btn-xs gap-1"
+						class="btn btn-xs gap-1"
 						title="Set the rotary position - the next radio packet of the module tells it as well"
 						onclick={() => onEdit(index)}
 					>
-						<LineAlert class="h-3.5 w-3.5" /> Line required
+						<LineAlert class="h-3.5 w-3.5" /> Line not known
 					</button>
 				{/if}
 			{/if}
@@ -338,11 +338,11 @@
 				{/if}
 				{#if lineRequired}
 					<button
-						class="btn btn-warning btn-xs gap-1"
+						class="btn btn-xs gap-1"
 						title="Set the rotary position - the next radio packet of the module tells it as well"
 						onclick={() => onEdit(index)}
 					>
-						<LineAlert class="h-3.5 w-3.5" /> Line required
+						<LineAlert class="h-3.5 w-3.5" /> Line not known
 					</button>
 				{/if}
 			{/if}

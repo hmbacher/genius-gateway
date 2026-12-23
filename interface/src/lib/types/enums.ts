@@ -4,7 +4,7 @@
 
 // From AlarmLinesService.h
 export enum AlarmLineAcquisition {
-  /** /< Built-in alarm line (e.g. broadcast line) */
+  /** /< Not used any more (was the built-in broadcast line); kept for the numbering */
   BuiltIn = 0,
   /** /< Discovered via received genius packet */
   GeniusPacket,

@@ -438,6 +438,15 @@ public:
     /// Initialize the gateway devices service
     void begin();
 
+    /**
+     * Whether a smoke detector that Home Assistant knows and this gateway does not may be removed
+     * there (HAService::enableLeftoverSweep). Not before the list is read and its detectors are
+     * registered, not while a detector file is unreadable and the loss is not acknowledged - that
+     * detector is missing here, not removed - and not with an empty list: a list that was emptied
+     * cannot be told from one that was lost.
+     */
+    bool haLeftoversMayBeCleared();
+
     /// Add a genius device based on radio module and smoke detector serial numbers
     bool AddGeniusDevice(const uint32_t snRadioModule,
                          const uint32_t snSmokeDetector);
@@ -561,7 +570,7 @@ public:
     /// Something the tree publishes may have changed outside this service (e.g. the alarm lines)
     void treeMarkDirty() { _treeDirty = true; }
 
-    /// Where the tree gets the names of the configured alarm lines (called on the loop task, outside of our lock)
+    /// Where the tree gets the registered alarm lines and their names - it publishes no other line (called on the loop task, outside of our lock)
     void setLineNameProvider(std::function<std::vector<genius_tree::LineName>()> provider) { _treeLineNames = std::move(provider); }
 
     /// Number of devices with at least one active fault (GENIUS_STATUS_FAULT_MASK)
@@ -834,6 +843,7 @@ private:
     std::string _treeSweepPrefix;               ///< "<root>/" of the running sweep
     std::set<uint32_t> _treeSweepDevices;       ///< Detector ids that have retained topics on the broker
     std::set<uint32_t> _treeSweepLines;         ///< Alarm line ids that have retained topics on the broker
+    std::atomic<bool> _haSubDevicesReady{false}; ///< The detectors read at the start are registered as HA sub-devices
     std::atomic<bool> _treeSweepActive{false};  ///< A sweep is collecting; lets the MQTT task skip everything else
     uint32_t _treeSweepStart = 0;               ///< millis() when the running sweep subscribed
     void _treeSweepBegin();                     ///< Subscribe to the tree's own topics and collect what the broker retains

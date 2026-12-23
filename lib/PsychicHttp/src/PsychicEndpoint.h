@@ -28,6 +28,8 @@ class PsychicEndpoint
     String uri();
 
     static esp_err_t requestCallback(httpd_req_t *req);
+    // Asks the filter of a WebSocket handler before the handshake is answered
+    static esp_err_t wsPreHandshakeCallback(httpd_req_t *req);
 };
 
 #endif // PsychicEndpoint_h

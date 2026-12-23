@@ -36,7 +36,9 @@
 	function detail(c: WSLoggerClient): string {
 		const address = `${c.address}:${c.port}`;
 		const agent = c.name ? shortUserAgent(c.userAgent) : '';
-		return agent ? `${address} · ${agent}` : address;
+		// Who it is to the gateway: the user whose access token it came with, or the logger token
+		const who = c.user ? `user ${c.user}` : c.loggerToken ? 'logger token' : '';
+		return [address, agent, who].filter((part) => part).join(' · ');
 	}
 
 	function iconFor(c: WSLoggerClient) {

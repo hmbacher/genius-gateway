@@ -7,6 +7,7 @@ import websocket
 from playwright.sync_api import sync_playwright
 
 from bench import simulator as sim
+from bench.logger import connect_logger
 from bench.webui import WebUi
 from conftest import wait_for
 
@@ -30,7 +31,7 @@ def client(dev_gg, name):
 def clients(dev_gg, admin_credentials, logger_on):
     """A logging tool that counts the binary messages it gets, and the Packet Visualizer in a browser."""
     received = {"packets": 0}
-    tool = websocket.create_connection(dev_gg.ws_base + "/ws/logger?client=regression-recorder", timeout=5)
+    tool = connect_logger(dev_gg, "?client=regression-recorder")
     tool.recv()
     tool.settimeout(None)
 

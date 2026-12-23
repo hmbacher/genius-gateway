@@ -1,4 +1,5 @@
-"""The controls of the gateway in Home Assistant: the four configuration switches and the restart button.
+"""The controls of the gateway in Home Assistant: the configuration switch and the restart button. The three
+switches that added alarm lines from packets went with v1.8.0; their entities are taken out of Home Assistant.
 
 Home Assistant sends the commands - the suite itself never publishes on a command topic of a real gateway.
 Every switch is put back to the value it had; the restart button restarts Dev-GG once.
@@ -12,18 +13,9 @@ pytestmark = [pytest.mark.device, pytest.mark.ha]
 
 SETTINGS = "/rest/gateway-settings"
 # switch object id -> key in the gateway settings
-SWITCHES = {
-    "alert_unknown": "alert_on_unknown_detectors",
-    "line_commissioning": "add_alarm_line_from_commissioning_packet",
-    "line_alarm": "add_alarm_line_from_alarm_packet",
-    "line_test": "add_alarm_line_from_line_test_packet",
-}
-NAMES = {
-    "alert_unknown": "Alert on Unknown Detectors",
-    "line_commissioning": "Add Line from Commissioning",
-    "line_alarm": "Add Line from Alarm",
-    "line_test": "Add Line from Line Test",
-}
+SWITCHES = {"alert_unknown": "alert_on_unknown_detectors"}
+NAMES = {"alert_unknown": "Alert on Unknown Detectors"}
+RETIRED = ("line_commissioning", "line_alarm", "line_test")
 
 
 @pytest.fixture(scope="module")
@@ -98,8 +90,19 @@ def test_switch_in_home_assistant_changes_the_setting(watch, ha, dev_gg, found_s
         dev_gg.post(SETTINGS, found_settings)
 
 
+@pytest.mark.parametrize("object_id", RETIRED)
+def test_retired_switch_is_taken_out_of_home_assistant(broker, ha, dev_gg, object_id):
+    """A gateway that ran v1.7.0 left the discovery of the switch on the broker: the firmware clears it with an
+    empty retained message, and Home Assistant drops the entity. Dev-GG announced these switches up to the
+    build before; the upgrade stage checks the same after a real v1.7.0."""
+    topic = "homeassistant/switch/genius-gateway-%s/%s/config" % (dev_gg.mac_id, object_id)
+    assert not broker.retained(topic), "nothing of the switch is on the broker"
+    unique_id = "genius-gateway-%s_main_%s" % (dev_gg.mac_id, object_id)
+    assert ha.entity_by_unique_id(unique_id) is None, "Home Assistant has no such switch"
+
+
 def test_change_in_the_web_interface_reaches_home_assistant(watch, ha, dev_gg, found_settings):
-    object_id = "line_test"
+    object_id = "alert_unknown"
     config = _config(watch, "switch", object_id)
     entity = _entity(ha, config)
     key = SWITCHES[object_id]

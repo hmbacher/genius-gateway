@@ -112,6 +112,8 @@ The blocking time applies to the smoke detectors that were alarming when the ala
 - **A new alarm of one of these detectors is held back** for the blocking time.
 - **Every other smoke detector alarms as usual.** An alarm elsewhere in the house is never blocked.
 - **An alarm that still lasts when the blocking time is over is raised then** - whether the time ran out or the blocking was ended by hand. A smoke detector announces an alarm only once when it starts, so the gateway keeps track of a held-back alarm until the detector reports that it has ended.
+
+For the same reason an alarm that was running when the gateway restarted stays active after the restart - on the overview, in Home Assistant and in the overall alarm state - until the smoke detector reports its end or the alarm is ended here.
 - If no smoke detector was alarming, nothing is blocked.
 
 #### Alarm Blocking Counter

@@ -62,8 +62,8 @@ static genius_packet_t analyze(const std::vector<uint8_t> &f)
 
 static void test_network_test_of_an_old_fm_pro()
 {
-    // Start: test mode 0x06. The collective bit (flags 0x58 instead of 0x48) comes from DIP 3 (send collective
-    // alarm) of this module, not from the kind of test - an old FM Basis sends 0x48 for both tests.
+    // Start: test mode 0x06. Only a network test carries the collective bit (flags 0x58 instead of 0x48), and only
+    // with DIP 3 (send collective alarm) of this module on - an old FM Basis, without DIP switches, sends 0x48.
     auto start = frame(0xCC18, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x15, 0x58, {0x66, 0x04, 0x06});
     CHECK(start.size() == 29);
     genius_packet_t p = analyze(start);
@@ -72,6 +72,7 @@ static void test_network_test_of_an_old_fm_pro()
     CHECK(p.line_id == LINE);
     CHECK(p.origin_line_code == A1);
     CHECK(p.hops == 0); // hops travelled: the original
+    CHECK(p.sequence == 0x15 && p.sender_line_code == A1);
 
     // The copy an old FM Basis forwarded: its own serial as sender, the originator's line code stays
     auto copy = frame(0xCC18, A1, OLD_PRO, OLD_BASIS, LINE, 0x0E, 0x15, 0x58, {0x66, 0x04, 0x06});
@@ -80,6 +81,7 @@ static void test_network_test_of_an_old_fm_pro()
     CHECK(p.origin_id == OLD_PRO && p.sender_id == OLD_BASIS);
     CHECK(p.origin_line_code == A1);
     CHECK(p.hops == 1); // forwarded once
+    CHECK(p.sequence == 0x15); // the copy keeps the sequence number of the original
 
     // Stop: test mode 0x00, also with the collective bit
     p = analyze(frame(0xCC18, A1, OLD_PRO, OLD_PRO, LINE, 0x0F, 0x20, 0x58, {0x66, 0x04, 0x00}));
@@ -162,6 +164,7 @@ static void test_commissioning_probe_in_the_network_test()
     p = analyze(response);
     CHECK(p.type == HPT_COMMISSIONING_PROBE_RESPONSE);
     CHECK(p.origin_id == OLD_PRO && p.line_id == 0xFFFFFFFFu);
+    CHECK(p.requester_sn == OLD_BASIS); // whose request the originator heard
 }
 
 static void test_short_and_null()

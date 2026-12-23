@@ -126,6 +126,19 @@ public:
         return *this;
     }
 
+    /**
+     * A switch of an older firmware that is gone: whenever the switches are published, its
+     * retained config is cleared, so Home Assistant drops the entity - under the topic of today
+     * and, like for the switches that stay, under the one of a firmware before v1.6.0.
+     *
+     * @param objectId  object id the switch had
+     */
+    HAGroupedSwitchPublisher &retire(const String &objectId)
+    {
+        _retired.push_back(objectId);
+        return *this;
+    }
+
     /** Register with HAService::onPublishAll and onUnpublishAll. */
     void begin()
     {
@@ -154,6 +167,12 @@ public:
             _publishSwitchConfig(sw);
             _subscribe(sw);
         }
+        for (const String &objectId : _retired)
+        {
+            // A firmware that announced its entities under another topic left the config there
+            _haService->purgeLegacyConfig("switch", objectId, _haService->getDeviceId());
+            _haService->publish(_configTopic(objectId), String(), 0, true, false);
+        }
 
         publishState();
     }
@@ -167,11 +186,7 @@ public:
         _haService->publish(_sharedStateTopicAbs(), String(), 0, true, false);
 
         for (const auto &sw : _switches)
-        {
-            String configTopic = _haService->getDiscoveryPrefix() + "switch" +
-                                 "/" + _haService->getDeviceId() + "/" + sw.objectId + "/config";
-            _haService->publish(configTopic, String(), 0, true, false);
-        }
+            _haService->publish(_configTopic(sw.objectId), String(), 0, true, false);
     }
 
     /** Publish only the shared state JSON. No-op if HAService is not ready. */
@@ -212,6 +227,7 @@ protected:
     HAService *_haService;
     String _topicSuffix;
     std::vector<Switch> _switches;
+    std::vector<String> _retired; ///< Object ids of switches that are gone (see retire())
     std::map<String, std::pair<String, uint32_t>> _subscriptions; ///< objectId -> (command topic, subscription id)
 
     // Liveness flag captured by the lambdas registered with HAService in begin().
@@ -219,6 +235,12 @@ protected:
     // instead of dereferencing freed memory - HAService never deregisters its
     // _publishCallbacks/_unpublishCallbacks, so the lambdas can outlive us.
     std::shared_ptr<bool> _alive;
+
+    /// Discovery config topic of a switch
+    String _configTopic(const String &objectId) const
+    {
+        return _haService->getDiscoveryPrefix() + "switch" + "/" + _haService->getDeviceId() + "/" + objectId + "/config";
+    }
 
     String _sharedStateTopicRel() const
     {

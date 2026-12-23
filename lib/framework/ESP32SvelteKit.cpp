@@ -26,6 +26,7 @@ ESP32SvelteKit::ESP32SvelteKit(PsychicHttpServer *server, unsigned int numberEnd
                                                                                           _apStatus(server, &_securitySettingsService, &_apSettingsService),
                                                                                           _socket(server, &_securitySettingsService, AuthenticationPredicates::IS_AUTHENTICATED),
                                                                                           _notificationService(&_socket),
+                                                                                          _logService(server, &ESPFS, &_securitySettingsService, &_socket),
 #if FT_ENABLED(FT_NTP)
                                                                                           _ntpSettingsService(server, &ESPFS, &_securitySettingsService),
                                                                                           _ntpStatus(server, &_securitySettingsService),
@@ -106,6 +107,9 @@ void ESP32SvelteKit::begin()
             ESP_LOGV(SVK_TAG, "LittleFS mounted successfully");
         }
     }
+
+    // The log first: its level and its outputs apply to everything that starts after it
+    _logService.begin();
 
     if (_preServiceHook)
     {
@@ -209,6 +213,7 @@ void ESP32SvelteKit::begin()
         _socket.emitEvent("app_version", root, originId.c_str(), true); });
 
     _notificationService.begin();
+    _logService.beginEndpoints();
     _apSettingsService.begin();
     _factoryResetService.begin();
     _featureService.begin();
@@ -259,6 +264,11 @@ void ESP32SvelteKit::begin()
 #if FT_ENABLED(FT_SECURITY)
     _authenticationService.begin();
     _securitySettingsService.begin();
+    // A connection of the event socket is checked when it is opened. When users, passwords or the
+    // secret change, the connections whose token has just ended are closed.
+    _securitySettingsService.addUpdateHandler([this](const String &originId)
+                                              { _socket.closeClientsWithInvalidToken(); },
+                                              false);
 #endif
 
 #if FT_ENABLED(FT_SLEEP)

@@ -38,7 +38,7 @@ All numbers were measured on the Genius Gateway hardware (`gg-v1_0`, 8 MB of PSR
 | **Writing** | | |
 | What a change of one detector writes | The whole list | The file of that detector |
 | Flash wear by a change, in blocks of 4 KB | Grows with the list: 2 with two detectors, about 10 with eleven, 46 with fifty | One or two, whatever the length of the list |
-| Writing it, fifty detectors | 5.5 to 6 s, in the receiving task | 0.45 s in the writer task - 0.07 s of it flash work; about every seventh time 0.7 s and now and then 3.5 s, when the file system tidies up |
+| Writing it, fifty detectors | 5.5 to 6 s, in the receiving task | 0.45 s in the writer task - 0.11 s of it flash work; about every third time 0.25 s and about every tenth 0.4 to 0.6 s, when the file system tidies up |
 | Other tasks while the flash is programmed | All stopped for about 35 ms per block | None stopped on the boards with 8 MB of PSRAM; on the others as before, for one or two blocks instead of 46 |
 | Several changes within seconds | One write of the whole list each | One write for all of them |
 | Import of a list of fifty | Not measured | About 6 s |
@@ -159,7 +159,7 @@ What the file per detector costs and saves, with fifty detectors:
 
 | | One file, buffered writing | A file per detector |
 | --- | --- | --- |
-| Flash work for one changed detector | 3.7 s | 0.07 s; about every seventh time 0.7 s and now and then 3.5 s |
+| Flash work for one changed detector | 3.7 s | 0.11 s; about every third time 0.25 s and about every tenth 0.4 to 0.6 s |
 | The same including building the JSON and finding what changed | about 4 s | 0.45 s |
 | Import of the whole list | about 4 s | 6 s |
 | Reading the list at start | not measured | 0.7 to 0.8 s |

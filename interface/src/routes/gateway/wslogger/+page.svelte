@@ -8,6 +8,7 @@
 	import { notifications } from '$lib/components/toasts/notifications';
 	import type { WSLoggerClient, WSLoggerClients, WSLoggerSettings } from '$lib/types/models';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Collapsible from '$lib/components/Collapsible.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import DirtyMarker from '$lib/components/DirtyMarker.svelte';
@@ -16,8 +17,18 @@
 	import IconLogger from '~icons/tabler/brackets-angle';
 	import IconLink from '~icons/tabler/link';
 	import IconSettings from '~icons/tabler/adjustments';
-	import IconSave from '~icons/tabler/device-floppy';
-	import IconWarning from '~icons/tabler/alert-triangle';
+	import IconKey from '~icons/tabler/key';
+	import IconTrash from '~icons/tabler/trash';
+	import IconPlus from '~icons/tabler/plus';
+	import IconRefresh from '~icons/tabler/refresh';
+	import IconCopy from '~icons/tabler/copy';
+	import IconEye from '~icons/tabler/eye';
+	import IconEyeOff from '~icons/tabler/eye-off';
+	import IconCancel from '~icons/tabler/x';
+	import { modals } from 'svelte-modals';
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import InfoPopover from '$lib/components/InfoPopover.svelte';
+	import { copyText } from '$lib/utils/clipboard';
 
 	/** How often the status (and the connected clients) is fetched while the page is open. */
 	const POLL_MS = 2000;
@@ -35,7 +46,77 @@
 	let fetchedAt = $state(0);
 	let now = $state(Date.now());
 
-	const loggerUrl = `ws://${window.location.host}/ws/logger`;
+	const wsProtocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+
+	/** The logger token; '' if there is none, null until the gateway answered. */
+	let loggerToken = $state<string | null>(null);
+	/** The token is on the screen only while the user asks for it; every visit starts without it. */
+	let tokenShown = $state(false);
+	/** What stands in place of the hidden token: says nothing about it, not even its length. */
+	const HIDDEN_TOKEN = '\u2022'.repeat(12);
+	const loggerUrlStart = `${wsProtocol}://${window.location.host}/ws/logger?access_token=`;
+	/** What a tool connects to: with the logger token, if there is one. This is what is copied. */
+	let loggerUrl = $derived(loggerUrlStart + (loggerToken || '<token>'));
+	/** The URL as the page shows it: without the token unless the user asked for it. */
+	let shownUrl = $derived(
+		loggerUrlStart + (loggerToken ? (tokenShown ? loggerToken : HIDDEN_TOKEN) : '<token>')
+	);
+
+	async function tokenRequest(method: 'GET' | 'POST' | 'DELETE') {
+		try {
+			const response = await fetch('/rest/wslogger/token', { method, headers: headers() });
+			if (!response.ok) throw new Error(String(response.status));
+			loggerToken = ((await response.json()) as { token: string }).token;
+			tokenShown = false; // a new token is not put on the screen unasked either
+			if (method === 'POST') notifications.success('New logger token generated.', 3000);
+			if (method === 'DELETE') notifications.success('Logger token revoked.', 3000);
+		} catch (error) {
+			console.error('Error on the logger token:', error);
+			if (method !== 'GET') notifications.error('The logger token could not be changed.', 3000);
+		}
+	}
+
+	/** A new token: asked first when it replaces one, since tools with the old one are disconnected. */
+	function generateToken() {
+		if (!loggerToken) {
+			tokenRequest('POST');
+			return;
+		}
+		modals.open(ConfirmDialog, {
+			title: 'Replace logger token',
+			message:
+				'Tools that connect with the present token are disconnected and must be given the new one. Replace the token?',
+			labels: {
+				cancel: { label: 'Abort', icon: IconCancel },
+				confirm: { label: 'Replace', icon: IconRefresh }
+			},
+			onConfirm: () => {
+				modals.close();
+				tokenRequest('POST');
+			}
+		});
+	}
+
+	function revokeToken() {
+		modals.open(ConfirmDialog, {
+			title: 'Revoke logger token',
+			message:
+				'Tools that connect with the token are disconnected. Only signed-in users can connect then. Revoke the token?',
+			labels: {
+				cancel: { label: 'Abort', icon: IconCancel },
+				confirm: { label: 'Revoke', icon: IconTrash }
+			},
+			onConfirm: () => {
+				modals.close();
+				tokenRequest('DELETE');
+			}
+		});
+	}
+
+	async function copy(text: string, what: string) {
+		if (await copyText(text)) notifications.success(`${what} copied.`, 2000);
+		else notifications.error('Copying failed - show the token and select it instead.', 4000);
+	}
 
 	function headers(): HeadersInit {
 		return {
@@ -91,6 +172,7 @@
 	onMount(() => {
 		getWSLoggerSettings();
 		getStatus();
+		tokenRequest('GET');
 		const poll = setInterval(getStatus, POLL_MS);
 		const tick = setInterval(() => (now = Date.now()), 1000);
 		return () => {
@@ -105,7 +187,8 @@
 		class="mx-0 my-1 flex flex-col space-y-4
      sm:mx-8 sm:my-8"
 	>
-		<SettingsCard collapsible={false}>
+		<!-- The explanation of the logger token opens below its icon: it must not be cut off at the edge of the card -->
+		<SettingsCard collapsible={false} overflowX="visible" overflowY="visible">
 			{#snippet icon()}
 				<IconLogger class="h-6 w-6" />
 			{/snippet}
@@ -144,9 +227,124 @@
 							<div class="mask mask-hexagon bg-primary h-auto w-10 shrink-0">
 								<IconLink class="text-primary-content h-auto w-full scale-75" />
 							</div>
-							<div class="min-w-0">
+							<div class="min-w-0 flex-1">
 								<div class="font-bold">URL</div>
-								<div class="text-sm break-all opacity-75"><code>{loggerUrl}</code></div>
+								<div class="text-sm break-all opacity-75" data-testid="wslogger-url">
+									<code>{shownUrl}</code>
+								</div>
+							</div>
+							{#if loggerToken}
+								<div class="tooltip tooltip-left" data-tip="Copy the URL with the token">
+									<button
+										class="btn btn-ghost btn-sm btn-circle"
+										aria-label="Copy URL"
+										onclick={() => copy(loggerUrl, 'URL')}
+										data-testid="wslogger-url-copy"
+									>
+										<IconCopy class="h-5 w-5" />
+									</button>
+								</div>
+							{/if}
+						</div>
+
+						<div class="rounded-box bg-base-100 flex items-center space-x-3 px-4 py-2">
+							<div
+								class="mask mask-hexagon h-auto w-10 shrink-0 {loggerToken
+									? 'bg-primary'
+									: 'bg-base-300'}"
+							>
+								<IconKey
+									class="h-auto w-full scale-75 {loggerToken
+										? 'text-primary-content'
+										: 'text-base-content/60'}"
+								/>
+							</div>
+							<div class="min-w-0 flex-1">
+								<div class="flex items-center gap-1 font-bold">
+									Logger Token
+									<InfoPopover label="About the logger token">
+										<p>
+											A logging tool needs this token to receive the packet stream: append it to the
+											URL as <code>access_token</code>.
+										</p>
+										<p class="mt-2">
+											There is one token. A new one replaces it - a tool that still uses the old one
+											is turned away.
+										</p>
+									</InfoPopover>
+								</div>
+								<div class="text-sm break-all opacity-75" data-testid="wslogger-token">
+									{#if loggerToken === null}
+										...
+									{:else if loggerToken}
+										<code>{tokenShown ? loggerToken : HIDDEN_TOKEN}</code>
+									{:else}
+										None - only signed-in users can connect
+									{/if}
+								</div>
+							</div>
+							<!-- Icon buttons as in the other rows; only the buttons at the end of a dialog carry text -->
+							<div class="flex shrink-0">
+								{#if loggerToken}
+									<div
+										class="tooltip tooltip-left"
+										data-tip={tokenShown ? 'Hide the token' : 'Show the token'}
+									>
+										<button
+											class="btn btn-ghost btn-sm btn-circle"
+											aria-label={tokenShown ? 'Hide the token' : 'Show the token'}
+											aria-pressed={tokenShown}
+											onclick={() => (tokenShown = !tokenShown)}
+											data-testid="wslogger-token-show"
+										>
+											{#if tokenShown}
+												<IconEyeOff class="h-5 w-5" />
+											{:else}
+												<IconEye class="h-5 w-5" />
+											{/if}
+										</button>
+									</div>
+									<div class="tooltip tooltip-left" data-tip="Copy the token">
+										<button
+											class="btn btn-ghost btn-sm btn-circle"
+											aria-label="Copy the token"
+											onclick={() => copy(loggerToken ?? '', 'Token')}
+											data-testid="wslogger-token-copy"
+										>
+											<IconCopy class="h-5 w-5" />
+										</button>
+									</div>
+								{/if}
+								<!-- Without a token the button is the one thing to do in this row: in the primary colour -->
+								<div
+									class="tooltip tooltip-left"
+									data-tip={loggerToken ? 'Replace the token' : 'Generate a token'}
+								>
+									<button
+										class="btn btn-sm {loggerToken ? 'btn-ghost btn-circle' : 'btn-primary'}"
+										aria-label={loggerToken ? 'Replace the token' : 'Generate a token'}
+										onclick={generateToken}
+										data-testid="wslogger-token-generate"
+									>
+										{#if loggerToken}
+											<IconRefresh class="h-5 w-5" />
+										{:else}
+											<IconPlus class="h-5 w-5" />
+										{/if}
+									</button>
+								</div>
+								{#if loggerToken}
+									<div class="tooltip tooltip-left" data-tip="Revoke the token">
+										<button
+											class="btn btn-ghost btn-sm btn-circle"
+											aria-label="Revoke the token"
+											onclick={revokeToken}
+											data-testid="wslogger-token-revoke"
+										>
+											<IconTrash class="text-error h-5 w-5" />
+										</button>
+									</div>
+								{/if}
 							</div>
 						</div>
 
@@ -170,7 +368,8 @@
 				{#if !settingsLoaded}
 					<Spinner />
 				{:else}
-					<div class="flex w-full flex-col gap-2">
+					<!-- "fieldset" as in the other forms: it sets the size of the labels -->
+					<div class="fieldset py-0">
 						<div class="flex items-center w-full">
 							<div
 								class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty(
@@ -179,37 +378,23 @@
 									? 'w-1 mr-2'
 									: 'w-0'}"
 							></div>
-							<label
-								class="label cursor-pointer flex-1 justify-between items-center whitespace-normal"
-							>
-								<div class="flex items-center gap-1 min-w-0 mr-4">
+							<label class="label cursor-pointer justify-start gap-2 items-center">
+								<input
+									type="checkbox"
+									class="toggle toggle-primary shrink-0"
+									bind:checked={f.current.wsLoggerEnabled}
+								/>
+								<div class="flex items-center gap-2">
 									<span>Enable WebSocket Logger</span>
 									<DirtyMarker
 										dirty={f.isDirty('wsLoggerEnabled')}
 										onrevert={() => f.revert('wsLoggerEnabled')}
 									/>
 								</div>
-								<input
-									type="checkbox"
-									class="toggle toggle-primary shrink-0"
-									bind:checked={f.current.wsLoggerEnabled}
-								/>
 							</label>
 						</div>
 					</div>
-					{#if f.current.wsLoggerEnabled}
-						<div
-							class="alert alert-warning shadow-md mt-1"
-							transition:slide|local={{ duration: 300, easing: cubicOut }}
-						>
-							<IconWarning class="h-6 w-6 shrink-0" />
-							<span>
-								Be aware that Genius packets are sent to the connected logging clients synchronously
-								on receiving them. A slow network connection or connecting multiple clients can
-								significantly impact packet reception/processing and lead to packet miss.
-							</span>
-						</div>
-					{:else if f.isDirty('wsLoggerEnabled')}
+					{#if !f.current.wsLoggerEnabled && f.isDirty('wsLoggerEnabled')}
 						<div
 							class="alert alert-info shadow-md mt-1"
 							transition:slide|local={{ duration: 300, easing: cubicOut }}
@@ -217,22 +402,9 @@
 							<span>Clients that are still connected are disconnected when this is saved.</span>
 						</div>
 					{/if}
-					<div class="divider my-2"></div>
-					<div class="mb-4 flex flex-wrap justify-end gap-2">
-						<div class="tooltip tooltip-left" data-tip="Save WebSocket Logger settings">
-							<button
-								class="btn btn-primary"
-								type="button"
-								disabled={!f.anyDirty}
-								onclick={() => {
-									postWSLoggerSettings();
-								}}
-							>
-								<IconSave class="h-6 w-6" />
-								Save
-							</button>
-						</div>
-					</div>
+					<ApplyRow>
+						<button class="btn btn-primary" type="button" disabled={!f.anyDirty} onclick={() => postWSLoggerSettings()}>Apply</button>
+					</ApplyRow>
 				{/if}
 			</Collapsible>
 		</SettingsCard>

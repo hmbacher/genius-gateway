@@ -9,6 +9,7 @@
 /interface/.eslintcache
 # Staged from node_modules by interface/scripts/stage-pdf-assets.mjs on every build.
 /interface/static/pdf
+/interface/static/cytoscape
 .vscode
 .claude
 node_modules

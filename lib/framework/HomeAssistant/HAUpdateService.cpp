@@ -207,6 +207,13 @@ void HAUpdateService::_buildUpdateState(JsonDocument &state, const String &lates
     }
     
     state["release_url"] = "https://github.com/" + String(GITHUB_REPO_OWNER) + "/" + String(GITHUB_REPO_NAME) + "/releases/latest";
+
+    // Home Assistant installs without a further question: the summary it shows next to the
+    // button is the only place to say that the release notes have to be read first.
+    if (_updateAvailable && !_breakingVersions.isEmpty())
+        state["release_summary"] = "Contains breaking changes (" + _breakingVersions + ") - read the release notes before installing.";
+    else
+        state["release_summary"] = "";
 }
 
 // ============================================================================
@@ -344,6 +351,26 @@ bool HAUpdateService::_queryGitHubForLatestRelease()
         _latestVersion = currentVersion;
         _latestReleaseName = String();
         _updateAvailable = false;
+    }
+
+    // Breaking changes of the latest release and of those an update skips: looked up once per
+    // latest version, and again at the next check if GitHub did not answer.
+    if (!_updateAvailable)
+    {
+        _breakingVersions = String();
+        _breakingCheckedFor = String();
+    }
+    else if (_breakingCheckedFor != _latestVersion)
+    {
+        String versions;
+        if (GitHubReleaseService::queryBreakingVersions(String(GITHUB_REPO_OWNER), String(GITHUB_REPO_NAME), userAgent,
+                                                        currentVersion, _latestVersion, versions))
+        {
+            _breakingVersions = versions;
+            _breakingCheckedFor = _latestVersion;
+            if (!versions.isEmpty())
+                ESP_LOGW(TAG, "Breaking changes between %s and %s: %s", currentVersion.c_str(), _latestVersion.c_str(), versions.c_str());
+        }
     }
 
     ESP_LOGI(TAG, "GitHub check complete - Current: %s, Latest: %s, Update: %s",

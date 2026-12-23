@@ -265,9 +265,8 @@
 	/* Smoke detectors whose file the gateway could not read at its start: administrators are told */
 	async function tellAboutLostDevices() {
 		if (!$user.admin) return;
-		await checkUnreadableDevices(
-			data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic'
-		);
+		const authorization = data.features.security ? 'Bearer ' + $user.bearer_token : 'Basic';
+		await checkUnreadableDevices(authorization);
 	}
 
 	const handleSignIn = async () => {

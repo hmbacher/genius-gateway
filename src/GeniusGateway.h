@@ -44,6 +44,7 @@
 #include <CC1101PinsService.h>
 #include <cc1101.h>
 #include <AlarmBlocker.h>
+#include <RadioSurveyService.h>
 #include <GeniusPacket.h>
 #include <vector>
 
@@ -99,7 +100,9 @@ typedef struct config_check_responder_t
   uint32_t lineId;        ///< Responder's own Line-ID
   int8_t rssi;            ///< Best measured RSSI this sweep, in dBm
   uint8_t status;         ///< Response status/capability byte (offset 29)
-  uint8_t groupLine;      ///< Line code of the responder: position of its rotary switches, letter << 4 | number (offset 30)
+  uint8_t groupLine;      ///< Byte at offset 30. Not the line code: FM Basis X modules (line code 0x00) send 0x28 or 0x29 there
+  uint8_t lineCode;       ///< Line code the responder names in the frame header (offset 8), letter << 4 | number
+  int8_t gwRssi;          ///< Best level at which it heard the probe this sweep, in dBm, as its answer tells (offset 35); 0: not told
 } config_check_responder_t;
 
 /// Main gateway service for managing genius protocol communication
@@ -133,6 +136,7 @@ private:
   CC1101Controller _cc1101Controller;                     ///< CC1101 radio controller
   CC1101PinsService _cc1101PinsService;                   ///< CC1101 runtime pin configuration service
   AlarmBlocker _alarmBlocker;                             ///< Alarm blocker service
+  RadioSurveyService _radioSurvey;                        ///< Radio survey: who hears whom, guided line test
 
   uint32_t _lastPacketHash; ///< Hash of last received packet for duplicate detection
   bool _hasLastPacketHash;  ///< Flag indicating if last packet hash is valid
@@ -162,6 +166,18 @@ private:
 
   /// Handle REST request to start a ConfigCheckProbe RSSI survey
   esp_err_t _handleStartProbe(PsychicRequest *request);
+
+  /// Start a ConfigCheckProbe survey: nullptr, or why it cannot start (also for the discovery of the radio survey)
+  const char *_startProbe();
+
+  /// Abort the running survey without a result (idempotent)
+  void _cancelProbe();
+
+  /// How long a survey listens: its first sweep and one window per sweep
+  static uint32_t _probeWindowMs()
+  {
+    return ALARMLINES_CONFIGCHECKPROBE_SWEEP_MS + CONFIG_CHECK_PROBE_SWEEPS * CONFIG_CHECK_PROBE_COLLECT_MS;
+  }
 
   /// Handle REST request to finalize the running survey now (keep + persist responders, skip
   /// marking non-responders unreached since the survey was cut short)
@@ -228,7 +244,6 @@ private:
   void _requestHaPublishOfAdded();
 
   /// Add an alarm line learned from a packet (packet reception task) and have it published elsewhere
-  void _addAlarmLineFromPacket(uint32_t lineId, int lineCode);
 
   /// Static wrapper for HA publish task
   static void _mqttPublishTaskImpl(void *_this) { static_cast<GeniusGateway *>(_this)->_mqttPublishTask(); }

@@ -11,10 +11,15 @@ The **Genius Gateway** is a reverse-engineered interface for [Hekatron Genius Pl
 - **Fire alarms in real time** - Every alarm of your smoke detectors, at once in the web interface, over MQTT and in Home Assistant
 - **Detector status and faults** - Low battery, device and radio faults and dismounting, reported over the air, with an activity log per detector
 - **Radio link supervision and range test** - Missing radio modules, last seen and signal strength (FM Pro X), and a range test that shows how well each detector is heard
+- **Radio survey with guided discovery** - A map and a matrix of the radio links: how well the gateway hears each smoke detector, which smoke detectors hear each other and where the weak spots of an alarm line are. A guided discovery finds the smoke detectors and alarm lines in range, also those that are not registered yet
 - **Smoke detectors and alarm lines** - Acoustic readout, grouping by alarm line and a PDF report; start a line test, commissioning or a fire alarm for a line
 - **Home Assistant integration** - Automatic discovery with entities for smoke detectors and alarm lines
 - **Open interfaces** - MQTT value tree and simple alarm and fault topics for other smart home systems, REST and WebSocket API
 - **Packet visualizer** - Capture, decode and analyze the radio packets
+
+![Radio Survey](docs/assets/images/software/gg-radio-survey.png)
+
+*The Radio Survey: how well the gateway hears each smoke detector, and which smoke detectors hear each other.*
 
 ## ⚠️ Important Disclaimer
 
@@ -78,6 +83,7 @@ The documentation includes:
 - **[Device Management](https://hmbacher.github.io/genius-gateway/features/device-management/)** - Smoke detector management
 - **[Packet Visualizer](https://hmbacher.github.io/genius-gateway/features/packet-visualizer/)** - RF packet analysis
 - **[Alarm Lines Management](https://hmbacher.github.io/genius-gateway/features/alarm-lines-management/)** - Alarm line configuration
+- **[Radio Survey](https://hmbacher.github.io/genius-gateway/features/radio-survey/)** - Map and matrix of the radio links, guided discovery of smoke detectors and alarm lines
 - **[WebSocket Interface](https://hmbacher.github.io/genius-gateway/features/websocket-interface/)** - Real-time logging
 - **[Smart Home Integration](https://hmbacher.github.io/genius-gateway/features/smart-home-integration/)** - Home Assistant setup
 

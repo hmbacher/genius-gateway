@@ -275,9 +275,13 @@
 		}
 
 		const ws_protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-		// Named, so the WebSocket Logger page lists it as the Packet Visualizer
+		// Named, so the WebSocket Logger page lists it as the Packet Visualizer. The logger admits a
+		// client with the access token of a signed-in user (a browser cannot send it as a header).
+		const token = page.data.features.security
+			? '&access_token=' + encodeURIComponent($user.bearer_token)
+			: '';
 		const socket = new WebSocket(
-			`${ws_protocol}://${window.location.host}/ws/logger?client=packet-visualizer`
+			`${ws_protocol}://${window.location.host}/ws/logger?client=packet-visualizer${token}`
 		);
 		ws = socket;
 		socket.binaryType = 'arraybuffer';
@@ -480,29 +484,27 @@
 		<span>Visualizer Settings</span>
 	{/snippet}
 	{#await getVizualizerSettings()}
-		<Spinner text="Loading settings..." />
+		<Spinner />
 	{:then nothing}
-		<div>
-			<label class="label cursor-pointer w-full justify-between items-start whitespace-normal">
-				<span class="min-w-0 mr-4">Show packet details (data interpretation and highlighting)</span>
+		<!-- "fieldset" as in the other forms: it sets the size of the labels -->
+		<div class="fieldset gap-2 py-0">
+			<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
 				<input
 					type="checkbox"
-					class="toggle toggle-primary"
+					class="toggle toggle-primary shrink-0"
 					bind:checked={vizSettings.showDetails}
 					onchange={() => postVizualizerSettings(vizSettings)}
 				/>
+				<span class="min-w-0">Show packet details (data interpretation and highlighting)</span>
 			</label>
-		</div>
-		<div>
-			<label class="label cursor-pointer w-full justify-between items-start whitespace-normal">
-				<span class="min-w-0 mr-4">Show meta data of packets (packet number, receive timestamp, repetition, etc.)</span
-				>
+			<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
 				<input
 					type="checkbox"
-					class="toggle toggle-primary"
+					class="toggle toggle-primary shrink-0"
 					bind:checked={vizSettings.showMetadata}
 					onchange={() => postVizualizerSettings(vizSettings)}
 				/>
+				<span class="min-w-0">Show meta data of packets (packet number, receive timestamp, repetition, etc.)</span>
 			</label>
 		</div>
 	{/await}
@@ -535,7 +537,7 @@
 				</button>
 			</div>
 			<div class="tooltip tooltip-left" data-tip="Clear packets log">
-				<button class="btn btn-primary btn-md" onclick={handleClearPacketsLog} disabled={packets.length === 0}>
+				<button class="btn btn-error btn-md" onclick={handleClearPacketsLog} disabled={packets.length === 0}>
 					<IconTrash class="h-6 w-6" />
 				</button>
 			</div>

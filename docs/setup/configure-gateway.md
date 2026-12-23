@@ -105,41 +105,18 @@ Meaning of the markings:
 
 ## Adding Alarm Lines
 
-There are three ways to configure alarm lines:
+The gateway lists every alarm line it hears - yours and those of neighbours in radio range. A line becomes a line of the gateway, with line tests and its entities in Home Assistant, when you **adopt** it: you start a line test at one of its smoke detectors, and the gateway hears it. That is the proof that the smoke detectors of the line are in your hands.
 
-1. [Import from a backup](#import) (not recommended)
-2. [Manual addition](#manually-adding-alarm-lines) (not recommended)
-3. [Alarm line discovery](#alarm-line-discovery) (recommended)
-
-### Import
-
-!!! warning "Import Alarm Lines Only in Exceptional Cases"
-    Alarm lines should only be imported for testing and development purposes, as after import it cannot be guaranteed that the actual alarm lines still correspond to those previously configured.
-
-[Importing alarm lines](../features/alarm-lines-management.md#importing-alarm-lines-from-file) is done through the web interface.
-
-### Manually Adding Alarm Lines
-
-!!! warning "Manually Add Alarm Lines Only in Exceptional Cases"
-    Alarm lines should only be manually added for testing and development purposes, as after creation it cannot be guaranteed that the actual alarm lines correspond to those manually specified.
-
-[Manually adding alarm lines](../features/alarm-lines-management.md#manually-registering-a-new-alarm-line) is done through the web interface.
-
-### Alarm Line Discovery
-
-This is the safest method to determine and save the currently existing alarm line (or alarm lines).
-
-1. Log in to the Genius Gateway web interface.
-2. Make sure that automatic addition of alarm lines from all received packet types is enabled in the [Gateway Settings](../features/gateway-settings.md).
-3. Switch to [Alarm Line Management](../features/alarm-lines-management.md) in the web interface.
-4. Initiate a line test on one of the installed smoke detectors for an existing alarm line according to the manufacturer's operating instructions:
-    - Twist a smoke detector of an alarm line out of the socket
+1. Log in to the Genius Gateway web interface and open [Alarm Lines](../features/alarm-lines-management.md).
+2. If the alarm line is not listed below *Not registered* yet, let the gateway hear it: [find the smoke detectors](../features/radio-survey.md#finding-smoke-detectors) on the Radio Survey page, or read a smoke detector out [acoustically](../features/device-management.md#adding-via-acoustic-readout). A line whose ID you know can also be [added by hand](../features/alarm-lines-management.md#manually-adding-an-alarm-line).
+3. Click **Adopt** in the row of the line. The gateway waits 5 minutes.
+4. Start a line test at one of the smoke detectors of the line according to the manufacturer's operating instructions:
+    - Twist a smoke detector of the alarm line out of the socket
     - Shortly press (< 5 seconds) the red control button on the radio module
-    
-    All reachable and functional smoke detectors will now begin to signal the test. Let the line test run until the new alarm line is visible in the web interface.
-5. Abort the line test:
-    - Shortly press the red control button again
-    - Twist the smoke detector back into the socket
+5. The dialog tells that the alarm line is adopted. The gateway ends the line test by itself; twist the smoke detector back into the socket.
 6. [Edit the alarm line](../features/alarm-lines-management.md#editing-an-alarm-line) and give it a meaningful name.
 
-Repeat the procedure if multiple alarm lines should be configured.
+Repeat the procedure for every alarm line of your own. See [Adopting an Alarm Line](../features/alarm-lines-management.md#adopting-an-alarm-line) for the details.
+
+!!! info "Import"
+    [Importing alarm lines](../features/alarm-lines-management.md#importing-alarm-lines-from-file) from a file brings names, line settings and colours back. Whether a line is one of the gateway is not in a file: an imported line that the gateway does not have registered has to be adopted.

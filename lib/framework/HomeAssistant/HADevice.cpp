@@ -83,7 +83,7 @@ void HADevice::unpublishAll(int qos, bool keepState)
         // Note: use only device ID as node_id (HA requires a single-level node_id,
         // no slashes allowed per MQTT discovery spec).
         String configTopic = _haService->getDiscoveryPrefix() + entity->component() +
-                             "/" + _identity.id + "/" + entity->objectId() + "/config";
+                             "/" + _haService->discoveryId(_identity.id) + "/" + entity->objectId() + "/config";
         _haService->publish(configTopic, String(), qos, true, false);
 
         // Its retained state would otherwise stay on the broker after the device is gone
@@ -107,13 +107,22 @@ bool HADevice::publishConfig(const String &component,
         return false;
     }
 
+    // The v1.8.0 id switch of the sub-devices is pending: their configs under the ids of before
+    // are cleared first, then everything is published anew (HAService::discoveryId()).
+    const bool subDevice = !_identity.topicNamespace.isEmpty();
+    if (subDevice && _haService->subDeviceConfigsHeld())
+        return true;
+    const String discoveryId = _haService->discoveryId(_identity.id);
+
     // "~" resolves to this device's base topic inside discovery payloads.
     config["~"] = getBaseTopic();
 
     // Unavailable in Home Assistant while the device that publishes this is offline
     _haService->addDeviceAvailability(config);
 
-    // Explicit entity ID "<component>.<prefix>_<slug(entity name)>" (see setEntityIdPrefix).
+    // Explicit entity ID "<component>.<prefix>_<slug(entity name)>" (see setEntityIdPrefix). The
+    // same sub-device of another device asks for the same entity IDs, and Home Assistant numbers
+    // the ones that are taken.
     if (!_entityIdPrefix.isEmpty() && !config["default_entity_id"].is<const char *>())
     {
         String entityId = _entityIdPrefix;
@@ -127,21 +136,25 @@ bool HADevice::publishConfig(const String &component,
     if (!config["device"].is<JsonObject>())
     {
         _identity.writeDeviceBlock(config);
+        config["device"]["identifiers"][0] = discoveryId;
 
         // If configurationUrl wasn't set explicitly, fall back to current IP
-        // so the device links to the gateway's web UI.
+        // so the device links to the gateway's web UI - to the page the identity names,
+        // if it names one. A device that is created before the network is up has no
+        // address to build a link from; here it is known.
         if (_identity.configurationUrl.isEmpty())
         {
             IPAddress localIP = WiFi.localIP();
             if (IPUtils::isSet(localIP))
-                config["device"]["configuration_url"] = "http://" + localIP.toString() + "/";
+                config["device"]["configuration_url"] = "http://" + localIP.toString() +
+                                                        (_identity.configurationPath.isEmpty() ? String("/") : _identity.configurationPath);
         }
     }
 
     // Use only device ID as node_id (HA discovery requires a single-level node_id,
     // no slashes allowed per spec). The ~ base topic uses the full namespace path.
     String configTopic = _haService->getDiscoveryPrefix() + component +
-                         "/" + _identity.id + "/" + objectId + "/config";
+                         "/" + discoveryId + "/" + objectId + "/config";
 
     String payload;
     serializeJson(config, payload);

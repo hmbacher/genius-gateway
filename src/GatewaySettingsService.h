@@ -44,13 +44,7 @@
 #define GATEWAY_SETTINGS_EVENT "gateway-settings" ///< WebSocket event name for settings synchronization
 
 #define GATEWAY_SETTINGS_STR_ALERT_ON_UNKNOWN_DETECTORS "alert_on_unknown_detectors"                             ///< JSON key for unknown detector alerts
-#define GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_COMMISSIONING_PACKET "add_alarm_line_from_commissioning_packet" ///< JSON key for commissioning packet line addition
-#define GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_ALARM_PACKET "add_alarm_line_from_alarm_packet"                 ///< JSON key for alarm packet line addition
-#define GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_LINE_TEST_PACKET "add_alarm_line_from_line_test_packet"         ///< JSON key for line test packet line addition
 #define GATEWAY_SETTINGS_DEFAULT_ALERT_ON_UNKNOWN_DETECTORS true                                                 ///< Default setting for unknown detector alerts
-#define GATEWAY_SETTINGS_DEFAULT_ADD_ALARM_LINE_FROM_COMMISSIONING_PACKET true                                   ///< Default setting for commissioning packet line addition
-#define GATEWAY_SETTINGS_DEFAULT_ADD_ALARM_LINE_FROM_ALARM_PACKET true                                           ///< Default setting for alarm packet line addition
-#define GATEWAY_SETTINGS_DEFAULT_ADD_ALARM_LINE_FROM_LINE_TEST_PACKET true                                       ///< Default setting for line test packet line addition
 
 /// Gateway settings data model class
 class GatewaySettings
@@ -58,16 +52,10 @@ class GatewaySettings
 
 public:
     bool alertOnUnknownDetectors = GATEWAY_SETTINGS_DEFAULT_ALERT_ON_UNKNOWN_DETECTORS;                           ///< Alert when unknown detectors are discovered
-    bool addALarmLineFromCommissioningPacket = GATEWAY_SETTINGS_DEFAULT_ADD_ALARM_LINE_FROM_COMMISSIONING_PACKET; ///< Add alarm lines from commissioning packets
-    bool addAlarmLineFromAlarmPacket = GATEWAY_SETTINGS_DEFAULT_ADD_ALARM_LINE_FROM_ALARM_PACKET;                 ///< Add alarm lines from alarm packets
-    bool addAlarmLineFromLineTestPacket = GATEWAY_SETTINGS_DEFAULT_ADD_ALARM_LINE_FROM_LINE_TEST_PACKET;          ///< Add alarm lines from line test packets
 
     static void read(GatewaySettings &gwSettings, JsonObject &root)
     {
         root[GATEWAY_SETTINGS_STR_ALERT_ON_UNKNOWN_DETECTORS] = gwSettings.alertOnUnknownDetectors;
-        root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_COMMISSIONING_PACKET] = gwSettings.addALarmLineFromCommissioningPacket;
-        root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_ALARM_PACKET] = gwSettings.addAlarmLineFromAlarmPacket;
-        root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_LINE_TEST_PACKET] = gwSettings.addAlarmLineFromLineTestPacket;
 
         ESP_LOGV(GatewaySettings::TAG, "Gateway settings read.");
     }
@@ -76,6 +64,9 @@ public:
     {
         // A field that is left out keeps its value (up to v1.6.2 it fell back to its default, so a POST of
         // one setting switched the others on again). Loading the file starts from the defaults anyway.
+        // The three settings that had the gateway add alarm lines from radio packets are gone: every
+        // line that is heard is listed, and none becomes one of the gateway without being adopted.
+        // Their keys in an older file or request are ignored.
         bool updated = false;
         bool newBoolValue;
 
@@ -84,30 +75,6 @@ public:
         if (gwSettings.alertOnUnknownDetectors != newBoolValue)
         {
             gwSettings.alertOnUnknownDetectors = newBoolValue;
-            updated |= true;
-        }
-
-        /* add_alarm_line_from_commissioning_packet */
-        newBoolValue = root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_COMMISSIONING_PACKET] | gwSettings.addALarmLineFromCommissioningPacket;
-        if (gwSettings.addALarmLineFromCommissioningPacket != newBoolValue)
-        {
-            gwSettings.addALarmLineFromCommissioningPacket = newBoolValue;
-            updated |= true;
-        }
-
-        /* add_alarm_line_from_alarm_packet */
-        newBoolValue = root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_ALARM_PACKET] | gwSettings.addAlarmLineFromAlarmPacket;
-        if (gwSettings.addAlarmLineFromAlarmPacket != newBoolValue)
-        {
-            gwSettings.addAlarmLineFromAlarmPacket = newBoolValue;
-            updated |= true;
-        }
-
-        /* add_alarm_line_from_line_test_packet */
-        newBoolValue = root[GATEWAY_SETTINGS_STR_ADD_ALARM_LINE_FROM_LINE_TEST_PACKET] | gwSettings.addAlarmLineFromLineTestPacket;
-        if (gwSettings.addAlarmLineFromLineTestPacket != newBoolValue)
-        {
-            gwSettings.addAlarmLineFromLineTestPacket = newBoolValue;
             updated |= true;
         }
 
@@ -138,33 +105,6 @@ public:
     {
         beginTransaction();
         bool val = _state.alertOnUnknownDetectors;
-        endTransaction();
-        return val;
-    }
-
-    /// Check if alarm line addition from commissioning packets is enabled
-    bool isAddAlarmLineFromCommissioningPacketEnabled()
-    {
-        beginTransaction();
-        bool val = _state.addALarmLineFromCommissioningPacket;
-        endTransaction();
-        return val;
-    }
-
-    /// Check if alarm line addition from alarm packets is enabled
-    bool isAddAlarmLineFromAlarmPacketEnabled()
-    {
-        beginTransaction();
-        bool val = _state.addAlarmLineFromAlarmPacket;
-        endTransaction();
-        return val;
-    }
-
-    /// Check if alarm line addition from line test packets is enabled
-    bool isAddAlarmLineFromLineTestPacketEnabled()
-    {
-        beginTransaction();
-        bool val = _state.addAlarmLineFromLineTestPacket;
         endTransaction();
         return val;
     }

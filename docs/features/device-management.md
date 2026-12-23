@@ -44,7 +44,7 @@ Acoustic readout status icon:
 - :tabler-calendar-exclamation:{ style="color: #f44336" } - Last readout is more than 1 year ago
 - :tabler-microphone-off:{ style="color: #f44336" } - No acoustic readout performed yet
 
-When the device has a radio module, a :tabler-wifi: signal-strength icon also appears here, showing its direct-link quality from the last [Signal Probe Discovery](#signal-probe-discovery).
+When the device has a radio module, a :tabler-wifi: signal-strength icon also appears here, showing its direct-link quality from the last [Signal Probe](#finding-smoke-detectors).
 
 #### Manage
 Action buttons for device operations:
@@ -60,12 +60,13 @@ When you first access the Device Management page with no smoke detectors configu
 
 > **No smoke detectors configured yet.**
 >
-> Click the "+" button to add your first smoke detector.
+> Click the "+" button to add your first smoke detector, or the :tabler-radar: button to find your smoke detectors over the radio.
 
 You can proceed to [add a new smoke detector](#adding-a-new-detector) by either:
 
 1. **Manual Registration**: Explicitly add smoke detectors you've configured (recommended for planned installations)
 2. **Automatic Discovery**: Enable automatic device registration in [Gateway Settings](gateway-settings.md#process-alerts-from-unknown-smoke-detectors), then trigger any smoke detector-the gateway will automatically register the device when it receives an alarm packet
+3. **Finding them over the radio**: The :tabler-radar: button lists the smoke detectors of your alarm lines, to be added from there - see [Finding Smoke Detectors](#finding-smoke-detectors)
 
 ## Reordering Devices
 
@@ -85,7 +86,7 @@ When the smoke detectors are on more than one alarm line, the list shows them in
 ![Smoke detectors grouped by alarm line, the main line folded away](../assets/images/software/gg-gateway-devices-grouped.png)
 
 - The line of a detector is the one its radio module is commissioned to. The gateway knows it from an [acoustic readout](#adding-via-acoustic-readout); detectors without one are listed last under **Alarm line unknown**.
-- The groups are named after the [alarm lines](alarm-lines-management.md) and sorted by name. A line that is not in the list of alarm lines is shown as *Line* followed by its ID.
+- The groups are named after the [alarm lines](alarm-lines-management.md) and sorted by name. A line the gateway only [heard](alarm-lines-management.md#not-registered) is named *Line* followed by its ID until it is given a name.
 - A click on a heading folds its group away, another click shows it again. The heading keeps showing how many of its detectors are alarming or have a fault.
 - The :tabler-folders: button above the list switches between the groups and one plain list. It is only there when there is something to group. The choice is remembered in the browser and also applies to the Overview; without a choice the detectors are grouped only if they are on more than one line.
 - [Reordering](#reordering-devices) works inside a group. A detector cannot be dragged to another line - the line is a property of its radio module.
@@ -204,6 +205,7 @@ To add a device via acoustic readout:
     | Each SN belongs to a different existing device | Confirmation to delete both conflicting devices and create a new combined entry |
 
 5. After confirming, the device record is saved with registration type :tabler-microphone: **Acoustic**
+6. If the readout names an alarm line that is not a registered line of the gateway, a dialog says so: the gateway sends nothing for such a line. **Adopt alarm line** opens its [adoption](alarm-lines-management.md#adopting-an-alarm-line) - you start a line test at a smoke detector of the line; **Skip** leaves it for later. The readout alone does not make the line one of the gateway
 
 Fields that were read from the acoustic signal (model, serial number, production date) are locked and cannot be changed after saving. Only the **Location** name needs to be entered manually.
 
@@ -215,7 +217,7 @@ Fields that were read from the acoustic signal (model, serial number, production
 Old-generation radio modules (**FM Basis** / **FM Pro**, the ones with rotary switches) report only their type and serial number in an acoustic readout - no alarm line, no radio status, no DIP switches. The gateway fills the gap from the **radio packets** of the module: the first alarm, status change or line test it receives from the detector names both values.
 
 - **Alarm line** - until the first packet the detector has no alarm line; afterwards it appears in its [group](#grouping-by-alarm-line) and on the [Alarm Lines](alarm-lines-management.md) page like every other detector.
-- **Rotary switches** - the position (for example `A.1`) is the line the module is set to. Together with the alarm line ID it decides which modules work together (see [Line Addressing](../reverse-engineering/protocol-analysis.md#line-addressing-fm-basis-x-vs-old-fm-basis)). Every packet of the module carries it. As long as no packet came, the detector is marked **Line required**: you can enter the position as it is set on the module, in the editor of the detector, or leave it open until the first packet brings it. The editor starts with *Not known* and stores no position that was not chosen. A packet of the module replaces an entry that does not match - the module itself knows how it is set - and confirms one that matches.
+- **Rotary switches** - the position (for example `A.1`) is the line the module is set to. Together with the alarm line ID it decides which modules work together (see [Line Addressing](../reverse-engineering/protocol-analysis.md#line-addressing-fm-basis-x-vs-old-fm-basis)). Every packet of the module carries it. As long as no packet came, the detector is marked **Line not known**: you can enter the position as it is set on the module, in the editor of the detector, or leave it open until the first packet brings it. The editor starts with *Not known* and stores no position that was not chosen. A packet of the module replaces an entry that does not match - the module itself knows how it is set - and confirms one that matches.
 
 ![Editor of a smoke detector with an old radio module](../assets/images/software/gg-gateway-devices-edit-old-module.png){ .off-glb }
 *The rotary position of an old radio module is optional - the editor starts with "Not known"*
@@ -226,33 +228,14 @@ For every other radio module the packets do the same job in the background: afte
 
 The rotary position of the detectors gives the [line setting](alarm-lines-management.md#line-setting) of their alarm line - the line the gateway sends line test, fire alarm and commissioning for.
 
-## Signal Probe Discovery
+## Finding Smoke Detectors { #finding-smoke-detectors }
 
-The gateway can actively **survey which radio modules are within direct radio range** and how strong their link is - and register any new ones it finds. It broadcasts a [ConfigCheckProbe](../reverse-engineering/protocol-analysis.md#configcheckprobe) direct-range reachability probe that every directly reachable module answers once, reporting its radio-module serial number, alarm line ID, and signal strength (RSSI). The probe is **not relayed** through the mesh, so only modules the gateway hears *directly* respond.
+The :tabler-radar: **Find smoke detectors** button in the top-right toolbar opens the [Radio Survey](radio-survey.md#finding-smoke-detectors) page and starts its guided discovery: a silent Signal Probe finds the radio modules in direct range of the gateway, and a line test of each alarm line you choose finds the smoke detectors of the line and which of them hear each other. Smoke detectors and alarm lines that are not registered yet are added from its result - the [Adding a New Detector](#adding-a-new-detector) dialog opens with the serial number of the radio module filled in, the [Adding a New Alarm Line](./alarm-lines-management.md#adding-a-new-alarm-line) dialog with the ID locked and its source set to :tabler-radar: *SignalProbe*.
 
-![Signal Probe Dialog (Running)](../assets/images/software/gg-gateway-devices-signal-probe-running.png)
+The Signal Probe broadcasts a [ConfigCheckProbe](../reverse-engineering/protocol-analysis.md#configcheckprobe) that every directly reachable module answers once, with its radio-module serial number, alarm line ID and how well it heard the probe; the gateway measures how well it hears the answer (RSSI). The probe is **not relayed** through the mesh, so only modules the gateway hears *directly* respond. Every answer of a registered smoke detector updates its signal strength and range-test date.
 
 !!! tip "What it is useful for"
-    Installation and diagnostics: check which module is directly reachable, compare signal strength across the property, and discover modules in direct range that are not yet registered - including neighbouring installations on other alarm lines.
-
-### Running a survey
-
-1. Click the :tabler-radar: **Discover directly reachable detectors** button in the top-right toolbar
-2. A **Signal probe** progress dialog opens and fills in live as modules answer. The whole survey takes about a minute
-3. Responders are grouped as they arrive:
-    - **Known devices** - modules already in your device list; their signal strength and range-test timestamp get recorded
-    - **New nearby** - modules that answered but are not yet registered (discovered devices)
-4. While the survey is running, you can:
-    - :tabler-player-stop: **Stop probing** - finish early but keep everything heard so far
-    - **Cancel** - abort and discard the survey
-5. After the survey finishes (or after stopping it) you can:  
-    
-    ![Signal Probe Dialog (New Nearby Devices)](../assets/images/software/gg-gateway-devices-signal-probe-adds.png)
-
-    - :tabler-circle-plus: **Add** a *new nearby* module as a device - opens the [Adding a New Detector](#adding-a-new-detector) dialog pre-filled with the radio-module serial number
-    - :tabler-circle-plus: **Add alarm line** for a line ID that showed up but is not configured yet - opens the [Adding a New Alarm Line](./alarm-lines-management.md#adding-a-new-alarm-line) dialog with the ID locked and its source set to :tabler-radar: *SignalProbe*
-
-6. On completion a summary notification reports how many modules responded, how many known devices were updated, and how many new nearby modules were found; the device list refreshes so the new readings appear
+    Installation and diagnostics: check which module is directly reachable, compare signal strength across the property, and find modules that are not registered yet - including neighbouring installations on other alarm lines. The [Radio Survey](radio-survey.md) shows the signal strengths as a map, together with the links between the smoke detectors.
 
 ### Signal strength indicator
 
@@ -267,7 +250,7 @@ Each device with a radio module shows a signal icon in the **Service** column re
 The measured signal and last range-test date also appear in the [Device Details](#viewing-device-details) dialog and in the [PDF report](#generating-a-pdf-report) (Direct Link / Range Test section).
 
 !!! note "Old FM Basis / FM Pro modules"
-    These modules do not answer the range test. Their icon stays :tabler-radar-off: with a tooltip that says so, the survey dialog points it out, and the PDF report notes it - no answer from them says nothing about their radio link.
+    These modules do not answer the range test. Their icon stays :tabler-radar-off: with a tooltip that says so, and the PDF report notes it - no answer from them says nothing about their radio link.
 
 !!! info "Probe protocol details"
     See [ConfigCheckProbe](../reverse-engineering/protocol-analysis.md#configcheckprobe) in the Reverse Engineering section for the on-air request/response framing and repetition behaviour.
@@ -322,6 +305,8 @@ FM Pro X radio modules can supervise their line (DIP switch 5 on the module, off
 - **Last Seen** and **Signal** - for detectors with an FM Pro X module the device list shows how long ago a packet of the module was received (*Seen 3 h ago*), and the Device Details dialog the time and the signal strength. Home Assistant gets both as entities. Because of the daily series a module that is fine is heard at least once a day, provided it is in range of the gateway. The exception is a module that has announced a radio link fault: it sends no series until that fault is cleared, so its *Last Seen* gets older although the module is there.
 
 ![Radio module of an FM Pro X in the Device Details dialog with Last Seen and Signal](../assets/images/software/gg-gateway-devices-details-radio.png)
+
+The [Radio Survey](radio-survey.md#reported-missing) shows the reports on its map: the link between the smoke detector that sent a report and the one it misses, and the links of the smoke detectors that still hear it.
 
 !!! info "Last seen is not stored"
     These two values live in the gateway's memory only. After a restart the dialog says *Not heard since the gateway started* until the next packet of the module arrives - it never assumes that a module is there.
@@ -381,7 +366,7 @@ To remove a detector from the system:
     With the [Home Assistant integration](../setup/connections.md#home-assistant-integration) enabled, deleting a detector here also removes it from Home Assistant: the gateway clears its discovery configs and its retained states on the broker. Deleting the device in Home Assistant alone does not last - the gateway announces every detector it knows again on its next MQTT connect. The *area* Home Assistant created from the detector's location stays, see [Areas](../setup/connections.md#areas-in-home-assistant).
 
 !!! warning "While the MQTT connection is down"
-    The gateway tells Home Assistant over MQTT that a detector is gone. With the integration enabled and MQTT switched on but the broker not connected it cannot - and it does not make up for it later. The confirmation dialog then carries a warning that names the detector: **Abort** and delete it once MQTT is connected again, or go on and remove the device in Home Assistant by hand afterwards (that lasts, since the gateway no longer knows the detector). The same warning appears for **Delete all** and for an import that drops detectors, each naming the detectors concerned.
+    The gateway tells Home Assistant over MQTT that a detector is gone. With the integration enabled and MQTT switched on but the broker not connected it cannot. It makes up for it after the next connect (see [Removed Smoke Detectors and Alarm Lines](smart-home-integration.md#leftovers)) - unless no detector is left on the gateway then: with an empty list it clears nothing. The confirmation dialog carries a warning that names the detector and says which of the two applies: **Abort** and delete it once MQTT is connected again, or go on. The same warning appears for **Delete all** - there the devices have to be removed in Home Assistant by hand - and for an import that drops detectors, each naming the detectors concerned.
 
     ![Warning that Home Assistant cannot be told](../assets/images/software/gg-gateway-devices-delete-ha-warning.png){ .off-glb }
 
@@ -389,7 +374,7 @@ To remove a detector from the system:
 
 To remove every smoke detector from the system in one operation:
 
-1. Click the :tabler-trash-x: **Delete all smoke detectors** button in the top-right corner
+1. Click the :tabler-trash: **Delete all smoke detectors** button in the top-right corner
 2. A confirmation dialog appears stating the number of detectors that will be deleted and that all alarm history will be lost
 3. Click **Delete all** to confirm, or **Cancel** to abort
 
@@ -451,6 +436,9 @@ Click the :tabler-file-type-pdf: **Generate PDF Report** button in the toolbar t
 
 The property name, address, and customer name printed on the cover page are configured in [Gateway Settings → Report Settings](gateway-settings.md#report-settings). Leaving those fields blank generates a report without a property header.
 
+!!! note "Latin script only"
+    The fonts of the report hold the Latin letters of every European language. Greek and Cyrillic letters - in a location or in the report settings - are printed as empty boxes.
+
 ### Cover Page
 
 - Gateway identification
@@ -472,6 +460,6 @@ One page per registered smoke detector:
 
 ## Related Documentation
 
-- [Gateway Settings](gateway-settings.md) - Configure alarming behavior, alarm line topology, and report header fields
+- [Gateway Settings](gateway-settings.md) - Configure alarming behavior and report header fields
 - [MQTT Integration](../setup/connections.md#mqtt) - Monitor device status and alarms via MQTT
 - [System Status](../setup/system.md) - View overall gateway health and connectivity

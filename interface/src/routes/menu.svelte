@@ -17,6 +17,7 @@
 	import Detector from '~icons/tabler/alarm-smoke';
 	import Analyze from '~icons/tabler/zoom-scan';
 	import Ring from '~icons/tabler/topology-ring-2';
+	import Survey from '~icons/tabler/chart-dots-3';
 	import BracketsAngle from '~icons/tabler/brackets-angle';
 	import Avatar from '~icons/tabler/user-circle';
 	import Logout from '~icons/tabler/logout';
@@ -27,6 +28,7 @@
 	import Metrics from '~icons/tabler/report-analytics';
 	import Bug from '~icons/tabler/bug';
 	import DatabaseImport from '~icons/tabler/database-import';
+	import Logs from '~icons/tabler/logs';
 	import { page } from '$app/state';
 	import { user } from '$lib/stores/user';
 
@@ -66,12 +68,6 @@
 			feature: true,
 			submenu: [
 				{
-					title: 'Gateway Settings',
-					icon: Settings,
-					href: '/gateway/settings',
-					feature: true
-				},
-				{
 					title: 'Smoke Detectors',
 					icon: Detector,
 					href: '/gateway/smoke-detectors',
@@ -90,9 +86,21 @@
 					feature: true
 				},
 				{
+					title: 'Radio Survey',
+					icon: Survey,
+					href: '/gateway/radio-survey',
+					feature: true
+				},
+				{
 					title: 'WebSocket Logger',
 					icon: BracketsAngle,
 					href: '/gateway/wslogger',
+					feature: true
+				},
+				{
+					title: 'Gateway Settings',
+					icon: Settings,
+					href: '/gateway/settings',
 					feature: true
 				}
 			]
@@ -163,6 +171,12 @@
 					icon: Metrics,
 					href: '/system/metrics',
 					feature: page.data.features.analytics
+				},
+				{
+					title: 'Log',
+					icon: Logs,
+					href: '/system/log',
+					feature: true
 				},
 				{
 					title: 'Core Dump',

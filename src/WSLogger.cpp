@@ -28,7 +28,8 @@
 #include <WSLogger.h>
 #include <lwip/sockets.h>
 
-WSLogger::WSLogger(ESP32SvelteKit *sveltekit) : _server(sveltekit->getServer()),
+WSLogger::WSLogger(ESP32SvelteKit *sveltekit) : _sveltekit(sveltekit),
+                                                _server(sveltekit->getServer()),
                                                 _securityManager(sveltekit->getSecurityManager()),
                                                 _settings(sveltekit)
 {
@@ -62,15 +63,14 @@ void WSLogger::begin()
             ESP_LOGV(WSLogger::TAG, "WebSocket Logger is disabled, rejecting connection.");
             return false;
         }
-        
-        // Check security
-        auto securityFilter = _securityManager->filterRequest(AuthenticationPredicates::NONE_REQUIRED);
-        if (!securityFilter(request))
-            return false;
 
-        // Finally accept the connection
-        _rememberRequest(request);
-        return true; });
+        // The filter also runs for every frame of an open connection, with a request that has
+        // neither a URI nor a method. The connection was admitted at its handshake.
+        if (request->uri().isEmpty() && request->method() == HTTP_DELETE)
+            return true;
+
+        // A connection request: only with the access token of a user or the logger token
+        return _admit(request); });
 
     // Registring event handler for WebSocket event OnOpen
     _webSocket.onOpen([this](PsychicWebSocketClient *client)
@@ -93,8 +93,12 @@ void WSLogger::begin()
             auto pending = _pendingClients.find(socket);
             if (pending != _pendingClients.end())
             {
+                // What the connection request told: name, User-Agent and who the client is
                 entry.name = pending->second.name;
                 entry.userAgent = pending->second.userAgent;
+                entry.user = pending->second.user;
+                entry.token = pending->second.token;
+                entry.byLoggerToken = pending->second.byLoggerToken;
                 _pendingClients.erase(pending);
             }
             _clients[socket] = entry;
@@ -144,12 +148,45 @@ void WSLogger::begin()
                     },
                     AuthenticationPredicates::IS_ADMIN));
 
-    // Switched off: nothing is sent any more, so the clients do not stay connected for nothing
+    _loggerTokenInUse = _settings.accessToken();
+
+    // The logger token, for administrators: read it, replace it by a new one, revoke it
+    auto tokenAnswer = [](PsychicRequest *request, const String &token) -> esp_err_t
+    {
+        PsychicJsonResponse response(request, false);
+        JsonObject root = response.getRoot().to<JsonObject>();
+        root["token"] = token;
+        return response.send();
+    };
+    _server->on(WEB_SOCKET_LOGGER_TOKEN_PATH, HTTP_GET,
+                _securityManager->wrapRequest([this, tokenAnswer](PsychicRequest *request) -> esp_err_t
+                                              { return tokenAnswer(request, _settings.accessToken()); },
+                                              AuthenticationPredicates::IS_ADMIN));
+    _server->on(WEB_SOCKET_LOGGER_TOKEN_PATH, HTTP_POST,
+                _securityManager->wrapRequest([this, tokenAnswer](PsychicRequest *request) -> esp_err_t
+                                              { return tokenAnswer(request, _settings.renewAccessToken()); },
+                                              AuthenticationPredicates::IS_ADMIN));
+    _server->on(WEB_SOCKET_LOGGER_TOKEN_PATH, HTTP_DELETE,
+                _securityManager->wrapRequest([this, tokenAnswer](PsychicRequest *request) -> esp_err_t
+                                              { return tokenAnswer(request, _settings.renewAccessToken(true)); },
+                                              AuthenticationPredicates::IS_ADMIN));
+
+    // Switched off: nothing is sent any more, so the clients do not stay connected for nothing.
+    // A new or revoked logger token: the clients that came with the old one go.
     _settings.addUpdateHandler([this](const String &originId)
                                {
         if (!_settings.isEnabled())
-            _closeAll(); },
+            _closeAll();
+        else
+            _closeClientsNoLongerAdmitted(); },
                                false);
+
+#if FT_ENABLED(FT_SECURITY)
+    // Users, passwords or the secret changed: the clients whose access token has ended go
+    _sveltekit->getSecuritySettingsService()->addUpdateHandler([this](const String &originId)
+                                                              { _closeClientsNoLongerAdmitted(); },
+                                                              false);
+#endif
 
     ESP_LOGV(WSLogger::TAG, "Registered WebSocket handler: %s", WEB_SOCKET_LOGGER_PATH);
 }
@@ -197,28 +234,34 @@ void WSLogger::_send(cc1101_packet_t *packet)
     // so every further packet would wait for it again.
     std::vector<int> stillDropped;
     std::vector<int> sent;
-    for (PsychicClient *client : _webSocket.getClientList())
     {
-        if (client->_friend == nullptr)
-            continue;
+        // Held while the list is walked and sent to: the HTTP server changes the list as clients come
+        // and go, and it must not close a socket - whose number a new connection would get - during
+        // a send. Released before _clientsMutex is taken.
+        PsychicClientsLock lock(_server);
+        for (PsychicClient *client : _webSocket.getClientList())
+        {
+            if (client->_friend == nullptr)
+                continue;
 
-        const int socket = client->socket();
-        if (std::find(_droppedSockets.begin(), _droppedSockets.end(), socket) != _droppedSockets.end())
-        {
-            stillDropped.push_back(socket); // disconnect is under way - do not wait for it again
-            continue;
-        }
+            const int socket = client->socket();
+            if (std::find(_droppedSockets.begin(), _droppedSockets.end(), socket) != _droppedSockets.end())
+            {
+                stillDropped.push_back(socket); // disconnect is under way - do not wait for it again
+                continue;
+            }
 
-        auto *wsClient = static_cast<PsychicWebSocketClient *>(client->_friend);
-        if (wsClient->sendMessage(HTTPD_WS_TYPE_BINARY, packet, sizeof(cc1101_packet_t)) != ESP_OK)
-        {
-            ESP_LOGW(WSLogger::TAG, "ws[%d] did not take a packet - disconnecting the client", socket);
-            stillDropped.push_back(socket);
-            client->close();
-        }
-        else
-        {
-            sent.push_back(socket);
+            auto *wsClient = static_cast<PsychicWebSocketClient *>(client->_friend);
+            if (wsClient->sendMessage(HTTPD_WS_TYPE_BINARY, packet, sizeof(cc1101_packet_t)) != ESP_OK)
+            {
+                ESP_LOGW(WSLogger::TAG, "ws[%d] did not take a packet - disconnecting the client", socket);
+                stillDropped.push_back(socket);
+                client->close();
+            }
+            else
+            {
+                sent.push_back(socket);
+            }
         }
     }
     // Forget sockets that are closed by now; their number may be handed out again.
@@ -257,6 +300,10 @@ void WSLogger::clientsToJson(JsonObject &root)
                 item["name"] = c.name;
             if (!c.userAgent.isEmpty())
                 item["userAgent"] = c.userAgent;
+            if (!c.user.isEmpty())
+                item["user"] = c.user;
+            if (c.byLoggerToken)
+                item["loggerToken"] = true;
             item["connectedMs"] = now - c.connectedAt;
             item["packets"] = c.packets;
             item["bytes"] = c.bytes;
@@ -265,36 +312,119 @@ void WSLogger::clientsToJson(JsonObject &root)
     }
 }
 
-void WSLogger::_rememberRequest(PsychicRequest *request)
+String WSLogger::_queryValue(const char *query, const char *key, size_t max)
+{
+    char value[max + 1];
+    const esp_err_t found = httpd_query_key_value(query, key, value, sizeof(value));
+    return found == ESP_OK ? String(value) : String();
+}
+
+/// Compares all of both texts whatever they hold, so the time taken tells nothing about the token
+static bool sameToken(const String &given, const String &expected)
+{
+    uint8_t difference = given.length() == expected.length() ? 0 : 1;
+    for (size_t i = 0; i < expected.length(); i++)
+        difference |= (uint8_t)expected[i] ^ (uint8_t)(i < given.length() ? given[i] : 0);
+    return difference == 0;
+}
+
+bool WSLogger::_admit(PsychicRequest *request)
 {
     WSLoggerClient entry;
     entry.userAgent = request->header("User-Agent");
     if (entry.userAgent.length() > WEB_SOCKET_LOGGER_USER_AGENT_MAX)
         entry.userAgent = entry.userAgent.substring(0, WEB_SOCKET_LOGGER_USER_AGENT_MAX);
 
+    String token;
     httpd_req_t *req = request->request();
     const size_t queryLength = httpd_req_get_url_query_len(req);
-    if (queryLength > 0 && queryLength < 256)
+    if (queryLength > 0 && queryLength < WEB_SOCKET_LOGGER_QUERY_MAX)
     {
         char query[queryLength + 1];
-        char value[WEB_SOCKET_LOGGER_CLIENT_NAME_MAX * 3 + 1];
         if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK)
         {
-            const esp_err_t found = httpd_query_key_value(query, WEB_SOCKET_LOGGER_CLIENT_PARAM, value, sizeof(value));
+            char name[WEB_SOCKET_LOGGER_CLIENT_NAME_MAX * 3 + 1];
+            const esp_err_t found = httpd_query_key_value(query, WEB_SOCKET_LOGGER_CLIENT_PARAM, name, sizeof(name));
             if (found == ESP_OK || found == ESP_ERR_HTTPD_RESULT_TRUNC)
-                entry.name = _cleanName(String(value));
+                entry.name = _cleanName(String(name));
+            token = _queryValue(query, ACCESS_TOKEN_PARAMATER, WEB_SOCKET_LOGGER_TOKEN_MAX);
         }
     }
+    // A tool can send the token as a header instead; a browser cannot
+    if (token.isEmpty() && request->hasHeader(AUTHORIZATION_HEADER))
+    {
+        const String value = request->header(AUTHORIZATION_HEADER);
+        if (value.startsWith(AUTHORIZATION_HEADER_PREFIX))
+            token = value.substring(AUTHORIZATION_HEADER_PREFIX_LEN);
+    }
+
+#if FT_ENABLED(FT_SECURITY)
+    {
+        Authentication authentication = _securityManager->authenticateToken(token);
+        if (authentication.authenticated)
+        {
+            entry.user = authentication.user->username;
+            entry.token = token;
+        }
+        else
+        {
+            const String loggerToken = _settings.accessToken();
+            if (loggerToken.isEmpty() || !sameToken(token, loggerToken))
+                return false;
+            entry.byLoggerToken = true;
+        }
+    }
+#endif
 
     if (xSemaphoreTake(_clientsMutex, portMAX_DELAY) == pdTRUE)
     {
-        _pendingClients[request->client()->socket()] = entry;
+        _pendingClients[httpd_req_to_sockfd(req)] = entry;
         xSemaphoreGive(_clientsMutex);
     }
+    return true;
+}
+
+void WSLogger::_closeClientsNoLongerAdmitted()
+{
+#if FT_ENABLED(FT_SECURITY)
+    const String loggerToken = _settings.accessToken();
+    std::vector<int> gone;
+    if (xSemaphoreTake(_clientsMutex, portMAX_DELAY) == pdTRUE)
+    {
+        // Whoever came with the logger token goes when it is replaced or revoked
+        const bool loggerTokenChanged = loggerToken != _loggerTokenInUse;
+        _loggerTokenInUse = loggerToken;
+        for (const auto &[socket, c] : _clients)
+        {
+            if (c.byLoggerToken)
+            {
+                if (loggerTokenChanged)
+                    gone.push_back(socket);
+            }
+            else
+            {
+                Authentication authentication = _securityManager->authenticateToken(c.token);
+                if (!authentication.authenticated)
+                    gone.push_back(socket);
+            }
+        }
+        xSemaphoreGive(_clientsMutex);
+    }
+    PsychicClientsLock lock(_server);
+    for (PsychicClient *client : _webSocket.getClientList())
+    {
+        if (std::find(gone.begin(), gone.end(), client->socket()) != gone.end())
+        {
+            ESP_LOGI(WSLogger::TAG, "ws[%d] its token is no longer valid - disconnecting the client", client->socket());
+            client->close();
+        }
+    }
+#endif
 }
 
 void WSLogger::_closeAll()
 {
+    PsychicClientsLock lock(_server);
     for (PsychicClient *client : _webSocket.getClientList())
     {
         ESP_LOGI(WSLogger::TAG, "ws[%d] logger switched off - disconnecting the client", client->socket());

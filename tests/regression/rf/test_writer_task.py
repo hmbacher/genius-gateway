@@ -47,12 +47,12 @@ def seconds_until_written(serial_log, since, what=DEVICES_WRITTEN, timeout=15):
 
 
 @pytest.fixture(scope="module")
-def detectors(dev_gg, made_up):
+def detectors(dev_gg, made_up, register_lines):
     found = dev_gg.get(GATEWAY_SETTINGS)
     for device_id, name in ((A, "A"), (B, "B"), (C, "C")):
         made_up(testdata.detector(device_id, "Regression Writer " + name))
     made_up(testdata.detector(ON_NEW_LINE, "Regression Writer New Line", line_id=NEW_LINE))
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression writer task")])
+    register_lines(dev_gg.lines() + [testdata.alarm_line("Regression writer task")])
     time.sleep(8)  # what the set-up changed is on flash: nothing of it is pending any more
     yield
     dev_gg.post(GATEWAY_SETTINGS, found)
@@ -106,9 +106,7 @@ def test_end_of_the_alarm_is_written_at_once(dev_gg, simulator, detectors, log):
     assert "(at once, " in writes_since(log, sent)[0]
 
 
-def test_alarm_line_learned_from_a_packet_is_left_to_the_writer_task(dev_gg, simulator, detectors, log):
-    dev_gg.post(GATEWAY_SETTINGS, dict(dev_gg.get(GATEWAY_SETTINGS), add_alarm_line_from_alarm_packet=True))
-    time.sleep(2)
+def test_alarm_line_heard_in_a_packet_is_left_to_the_writer_task(dev_gg, simulator, detectors, log):
     assert NEW_LINE not in [line["id"] for line in dev_gg.lines()]
     sent = simulator.send(sim.status_change(ON_NEW_LINE, set_mask=sim.ALARM, line=NEW_LINE), "Alarm on a new line")
     assert wait_for(lambda: NEW_LINE in [line["id"] for line in dev_gg.lines()], timeout=8), "the line is listed at once"

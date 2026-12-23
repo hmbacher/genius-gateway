@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { setContext } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import Down from '~icons/tabler/chevron-down';
@@ -29,6 +30,9 @@
 		isDirty = false,
 		onRevert
 	}: Props = $props();
+
+	// The row of an Apply button has no line above it in a collapsible section (ApplyRow)
+	setContext('collapsible', true);
 
 	function openCollapsible() {
 		open = !open;

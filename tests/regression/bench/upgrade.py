@@ -117,6 +117,8 @@ class UpgradeRun:
         self.old_state = self.new_state = None
         self.old_retained = self.new_retained = None
         self.traffic = []
+        self.status = []  # what the status topic of the gateway said after the upload: [{"t", "payload"}]
+        self.gateway_log = None  # file with the log of the upgraded gateway: the serial log pauses meanwhile
 
     def _note(self, text):
         self.log.append("%s %s" % (time.strftime("%H:%M:%S"), text))
@@ -171,10 +173,17 @@ class UpgradeRun:
         blank = os.path.join(self.work_dir, "upgrade-blank-otadata.bin")
         with open(blank, "wb") as f:
             f.write(b"\xff" * otadata.size)  # no OTA slot selected: the device starts app0
+        # What a newer firmware noted outside the file system must not be there either: a gateway that never
+        # ran the firmware under test has no note that its alarm lines were taken over as registered (v1.8.0)
+        nvs = next(p for p in self.partitions if p.name == "nvs")
+        blank_nvs = os.path.join(self.work_dir, "upgrade-blank-nvs.bin")
+        with open(blank_nvs, "wb") as f:
+            f.write(b"\xff" * nvs.size)
         self.serial.write(fs.offset, fs_path, after="no-reset")
         self.serial.write(otadata.offset, blank, after="no-reset")
+        self.serial.write(nvs.offset, blank_nvs, after="no-reset")
         self.serial.write(app0.offset, binary)
-        self._note("old release and a minimal file system written")
+        self._note("old release, a minimal file system and an empty NVS written")
 
     # -- the device over the network -------------------------------------------------------------
 
@@ -239,7 +248,8 @@ class UpgradeRun:
         self.old_retained = self.broker.retained("gg-test/#", 4)
         self._note("%s runs, %d retained topics" % (old_version, len(self.old_retained)))
 
-        with self.broker.watch("gg-test/#") as watch:
+        status_topic = "genius-gateway/%s/status" % self.mac
+        with self.broker.watch("gg-test/#", status_topic) as watch:
             time.sleep(3)
             started = time.time()
             self.upload(new_binary)
@@ -250,9 +260,33 @@ class UpgradeRun:
             time.sleep(10)
             watch.quiet("gg-test/", idle=8, timeout=120, since=uploaded)
             self.traffic = [{"t": round(m.time - started, 3), "topic": m.topic, "payload": m.payload}
-                            for m in watch.since(started) if not m.retained]
+                            for m in watch.since(started) if not m.retained and m.topic != status_topic]
+            self.status = [{"t": round(m.time - started, 3), "payload": m.payload}
+                           for m in watch.since(uploaded) if not m.retained and m.topic == status_topic]
         self.new_state = self.state()
         self.new_state["migrations"] = self.gg.get("/rest/migrations")
         self.new_retained = self.broker.retained("gg-test/#", 4)
         self._note("%s runs after the upload, %d messages recorded" % (new_version, len(self.traffic)))
+        self.save_gateway_log()
         return self
+
+    def save_gateway_log(self):
+        """Keep what the upgraded gateway logged since its start: esptool has the serial port during the
+        upgrade, so the serial log of the run says nothing about it."""
+        try:
+            lines, after = [], 0
+            for _ in range(200):
+                answer = self.gg.get("/rest/log", params={"after": after})
+                lines += answer["lines"]
+                after = answer["next"]
+                if not answer["more"]:
+                    break
+            path = os.path.join(self.work_dir, "..", "upgrade-from-%s-%s-gateway-log.jsonl"
+                                % (self.old_version, time.strftime("%Y%m%d-%H%M%S")))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"system": self.new_state["system"], "status": self.status}) + "\n")
+                for line in lines:
+                    f.write(json.dumps(line) + "\n")
+            self.gateway_log = os.path.abspath(path)
+        except Exception as error:  # evidence only: a run is not lost over it
+            self._note("log of the upgraded gateway not saved: %s" % error)

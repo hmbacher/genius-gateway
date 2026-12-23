@@ -24,6 +24,7 @@ The **Genius Gateway** is a reverse-engineered interface for [Hekatron Genius Pl
 - :material-fire-alert: **Fire alarms in real time** - Every alarm of your smoke detectors, at once in the web interface, over MQTT and in Home Assistant
 - :material-battery-alert: **Detector status and faults** - Low battery, device and radio faults and dismounting, reported over the air, with an activity log per detector
 - :material-radio-tower: **Radio link supervision and range test** - Missing radio modules, last seen and signal strength (FM Pro X), and a range test that shows how well each detector is heard
+- :material-radar: **Radio survey with guided discovery** - A map and a matrix of the radio links: how well the gateway hears each smoke detector, which smoke detectors hear each other and where the weak spots of an alarm line are. A guided discovery finds the smoke detectors and alarm lines in range, also those that are not registered yet
 - :material-smoke-detector: **Smoke detectors and alarm lines** - Acoustic readout, grouping by alarm line and a PDF report; start a line test, commissioning or a fire alarm for a line
 - :simple-homeassistant: **Home Assistant integration** - Automatic discovery with entities for smoke detectors and alarm lines
 - :material-api: **Open interfaces** - MQTT value tree and simple alarm and fault topics for other smart home systems, REST and WebSocket API

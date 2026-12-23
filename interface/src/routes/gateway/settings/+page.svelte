@@ -8,28 +8,21 @@
 	import type { ReportSettings } from '$lib/types/models';
 	import FieldError from '$lib/components/FieldError.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import DirtyMarker from '$lib/components/DirtyMarker.svelte';
 	import DirtyField from '$lib/components/DirtyField.svelte';
 	import { createDirtyState } from '$lib/utils/dirtyState.svelte';
 	import IconSettings from '~icons/tabler/adjustments';
 	import IconAlarm from '~icons/tabler/alert-hexagon';
-	import IconAlarmLine from '~icons/tabler/topology-ring-2';
-	import IconSave from '~icons/tabler/device-floppy';
 	import IconReport from '~icons/tabler/file-type-pdf';
 
 	type GatewaySettings = {
 		alert_on_unknown_detectors: boolean;
-		add_alarm_line_from_commissioning_packet: boolean;
-		add_alarm_line_from_alarm_packet: boolean;
-		add_alarm_line_from_line_test_packet: boolean;
 	};
 
 	const defaultSettings: GatewaySettings = {
-		alert_on_unknown_detectors: false,
-		add_alarm_line_from_commissioning_packet: false,
-		add_alarm_line_from_alarm_packet: false,
-		add_alarm_line_from_line_test_packet: false
+		alert_on_unknown_detectors: false
 	};
 
 	const f = createDirtyState<GatewaySettings>({ ...defaultSettings });
@@ -161,70 +154,23 @@
 							<span class="font-medium">Alarming</span>
 						</span>
 					</div>
-					<div class="flex items-center w-full">
-						<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('alert_on_unknown_detectors') ? 'w-1 mr-2' : 'w-0'}"></div>
-						<label class="label cursor-pointer flex-1 justify-between items-center whitespace-normal">
-							<div class="flex items-center gap-1 min-w-0 mr-4">
-								<span>Process alerts from unknown smoke detectors</span>
-								<DirtyMarker dirty={f.isDirty('alert_on_unknown_detectors')} onrevert={() => f.revert('alert_on_unknown_detectors')} />
-							</div>
-							<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.alert_on_unknown_detectors} />
-						</label>
-					</div>
-					<div class="divider my-2"></div>
-				</div>
-				<div class="flex w-full flex-col gap-2 px-2">
-					<div>
-						<span class="inline-flex items-center gap-2">
-							<IconAlarmLine class="h-6 w-6" />
-							<span class="font-medium">Alarm lines</span>
-						</span>
-					</div>
-					<div class="flex items-center w-full">
-						<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_commissioning_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
-						<label class="label cursor-pointer flex-1 justify-between items-center whitespace-normal">
-							<div class="flex items-center gap-1 min-w-0 mr-4">
-								<span>Add alarm line ID of received <em>comissioning</em> packets automatically</span>
-								<DirtyMarker dirty={f.isDirty('add_alarm_line_from_commissioning_packet')} onrevert={() => f.revert('add_alarm_line_from_commissioning_packet')} />
-							</div>
-							<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_commissioning_packet} />
-						</label>
-					</div>
-					<div class="flex items-center w-full">
-						<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_alarm_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
-						<label class="label cursor-pointer flex-1 justify-between items-center whitespace-normal">
-							<div class="flex items-center gap-1 min-w-0 mr-4">
-								<span>Add alarm line ID of received <em>alarming/silencing</em> packets automatically</span>
-								<DirtyMarker dirty={f.isDirty('add_alarm_line_from_alarm_packet')} onrevert={() => f.revert('add_alarm_line_from_alarm_packet')} />
-							</div>
-							<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_alarm_packet} />
-						</label>
-					</div>
-					<div class="flex items-center w-full">
-						<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('add_alarm_line_from_line_test_packet') ? 'w-1 mr-2' : 'w-0'}"></div>
-						<label class="label cursor-pointer flex-1 justify-between items-center whitespace-normal">
-							<div class="flex items-center gap-1 min-w-0 mr-4">
-								<span>Add alarm line ID of received <em>line test</em> packets automatically</span>
-								<DirtyMarker dirty={f.isDirty('add_alarm_line_from_line_test_packet')} onrevert={() => f.revert('add_alarm_line_from_line_test_packet')} />
-							</div>
-							<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.add_alarm_line_from_line_test_packet} />
-						</label>
+					<!-- "fieldset" as in the other forms: it sets the size of the labels -->
+					<div class="fieldset gap-2 py-0">
+						<div class="flex items-center w-full">
+							<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('alert_on_unknown_detectors') ? 'w-1 mr-2' : 'w-0'}"></div>
+							<label class="label cursor-pointer justify-start gap-2 items-center whitespace-normal">
+								<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.alert_on_unknown_detectors} />
+								<div class="flex items-center gap-2 min-w-0">
+									<span>Process alerts from unknown smoke detectors</span>
+									<DirtyMarker dirty={f.isDirty('alert_on_unknown_detectors')} onrevert={() => f.revert('alert_on_unknown_detectors')} />
+								</div>
+							</label>
+						</div>
 					</div>
 				</div>
-				<div class="divider my-2"></div>
-				<div class="mb-4 flex flex-wrap justify-end gap-2">
-					<div class="tooltip tooltip-left" data-tip="Save gateway settings">
-						<button
-							class="btn btn-primary"
-							type="button"
-							disabled={!f.anyDirty}
-							onclick={postGatewaySettings}
-						>
-							<IconSave class="h-6 w-6" />
-							Save
-						</button>
-					</div>
-				</div>
+				<ApplyRow>
+					<button class="btn btn-primary" type="button" disabled={!f.anyDirty} onclick={postGatewaySettings}>Apply</button>
+				</ApplyRow>
 			{/await}
 		</SettingsCard>
 
@@ -242,7 +188,7 @@
 					<p class="text-sm text-base-content/60">
 						These fields appear in the header of exported PDF reports. All fields are optional.
 					</p>
-					<label class="form-control w-full">
+					<label class="fieldset w-full py-0">
 						<div class="label">
 							<span class="label-text">Property Name</span>
 						</div>
@@ -257,7 +203,7 @@
 						</DirtyField>
 						<FieldError show={propertyNameError} message="Property name must not exceed {MAX_NAME_LEN} characters." />
 					</label>
-					<label class="form-control w-full">
+					<label class="fieldset w-full py-0">
 						<div class="label">
 							<span class="label-text">Property Address</span>
 						</div>
@@ -272,7 +218,7 @@
 						</DirtyField>
 						<FieldError show={propertyAddressError} message="Address must not exceed {MAX_ADDRESS_LEN} characters." />
 					</label>
-					<label class="form-control w-full">
+					<label class="fieldset w-full py-0">
 						<div class="label">
 							<span class="label-text">Customer / Owner</span>
 						</div>
@@ -288,20 +234,11 @@
 						<FieldError show={customerNameError} message="Customer name must not exceed {MAX_NAME_LEN} characters." />
 					</label>
 				</div>
-				<div class="divider my-2"></div>
-				<div class="mb-4 flex flex-wrap justify-end gap-2">
-					<div class="tooltip tooltip-left" data-tip="Save report settings">
-						<button
-							class="btn btn-primary"
-							type="button"
-							disabled={!r.anyDirty || reportHasErrors}
-							onclick={postReportSettings}
-						>
-							<IconSave class="h-6 w-6" />
-							Save
-						</button>
-					</div>
-				</div>
+				<ApplyRow>
+					<button class="btn btn-primary" type="button" disabled={!r.anyDirty || reportHasErrors} onclick={postReportSettings}>
+						Apply
+					</button>
+				</ApplyRow>
 			{/await}
 		</SettingsCard>
 	</div>

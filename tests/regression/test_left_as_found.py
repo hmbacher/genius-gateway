@@ -4,7 +4,7 @@ import time
 import pytest
 
 from bench import testdata
-from bench.cleanup import leftovers_of_made_up_devices
+from bench.cleanup import leftovers_of_made_up_devices, made_up_in_survey
 from bench.snapshot import differences, gateway_configuration
 
 pytestmark = pytest.mark.bench
@@ -13,6 +13,10 @@ pytestmark = pytest.mark.bench
 def test_no_made_up_detectors_or_lines_on_dev_gg(dev_gg):
     assert [d["id"] for d in dev_gg.devices() if testdata.is_made_up(d)] == []
     assert [line["id"] for line in dev_gg.lines() if testdata.is_test_line(line["id"])] == []
+
+
+def test_no_made_up_radio_modules_in_the_radio_survey(dev_gg):
+    assert made_up_in_survey(dev_gg) == []
 
 
 def test_dev_gg_configuration_is_as_found(dev_gg):

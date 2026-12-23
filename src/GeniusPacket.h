@@ -62,11 +62,13 @@
 #define DATAPOS_GENERAL_SENDER_RADIO_MODULE_ID 14 ///< Sender radio module ID position
 #define DATAPOS_GENERAL_LINE_ID 18                ///< Line ID position
 #define DATAPOS_GENERAL_HOPS 22                   ///< Hops counter position
+#define DATAPOS_GENERAL_SEQUENCE 23               ///< Sequence number: counts the frames a module originates, the same in every copy of a frame
 #define DATAPOS_GENERAL_FLAGS 24                  ///< Flags byte: type, GENIUS_FLAG_COLLECTIVE, forward class
 #define DATAPOS_COMISSIONING_NEW_LINE_ID 28       ///< New line ID position in commissioning packets
 #define DATAPOS_COMOSSIONING_TIME_HOUR 32         ///< Hour position in commissioning packets
 #define DATAPOS_COMOSSIONING_TIME_MINUTE 33       ///< Minute position in commissioning packets
 #define DATAPOS_COMOSSIONING_TIME_SECOND 34       ///< Second position in commissioning packets
+#define DATAPOS_COMMISSIONING_PROBE_REQUESTER_SN 28 ///< CommissioningProbe response: serial of the radio module whose request is answered (uint32, big endian)
 #define DATAPOS_STATUS_SET_MASK 28                ///< Status change: status flags newly SET (uint16, little endian)
 #define DATAPOS_STATUS_CLEARED_MASK 30            ///< Status change: status flags newly CLEARED (uint16, little endian)
 #define DATAPOS_STATUS_DETECTOR_SN 32             ///< Status change: serial of the affected smoke detector (uint32, little endian)
@@ -77,7 +79,8 @@
 #define DATAPOS_MSG_FAMILY 26                     ///< Message-family byte: first byte of the message body, groups the message types
 #define DATAPOS_MSG_TYPE 27                       ///< Message-type byte within the family (constant per packet type - how the radio module routes a received frame)
 #define DATAPOS_CONFIG_CHECK_PROBE_STATUS 29      ///< ConfigCheckProbe response: per-device status/capability flag
-#define DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE 30   ///< ConfigCheckProbe response: line code of the responder (hi nibble = letter A-H, lo nibble = number 0-9)
+#define DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE 30   ///< ConfigCheckProbe response: a byte of unknown meaning; not the line code (FM Basis X, line code 0x00, send 0x28 or 0x29)
+#define DATAPOS_CONFIG_CHECK_PROBE_LEVEL 35       ///< ConfigCheckProbe response: how well the responder heard the probe, in dBm (int8)
 
 /* Message-family byte values (data[DATAPOS_MSG_FAMILY]). A message is identified by family
  * AND type: the type values repeat across the families (type 0x00 exists in five of them),
@@ -150,13 +153,16 @@ typedef struct genius_packet_t
   uint32_t sender_id;        ///< Current sender radio module ID
   uint32_t line_id;          ///< Associated alarm line ID
   uint8_t origin_line_code;  ///< Line code of the origin radio module (its rotary position, see GeniusLineCode.h)
-  uint8_t hops;              ///< Hop count for packet routing
+  uint8_t sender_line_code;  ///< Line code of the radio module that transmitted the frame (differs from the origin's only across collective alarm lines)
+  uint8_t hops;              ///< How often the frame was passed on: 0 = sent by its originator, 1 = by a module that received it from the originator itself
+  uint8_t sequence;          ///< Sequence number of the originator - repetitions and passed-on copies of a frame share it, its next frame has another
   uint16_t status_set;       ///< HPT_STATUS_CHANGE: status flags newly set (GENIUS_STATUS_*)
   uint16_t status_cleared;   ///< HPT_STATUS_CHANGE: status flags newly cleared (GENIUS_STATUS_*)
   uint32_t detector_sn;      ///< HPT_STATUS_CHANGE: serial of the affected smoke detector
   uint32_t missing_module_sn; ///< HPT_MODULE_MISSING: serial of the radio module that is reported as missing
   uint32_t present_module_sn; ///< HPT_MODULE_PRESENT: serial of the radio module that the sender hears
   uint8_t mount_event;        ///< HPT_MOUNT_EVENT: what happened (GENIUS_MOUNT_EVENT_*)
+  uint32_t requester_sn;      ///< HPT_COMMISSIONING_PROBE_RESPONSE: serial of the radio module whose request the originator heard and answers
 } genius_packet_t;
 
 /**

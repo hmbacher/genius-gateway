@@ -6,6 +6,16 @@
 #include "PsychicWebSocket.h"
 #include "PsychicJson.h"
 #include "WiFi.h"
+#include <esp_idf_version.h>
+
+// The server of ESP-IDF 5.5.6 does not call the handler of a WebSocket for the request of the
+// handshake any more (5.5.4 did): a handler would never learn of a new client, nothing would be
+// sent to it and nobody would be told. The server tells through ws_post_handshake_cb instead,
+// which the libraries only have with this option - without it every WebSocket opens and stays
+// silent.
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 6) && !defined(CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT)
+#error "WebSockets need CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y from ESP-IDF 5.5.6 on (custom_sdkconfig in platformio.ini)"
+#endif
 
 PsychicHttpServer::PsychicHttpServer() :
   _onOpen(NULL),
@@ -13,6 +23,7 @@ PsychicHttpServer::PsychicHttpServer() :
 {
   maxRequestBodySize = MAX_REQUEST_BODY_SIZE;
   maxUploadSize = MAX_UPLOAD_SIZE;
+  _clientsLock = xSemaphoreCreateRecursiveMutex();
 
   defaultEndpoint = new PsychicEndpoint(this, HTTP_GET, "");
   onNotFound(PsychicHttpServer::defaultNotFoundHandler);
@@ -128,6 +139,18 @@ PsychicEndpoint* PsychicHttpServer::on(const char* uri, http_method method, Psyc
     .is_websocket = handler->isWebSocket(),
     .supported_subprotocol = handler->getSubprotocol()
   };
+#ifdef CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT
+  // A WebSocket the filter refuses is not opened at all
+  if (handler->isWebSocket())
+    my_uri.ws_pre_handshake_cb = PsychicEndpoint::wsPreHandshakeCallback;
+#endif
+#ifdef CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT
+  // How the handler learns of a new WebSocket: up to ESP-IDF 5.5.4 the server called the handler
+  // with the request of the handshake, ESP-IDF 5.5.6 calls this in its place. Where a server
+  // does both, the handler takes the second call for a client it knows already.
+  if (handler->isWebSocket())
+    my_uri.ws_post_handshake_cb = PsychicEndpoint::requestCallback;
+#endif
   
   // Register endpoint with ESP-IDF server
   esp_err_t ret = httpd_register_uri_handler(this->server, &my_uri);
@@ -280,16 +303,28 @@ PsychicStaticFileHandler* PsychicHttpServer::serveStatic(const char* uri, fs::FS
   return handler;
 }
 
+void PsychicHttpServer::lockClients() {
+  xSemaphoreTakeRecursive(_clientsLock, portMAX_DELAY);
+}
+
+void PsychicHttpServer::unlockClients() {
+  xSemaphoreGiveRecursive(_clientsLock);
+}
+
 void PsychicHttpServer::addClient(PsychicClient *client) {
+  PsychicClientsLock lock(this);
   _clients.push_back(client);
 }
 
 void PsychicHttpServer::removeClient(PsychicClient *client) {
+  // Waits for a task that is sending to this client: the socket is closed after this
+  PsychicClientsLock lock(this);
   _clients.remove(client);
   delete client;
 }
 
 PsychicClient * PsychicHttpServer::getClient(int socket) {
+  PsychicClientsLock lock(this);
   for (PsychicClient * client : _clients)
     if (client->socket() == socket)
       return client;

@@ -13,6 +13,7 @@
  **/
 
 #include <FactoryResetService.h>
+#include <LogService.h>
 #include <DeferredWriter.h>
 #include <vector>
 
@@ -80,5 +81,6 @@ void FactoryResetService::factoryReset()
     // Nothing that is pending may be written back after the files are gone
     DeferredWriter::disable();
     removeContent(fs, FS_CONFIG_DIRECTORY);
+    removeContent(fs, LOG_FILE_DIR); // the log files tell about the installation that is given up here
     RestartService::restartNow();
 }

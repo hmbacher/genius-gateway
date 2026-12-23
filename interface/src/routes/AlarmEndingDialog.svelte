@@ -75,12 +75,13 @@
 				}}
 				novalidate
 			>
-				<div>
+				<!-- "fieldset" as in the other forms: it sets the size of the field label -->
+				<div class="fieldset py-0">
 					<!-- whitespace-normal: the label may wrap - a label that does not would widen the dialog
 					     beyond a phone screen (min-w-fit) -->
-					<label class="label whitespace-normal" for="radioModuleModel">
-						<span class="label-text">Ignore the alarming smoke detectors for</span>
-					</label>
+					<label class="label whitespace-normal" for="radioModuleModel"
+						>Ignore the alarming smoke detectors for</label
+					>
 					<select class="select w-full" id="radioModuleModel" bind:value={time}>
 						{#each AlarmBlockingTimesOptions as timeOption}
 							<option value={timeOption.value}>

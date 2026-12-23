@@ -27,7 +27,6 @@
  * See https://github.com/hmbacher/genius-gateway/blob/main/LICENSE for details.
  */
 
-#include <DeferredLog.h>
 #include <GeniusGateway.h>
 #include <GatewaySettingsService.h>
 #include <IPUtils.h>
@@ -65,6 +64,7 @@ GeniusGateway::GeniusGateway(ESP32SvelteKit *sveltekit) : _server(sveltekit->get
                                                           _cc1101Controller(sveltekit),
                                                           _cc1101PinsService(sveltekit),
                                                           _alarmBlocker(sveltekit),
+                                                          _radioSurvey(sveltekit, &_alarmLines, &_cc1101Controller),
                                                           _eventSocket(sveltekit->getSocket()),
                                                           _lastPacketHash(0),
                                                           _hasLastPacketHash(false)
@@ -73,10 +73,6 @@ GeniusGateway::GeniusGateway(ESP32SvelteKit *sveltekit) : _server(sveltekit->get
 
 void GeniusGateway::begin()
 {
-    /* Log lines of the packet reception task are printed by a task of their own - before that
-     * task is created. */
-    DeferredLog::begin();
-
     /* Receiving and handling are two tasks. The reception task reads the radio chip, drops the
      * repetitions and hands every new packet over through this queue - it never waits for a lock,
      * for MQTT or for a web client. The queue is put into PSRAM by name (FreeRTOS would take it
@@ -134,6 +130,8 @@ void GeniusGateway::begin()
     _eventSocket->registerEvent(GATEWAY_EVENT_ALARM);
     _eventSocket->registerEvent(GATEWAY_EVENT_DEVICE_STATUS);
     _eventSocket->registerEvent(GATEWAY_EVENT_CONFIG_CHECK_PROBE);
+    // For administrators, like the survey itself (GET /rest/radio-survey)
+    _eventSocket->registerEvent(RADIO_SURVEY_EVENT, AuthenticationPredicates::IS_ADMIN);
 
     /* ConfigCheckProbe survey: mutex guarding the session state. The response window and
      * finalize run on the dedicated worker task created below. */
@@ -179,10 +177,33 @@ void GeniusGateway::begin()
                                         return _geniusDevices.lineCodeOfLine(lineId, code, mixed); });
     _alarmLines.begin();
     _alarmLines.refreshLineCodeCache();
+    // An adopted line gets its Home Assistant entities from the task that publishes what was added.
+    // No adoption while a discovery of the radio survey runs: both wait for line tests.
+    _alarmLines.setAdoptedHook([this]()
+                               { _requestHaPublishOfAdded(); });
+    _alarmLines.setAdoptionRefusal([this]() -> const char *
+                                   { return _radioSurvey.isRunning() ? "A discovery is running." : nullptr; });
+    /* Smoke detectors and alarm lines that were removed while the broker was not reachable are
+     * still in Home Assistant. With both lists read, the gateway looks for what the broker retains
+     * for sub-devices it does not have and clears it - now, should MQTT be connected already, and
+     * after every connect. Each list answers for its own kind; any other name is left alone. */
+    _sveltekit->getHAService()->enableLeftoverSweep("genius-", [this](const String &id)
+                                                    {
+                                                        static const char *LINE = "genius-alarmline-";
+                                                        const bool line = id.startsWith(LINE);
+                                                        const String number = id.substring(line ? strlen(LINE) : strlen("genius-"));
+                                                        if (number.isEmpty())
+                                                            return false;
+                                                        for (char c : number)
+                                                            if (c < '0' || c > '9')
+                                                                return false;
+                                                        return line ? _alarmLines.haLeftoversMayBeCleared()
+                                                                    : _geniusDevices.haLeftoversMayBeCleared(); });
+    _sveltekit->getHAService()->requestLeftoverSweep();
     _geniusDevices.addUpdateHandler([this](const String &originId)
                                     { _alarmLines.refreshLineCodeCache(); },
                                     false);
-    /* MQTT value tree: its per-line topics carry the names of the alarm lines */
+    /* MQTT value tree: it has topics for the registered alarm lines, with their names */
     _geniusDevices.setLineNameProvider([this]()
                                        {
                                            std::vector<genius_tree::LineName> names;
@@ -192,6 +213,56 @@ void GeniusGateway::begin()
     _alarmLines.addUpdateHandler([this](const String &originId)
                                  { _geniusDevices.treeMarkDirty(); },
                                  false);
+    /* Radio survey. Its discovery starts with the Signal Probe of the gateway; its line tests make the
+     * smoke detectors of a line sound: not while one of them is alarming. */
+    RadioSurveyHooks surveyHooks;
+    surveyHooks.probeMs = CONFIG_CHECK_PROBE_SWEEPS * CONFIG_CHECK_PROBE_COLLECT_MS; // the first sweep is on air while it listens
+    surveyHooks.startProbe = [this]()
+    { return _startProbe(); };
+    surveyHooks.cancelProbe = [this]()
+    { _cancelProbe(); };
+    surveyHooks.probeActive = [this]()
+    { return (bool)_probeActive; };
+    surveyHooks.probeAnswers = [this](std::vector<RadioSurveyResponder> &answers)
+    {
+        std::vector<config_check_responder_t> responders;
+        xSemaphoreTake(_probeMutex, portMAX_DELAY);
+        const bool active = _probeActive;
+        responders = _probeResponders;
+        xSemaphoreGive(_probeMutex);
+        for (const auto &r : responders)
+        {
+            RadioSurveyResponder answer;
+            answer.sn = r.radioModuleSN;
+            answer.lineId = r.lineId;
+            answer.lineCode = r.lineCode; // what a line test of its line has to be sent with
+            answer.rssi = r.rssi;
+            answer.gwRssi = r.gwRssi;
+            answer.known = _geniusDevices.isRadioModuleKnown(r.radioModuleSN);
+            answers.push_back(answer);
+        }
+        return active;
+    };
+    surveyHooks.alarming = [this]()
+    { return _geniusDevices.isAlarming(); };
+    surveyHooks.registered = [this](uint32_t sn)
+    { return _geniusDevices.isRadioModuleKnown(sn); };
+    _radioSurvey.setHooks(surveyHooks);
+    _radioSurvey.begin();
+    // First start with the adoption: the radio survey holds radio modules of lines that were heard
+    // before the gateway listed every line it hears. They are listed now, as lines that were heard -
+    // the map shows the smoke detectors of a line in the colour the list gives it.
+    if (_alarmLines.takenOverNow())
+    {
+        std::vector<std::pair<uint32_t, int>> heard;
+        _radioSurvey.read([&](RadioSurveyMap &map)
+                          {
+                              for (const RadioSurveyModule &module : map.modules)
+                                  if (module.lineId != 0)
+                                      heard.emplace_back(module.lineId, module.hasLineCode ? (int)module.lineCode : -1); });
+        for (const auto &line : heard)
+            _alarmLines.noteLineHeard(line.first, line.second);
+    }
     /* Initialize WS Logger */
     _wsLogger.begin();
     /* Initialize Packet Vizualizer Settings */
@@ -434,6 +505,17 @@ void GeniusGateway::_responderToJson(const config_check_responder_t &r, JsonObje
     o["lineId"] = r.lineId;
     o["status"] = r.status;
     o["groupLine"] = r.groupLine;
+    if (r.gwRssi != 0)
+        o["gwRssi"] = r.gwRssi;
+}
+
+/// How well the module that sent a ConfigCheckProbe answer heard the probe, in dBm; 0: not told
+static int8_t probeAnswerLevel(const cc1101_packet_t *packet)
+{
+    if (packet->length <= DATAPOS_CONFIG_CHECK_PROBE_LEVEL)
+        return 0;
+    const int8_t level = (int8_t)packet->data[DATAPOS_CONFIG_CHECK_PROBE_LEVEL];
+    return (level < 0 && level != INT8_MIN) ? level : 0;
 }
 
 void GeniusGateway::_respondersToJson(const std::vector<config_check_responder_t> &list, JsonArray arr)
@@ -442,13 +524,13 @@ void GeniusGateway::_respondersToJson(const std::vector<config_check_responder_t
         _responderToJson(r, arr.add<JsonObject>());
 }
 
-esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
+const char *GeniusGateway::_startProbe()
 {
     // Radio must be up to transmit the request and collect the responses.
     if (_cc1101Controller.getRadioState() != CC1101_RADIO_OK)
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio not ready.\"}");
+        return "Radio not ready.";
     if (_cc1101Controller.isRadioOff())
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio is switched off.\"}");
+        return "Radio is switched off.";
 
     uint32_t sweepId = 0;
     bool started = false;
@@ -465,7 +547,7 @@ esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
     xSemaphoreGive(_probeMutex);
 
     if (!started)
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"A survey is already running.\"}");
+        return "A survey is already running.";
 
     // Fire the TX sweep; roll the session back if it can't be queued (e.g. radio busy).
     if (_alarmLines.transmitConfigCheckProbe() != ESP_OK)
@@ -473,13 +555,11 @@ esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
         xSemaphoreTake(_probeMutex, portMAX_DELAY);
         _probeActive = false;
         xSemaphoreGive(_probeMutex);
-        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"Radio busy transmitting.\"}");
+        return "Radio busy transmitting.";
     }
 
     // Wake the finalize worker: it re-broadcasts and waits out the two-sweep response window, then
     // closes the survey. Total ≈ first TX + one listening window per sweep.
-    uint64_t windowMs = (uint64_t)ALARMLINES_CONFIGCHECKPROBE_SWEEP_MS +
-                        (uint64_t)CONFIG_CHECK_PROBE_SWEEPS * CONFIG_CHECK_PROBE_COLLECT_MS;
     xTaskNotifyGive(_probeFinalizeTaskHandle);
 
     // Tell the UI a survey has started so it can show progress.
@@ -487,12 +567,30 @@ esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
     JsonObject root = doc.to<JsonObject>();
     root["phase"] = "started";
     root["sweepId"] = sweepId;
-    root["windowMs"] = windowMs;
+    root["windowMs"] = _probeWindowMs();
     _eventSocket->emitEvent(GATEWAY_EVENT_CONFIG_CHECK_PROBE, root);
+    return nullptr;
+}
+
+esp_err_t GeniusGateway::_handleStartProbe(PsychicRequest *request)
+{
+    if (_radioSurvey.isRunning())
+        return request->reply(409, "application/json", "{\"success\":false,\"reason\":\"A discovery of the radio survey is running.\"}");
+
+    const char *refused = _startProbe();
+    if (refused != nullptr)
+    {
+        JsonDocument doc;
+        doc["success"] = false;
+        doc["reason"] = refused;
+        String body;
+        serializeJson(doc, body);
+        return request->reply(409, "application/json", body.c_str());
+    }
 
     char body[96];
-    snprintf(body, sizeof(body), "{\"success\":true,\"sweepId\":%lu,\"windowMs\":%llu}",
-             (unsigned long)sweepId, (unsigned long long)windowMs);
+    snprintf(body, sizeof(body), "{\"success\":true,\"sweepId\":%lu,\"windowMs\":%lu}",
+             (unsigned long)_probeSweepId, (unsigned long)_probeWindowMs());
     return request->reply(202, "application/json", body);
 }
 
@@ -516,6 +614,12 @@ esp_err_t GeniusGateway::_handleStopProbe(PsychicRequest *request)
 }
 
 esp_err_t GeniusGateway::_handleCancelProbe(PsychicRequest *request)
+{
+    _cancelProbe();
+    return request->reply(200, "application/json", "{\"success\":true}");
+}
+
+void GeniusGateway::_cancelProbe()
 {
     uint32_t sweepId = 0;
 
@@ -545,8 +649,6 @@ esp_err_t GeniusGateway::_handleCancelProbe(PsychicRequest *request)
         root["sweepId"] = sweepId;
         _eventSocket->emitEvent(GATEWAY_EVENT_CONFIG_CHECK_PROBE, root);
     }
-
-    return request->reply(200, "application/json", "{\"success\":true}");
 }
 
 void GeniusGateway::_recordProbeResponse(const genius_packet_t *details, const cc1101_packet_t *packet)
@@ -564,6 +666,7 @@ void GeniusGateway::_recordProbeResponse(const genius_packet_t *details, const c
                          ? packet->data[DATAPOS_CONFIG_CHECK_PROBE_STATUS] : 0;
     uint8_t groupLine = (packet->length > DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE)
                             ? packet->data[DATAPOS_CONFIG_CHECK_PROBE_GROUPLINE] : 0;
+    const int8_t level = probeAnswerLevel(packet);
 
     bool isNew = false;
     config_check_responder_t snapshot = {};
@@ -580,7 +683,10 @@ void GeniusGateway::_recordProbeResponse(const genius_packet_t *details, const c
                     r.rssi = rssi;
                 r.status = status;
                 r.groupLine = groupLine;
+                r.lineCode = details->origin_line_code;
                 r.lineId = details->line_id;
+                if (level != 0 && (r.gwRssi == 0 || level > r.gwRssi))
+                    r.gwRssi = level;
                 found = true;
                 break;
             }
@@ -593,6 +699,8 @@ void GeniusGateway::_recordProbeResponse(const genius_packet_t *details, const c
             r.rssi = rssi;
             r.status = status;
             r.groupLine = groupLine;
+            r.lineCode = details->origin_line_code;
+            r.gwRssi = level;
             _probeResponders.push_back(r);
             isNew = true;
             snapshot = r;
@@ -666,7 +774,7 @@ void GeniusGateway::_finalizeProbe()
         xSemaphoreGive(_probeMutex);
         return; // already finalized (e.g. cancelled, or a duplicate fire)
     }
-    responders.swap(_probeResponders);
+    responders = _probeResponders; // kept until the next survey: the discovery of the radio survey reads them
     _probeActive = false;
     stoppedEarly = _probeStopRequested;
     _probeStopRequested = false;
@@ -783,7 +891,7 @@ void GeniusGateway::_mqttPublishTask()
         {
             // Sub-devices for what the packet reception added; published at once if MQTT is up,
             // else with everything else on the next connect
-            ESP_LOGI(TAG, "Publishing smoke detectors and alarm lines added from radio packets.");
+            ESP_LOGI(TAG, "Publishing smoke detectors added from radio packets and adopted alarm lines.");
             _geniusDevices.mqttPublishAllDevices();
             _alarmLines.syncHaSubDevices();
         }
@@ -794,12 +902,6 @@ void GeniusGateway::_requestHaPublishOfAdded()
 {
     if (_mqttPublishTaskHandle != nullptr)
         xTaskNotify(_mqttPublishTaskHandle, MQTT_PUBLISH_NOTIFY_ADDED, eSetBits);
-}
-
-void GeniusGateway::_addAlarmLineFromPacket(uint32_t lineId, int lineCode)
-{
-    if (_alarmLines.addAlarmLineFromPacket(lineId, lineCode) == ESP_OK)
-        _requestHaPublishOfAdded();
 }
 
 void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
@@ -859,10 +961,6 @@ void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
     {
         /* Emit alarm state to front end */
         _requestAlarmStateEmit(); // sent by the alarm event task, not from the reception task
-
-        /* Store alarm line id */
-        if (_gatewaySettings.isAddAlarmLineFromAlarmPacketEnabled())
-            _addAlarmLineFromPacket(details.line_id, details.origin_id != GATEWAY_ID ? details.origin_line_code : -1);
     }
 
     /* ---- Every other status flag: battery low, faults, ... including flags not known yet ---- */
@@ -874,7 +972,7 @@ void GeniusGateway::_handleStatusChange(const genius_packet_t &details)
     // Only registered detectors get a status - unknown ones are never added from a status change.
     if (!_geniusDevices.isSmokeDetectorKnown(detectorSN))
     {
-        DEFER_LOGW(TAG, "Status change (set 0x%04X, cleared 0x%04X) of unknown smoke detector %lu ignored.",
+        ESP_LOGW(TAG, "Status change (set 0x%04X, cleared 0x%04X) of unknown smoke detector %lu ignored.",
                  statusSet, statusCleared, detectorSN);
         return;
     }
@@ -923,6 +1021,13 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
             xTaskNotify(_alarmEventTaskHandle, EVENT_TASK_DEVICE_RUNTIME, eSetBits);
         }
 
+        // A module that passes a frame on which it received from the originator itself hears
+        // that module - whatever the frame is, also one of a type not known yet. A copy that
+        // went through more hands says nothing about who heard whom.
+        if (packet_details.hops == 1)
+            _radioSurvey.passedOn(packet_details.sender_id, packet_details.origin_id,
+                                  cc1101_packet_rssi_dbm(&packet), packet_details.sender_line_code);
+
         // A packet names the alarm line of the module it comes from; a registered
         // detector takes it over. Left out: the frames whose line field is not the
         // originator's own line - commissioning (the line is being assigned) and
@@ -946,6 +1051,13 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
             // from a gateway: it does not know the rotary position (A.0 up to v1.6.0).
             if (packet_details.origin_id != GATEWAY_ID)
                 _alarmLines.learnLineCode(packet_details.line_id, packet_details.origin_line_code);
+            // The radio survey keeps the line of the modules it holds, registered or not
+            _radioSurvey.learnLine(packet_details.origin_id, packet_details.line_id);
+            // Every line that is heard is put on the list of alarm lines - as a line that was
+            // heard, not as one of the gateway (no line setting from a gateway, see above)
+            _alarmLines.noteLineHeard(packet_details.line_id, packet_details.origin_id != GATEWAY_ID
+                                                                  ? packet_details.origin_line_code
+                                                                  : -1);
             break;
         default:
             break;
@@ -953,40 +1065,41 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
 
         if (packet_details.type == HPT_COMMISSIONING)
         {
-            /* Store new alarm line id */
-            if (_gatewaySettings.isAddAlarmLineFromCommissioningPacketEnabled())
-            {
-                uint32_t newLineID = EXTRACT32(packet.data, DATAPOS_COMISSIONING_NEW_LINE_ID);
-                _addAlarmLineFromPacket(newLineID, packet_details.origin_id != GATEWAY_ID
-                                                       ? packet_details.origin_line_code
-                                                       : -1);
-            }
+            // The line a smoke detector is being assigned to was heard as well
+            uint32_t newLineID = EXTRACT32(packet.data, DATAPOS_COMISSIONING_NEW_LINE_ID);
+            _alarmLines.noteLineHeard(newLineID, packet_details.origin_id != GATEWAY_ID
+                                                     ? packet_details.origin_line_code
+                                                     : -1);
         }
         else if (packet_details.type == HPT_STATUS_CHANGE)
         {
             _handleStatusChange(packet_details);
         }
         else if (packet_details.type == HPT_LINE_TEST_START ||
-                 packet_details.type == HPT_NETWORK_TEST_START ||
-                 packet_details.type == HPT_LINE_TEST_STOP)
+                 packet_details.type == HPT_NETWORK_TEST_START)
         {
-            if (_gatewaySettings.isAddAlarmLineFromLineTestPacketEnabled())
-            {
-                uint32_t lineID = EXTRACT32(packet.data, DATAPOS_GENERAL_LINE_ID);
-                _addAlarmLineFromPacket(lineID, packet_details.origin_id != GATEWAY_ID
-                                                    ? packet_details.origin_line_code
-                                                    : -1);
-            }
+            // A test started at a smoke detector of the line is the proof an adoption waits for.
+            // The start a gateway sends is none: it proves nothing about who has the detectors.
+            if (packet_details.origin_id != GATEWAY_ID)
+                _alarmLines.testStartHeard(packet_details.line_id);
         }
         else if (packet_details.type == HPT_MODULE_MISSING)
         {
             // Radio link supervision: the originator misses another radio module
             _geniusDevices.applyModuleMissing(packet_details.origin_id, packet_details.missing_module_sn);
+            _radioSurvey.moduleMissing(packet_details.origin_id, packet_details.missing_module_sn);
         }
         else if (packet_details.type == HPT_MODULE_PRESENT)
         {
             // Radio link supervision: the originator hears a module that was reported missing
             _geniusDevices.applyModulePresent(packet_details.origin_id, packet_details.present_module_sn);
+            _radioSurvey.modulePresent(packet_details.origin_id, packet_details.present_module_sn);
+        }
+        else if (packet_details.type == HPT_SUPERVISION_SERIES)
+        {
+            // Radio link supervision: the daily sign of life of a module, never passed on
+            _radioSurvey.supervisionSeries(packet_details.origin_id, packet_details.sender_id == packet_details.origin_id,
+                                           cc1101_packet_rssi_dbm(&packet), packet_details.origin_line_code);
         }
         else if (packet_details.type == HPT_MOUNT_EVENT)
         {
@@ -998,6 +1111,26 @@ void GeniusGateway::_handlePacket(cc1101_packet_t &packet)
             // Collect the responder into the active ConfigCheckProbe survey (no-op if
             // no survey is running). RSSI comes from this frame's appended status byte.
             _recordProbeResponse(&packet_details, &packet);
+            // The radio survey keeps how well the gateway hears the module, whoever asked
+            // The line code from the header: the byte at offset 30 of the answer is not one (FM Basis X)
+            // How well the module heard the probe counts only for a probe of this gateway
+            _radioSurvey.signalProbeResponse(packet_details.origin_id, packet_details.sender_id == packet_details.origin_id,
+                                             cc1101_packet_rssi_dbm(&packet), packet_details.line_id,
+                                             packet_details.origin_line_code, _probeActive ? probeAnswerLevel(&packet) : 0);
+        }
+        else if (packet_details.type == HPT_COMMISSIONING_PROBE_REQUEST)
+        {
+            // After the start of a line or network test every module asks who hears it ...
+            _radioSurvey.probeRequest(packet_details.origin_id, packet_details.sender_id == packet_details.origin_id,
+                                      cc1101_packet_rssi_dbm(&packet), packet_details.origin_line_code,
+                                      packet_details.sequence);
+        }
+        else if (packet_details.type == HPT_COMMISSIONING_PROBE_RESPONSE)
+        {
+            // ... and every module that hears the request answers it: the answer names both
+            _radioSurvey.probeResponse(packet_details.origin_id, packet_details.requester_sn,
+                                       packet_details.sender_id == packet_details.origin_id,
+                                       cc1101_packet_rssi_dbm(&packet), packet_details.origin_line_code);
         }
     }
 }
@@ -1007,7 +1140,7 @@ void GeniusGateway::_rx_packets()
     cc1101_packet_t packet;
     // Buffer for alarm line names - sized for reasonable line name lengths
 
-    DEFER_LOGI(pcTaskGetName(0), "Started.");
+    ESP_LOGI(pcTaskGetName(0), "Started.");
 
     while (1)
     {

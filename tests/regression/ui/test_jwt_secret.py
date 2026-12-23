@@ -18,7 +18,7 @@ CHECK = "/rest/verifyAuthorization"
 def set_secret(webui, page, value):
     webui.goto(page, "/user", "#secret")
     page.locator("#secret").fill(value)
-    page.get_by_role("button", name="Apply Settings").click()
+    page.get_by_role("button", name="Apply", exact=True).click()
     page.wait_for_timeout(2500)
 
 

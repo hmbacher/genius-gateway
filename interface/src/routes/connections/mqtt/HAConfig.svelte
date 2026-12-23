@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 	import { notifications } from '$lib/components/toasts/notifications';
 	import Collapsible from '$lib/components/Collapsible.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import DirtyMarker from '$lib/components/DirtyMarker.svelte';
 	import DirtyField from '$lib/components/DirtyField.svelte';
@@ -13,8 +14,8 @@
 	import { isDiscoveryPrefix } from '$lib/utils/validators';
 	import { watchHaEntityRename } from '$lib/stores/haEntityRename.svelte';
 	import FieldError from '$lib/components/FieldError.svelte';
+	import InfoPopover from '$lib/components/InfoPopover.svelte';
 	import HomeAssistant from '~icons/tabler/smart-home';
-	import Info from '~icons/tabler/info-circle';
 	import IconWarning from '~icons/tabler/alert-triangle';
 	import type { HASettings } from '$lib/types/models';
 
@@ -108,13 +109,6 @@
 			novalidate
 			transition:slide|local={{ duration: 300, easing: cubicOut }}
 		>
-			<div class="alert alert-info my-2 shadow-lg">
-				<Info class="h-6 w-6 shrink-0 stroke-current" />
-				<span
-					>Publishes diagnostic, firmware-update and app entities to Home Assistant via MQTT
-					discovery. Requires an active MQTT connection.</span
-				>
-			</div>
 			<div class="grid w-full grid-cols-1 content-center gap-x-4 gap-y-2 px-4">
 				<div class="flex items-center w-full mt-2">
 					<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('enabled') ? 'w-1 mr-2' : 'w-0'}"></div>
@@ -125,6 +119,13 @@
 							<DirtyMarker dirty={f.isDirty('enabled')} onrevert={() => f.revert('enabled')} />
 						</div>
 					</label>
+					<InfoPopover class="ml-1" label="About the Home Assistant integration">
+						<p>
+							The gateway, its smoke detectors and its alarm lines appear in Home Assistant by
+							themselves, with their diagnostic values and the firmware update. Needs the MQTT
+							connection to the broker Home Assistant uses.
+						</p>
+					</InfoPopover>
 				</div>
 
 				<div>
@@ -188,42 +189,47 @@
 
 				<div class="flex items-center w-full mt-2">
 					<div class="self-stretch bg-red-300 transition-all duration-200 ease-out {f.isDirty('rename_entity_ids') ? 'w-1 mr-2' : 'w-0'}"></div>
-					<label class="label cursor-pointer justify-start gap-2 items-center">
+					<label class="label min-w-0 cursor-pointer justify-start gap-2 items-center whitespace-normal">
 						<input type="checkbox" class="toggle toggle-primary shrink-0" bind:checked={f.current.rename_entity_ids} />
 						<div class="flex items-center gap-2">
 							<span>Update entity IDs when a detector's location changes</span>
 							<DirtyMarker dirty={f.isDirty('rename_entity_ids')} onrevert={() => f.revert('rename_entity_ids')} />
 						</div>
 					</label>
+					<InfoPopover class="ml-1 shrink-0" label="About entity IDs that follow the location" placement="top-end">
+						<p>
+							Switched on, smoke detectors are named after their location in Home Assistant, and
+							their entity IDs follow it: changing the location of a smoke detector renames its
+							entities there.
+						</p>
+						<p class="mt-2">
+							Switched off, they carry the name of their model, and Home Assistant keeps the entity
+							IDs it gave them once.
+						</p>
+					</InfoPopover>
 				</div>
-				{#if f.current.rename_entity_ids}
+				{#if f.current.rename_entity_ids && f.isDirty('rename_entity_ids')}
 					<div
 						class="alert alert-warning shadow-lg"
+						data-testid="ha-rename-warning"
 						transition:slide|local={{ duration: 300, easing: cubicOut }}
 					>
 						<IconWarning class="h-6 w-6 shrink-0 stroke-current" />
 						<span
-							>Smoke detectors are named after their location in Home Assistant and their entity IDs
-							follow it. Switching this on renames the entities of all detectors at once; changing a
-							location later renames those of that detector. Automations, scripts and dashboards that
-							use the old entity IDs must be updated.</span
+							>Applying this renames the entities of all smoke detectors in Home Assistant at once.
+							Automations, scripts and dashboards that use the old entity IDs must be updated.</span
 						>
 					</div>
 				{/if}
 			</div>
-			<div class="divider mb-2 mt-0"></div>
-			<div class="mx-4 flex flex-wrap justify-end gap-2">
-				<button
-					class="btn btn-primary"
-					disabled={!f.anyDirty || hasError || applying}
-					type="submit"
-				>
+			<ApplyRow class="px-4" gap="0.375rem" tail="0.25rem">
+				<button class="btn btn-primary" disabled={!f.anyDirty || hasError || applying} type="submit">
 					{#if applying}
 						<span class="loading loading-spinner loading-sm"></span>
 					{/if}
-					Apply Settings</button
-				>
-			</div>
+					Apply
+				</button>
+			</ApplyRow>
 		</form>
 	</Collapsible>
 {/await}

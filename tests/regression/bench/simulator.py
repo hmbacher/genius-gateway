@@ -8,7 +8,9 @@ Every frame is checked before it is sent: a made-up alarm line, made-up radio mo
 changes (alarm, faults), radio link supervision and the mount event of an old FM Pro (both family 0x33),
 answers to a Signal Probe (never a probe itself - real
 modules would answer it), line tests and commissioning - the last two of a made-up module on a made-up line,
-for a made-up new line (Hans 2026-11-29: everything may be sent in tests).
+for a made-up new line (Hans 2026-11-29: everything may be sent in tests) - and the answer of a made-up module
+to the question "who hears me?" of another made-up one (CommissioningProbe response; never the question
+itself, which real modules would answer). That answer names no alarm line, as on the air.
 """
 import copy
 import itertools
@@ -26,13 +28,17 @@ SEQUENCE, FAMILY, TYPE = 23, 26, 27
 FAMILY_STATUS, FAMILY_LINE_CLOCK, FAMILY_SUPERVISION = 0x00, 0x22, 0x33
 FAMILY_CONFIG_CHECK_PROBE, FAMILY_COMMISSIONING = 0x55, 0x66
 TYPE_PROBE_RESPONSE, TYPE_COMMISSIONING, TYPE_LINE_TEST = 0x08, 0x03, 0x04
+TYPE_WHO_HEARS_ME_RESPONSE = 0x01  # family 0x66: CommissioningProbe response
+REQUESTER = 28  # ... and the radio module it answers
+NO_LINE = 0xFFFFFFFF  # what request and response carry as alarm line
 LINE_TEST_START, NETWORK_TEST_START, LINE_TEST_STOP = 0x04, 0x06, 0x00
 NEW_LINE_ID = 28  # commissioning: the line the modules are put on
 TYPE_MOUNT_EVENT = 0x04  # family 0x33: an old FM Pro reports its detector taken off its base or put back
 MOUNT_MOUNTED, MOUNT_DISMOUNTED, MOUNT_REMOVED = 0x00, 0x01, 0x02  # not DISMOUNTED: that is the status flag
 # family -> the message types that may be sent (None: all)
 ALLOWED = {FAMILY_STATUS: None, FAMILY_LINE_CLOCK: None, FAMILY_SUPERVISION: None,
-           FAMILY_CONFIG_CHECK_PROBE: (TYPE_PROBE_RESPONSE,), FAMILY_COMMISSIONING: (TYPE_COMMISSIONING, TYPE_LINE_TEST)}
+           FAMILY_CONFIG_CHECK_PROBE: (TYPE_PROBE_RESPONSE,),
+           FAMILY_COMMISSIONING: (TYPE_COMMISSIONING, TYPE_LINE_TEST, TYPE_WHO_HEARS_ME_RESPONSE)}
 
 # Status flags of a status change frame (src/GeniusDeviceStatus.h)
 ALARM, DEVICE_FAULT, BATTERY_LOW, RADIO_FAULT, MUTED, DISMOUNTED = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20
@@ -63,13 +69,15 @@ def _next_sequence():
     return next(_sequence) & 0xFF
 
 
-def status_change(device_id, set_mask=0, cleared_mask=0, line=testdata.TEST_LINE, code=0, sender=None):
+def status_change(device_id, set_mask=0, cleared_mask=0, line=testdata.TEST_LINE, code=0, sender=None, hops=0):
     """Status change of a made-up smoke detector, sent by its own radio module (36 bytes) - or forwarded
-    by the module `sender`. `code` is the line code (rotary position) of the modules."""
+    by the module `sender`. `code` is the line code (rotary position) of the modules. `hops` is how often
+    the copy was passed on: a real copy of `sender` has at least 1, and only one with exactly 1 tells that
+    `sender` received the frame from its originator."""
     module = module_of(device_id)
     frame = (bytes([0x02, 0xCC, 0x18, code]) + b"\xff\xff\xff\xff" + bytes([code]) + struct.pack(">I", module)
              + bytes([code]) + struct.pack(">I", sender or module) + struct.pack(">I", line)
-             + bytes([0x0F, _next_sequence(), 0x48, 0x00, FAMILY_STATUS, 0x00])
+             + bytes([0x0F - hops, _next_sequence(), 0x48, 0x00, FAMILY_STATUS, 0x00])
              + struct.pack("<HH", set_mask, cleared_mask) + struct.pack("<I", detector_of(device_id)))
     assert len(frame) == 36
     return frame
@@ -122,10 +130,17 @@ def _header(module, line, code, flags, sender=None):
             + bytes([0x0F, _next_sequence(), flags, 0x00]))
 
 
-def probe_response(device_id, line=testdata.TEST_LINE, code=0x03, status=0x00):
-    """The answer of a made-up radio module to a Signal Probe (ConfigCheckProbe, 36 bytes)."""
+PROBE_BYTE_30 = 0x28  # what FM Basis X modules (line code 0x00) send at offset 30 of the answer: not the line code
+
+
+def probe_response(device_id, line=testdata.TEST_LINE, code=0x03, status=0x00, level=None):
+    """The answer of a made-up radio module to a Signal Probe (ConfigCheckProbe, 36 bytes). Its line code is in the
+    header only, as on the air (2026-12-13): offset 30 holds PROBE_BYTE_30 whatever the line code. `level`: how well
+    the module heard the probe in dBm (offset 35); None sends 0, which tells nothing."""
+    level_byte = 0 if level is None else level & 0xFF
     frame = (_header(module_of(device_id), line, code, 0x40)
-             + bytes([FAMILY_CONFIG_CHECK_PROBE, TYPE_PROBE_RESPONSE, 0x00, status, code]) + bytes(5))
+             + bytes([FAMILY_CONFIG_CHECK_PROBE, TYPE_PROBE_RESPONSE, 0x00, status, PROBE_BYTE_30,
+                      0x00, 0x60, 0x00, 0x00, level_byte]))
     assert len(frame) == 36
     return frame
 
@@ -146,12 +161,30 @@ def commissioning(device_id, line, new_line, code=0x03):
     return frame
 
 
+def who_hears_me_response(device_id, asked_by, code=0x03, sender=None):
+    """A made-up radio module answers the question "who hears me?" of the made-up module `asked_by`
+    (CommissioningProbe response, 32 bytes): `device_id` hears `asked_by`. No alarm line. Radio modules do
+    not pass it on; `sender` makes a copy that was passed on all the same."""
+    frame = (_header(module_of(device_id), NO_LINE, code, 0x20, sender)
+             + bytes([FAMILY_COMMISSIONING, TYPE_WHO_HEARS_ME_RESPONSE]) + struct.pack(">I", module_of(asked_by)))
+    assert len(frame) == 32
+    return frame
+
+
 def check_frame(frame):
     """Raise unless the frame may be sent from the bench."""
     line = struct.unpack(">I", frame[LINE_ID:LINE_ID + 4])[0]
     origin = struct.unpack(">I", frame[ORIGIN_ID:ORIGIN_ID + 4])[0]
     sender = struct.unpack(">I", frame[SENDER_ID:SENDER_ID + 4])[0]
-    if not testdata.is_test_line(line):
+    who_hears_me = (frame[FAMILY], frame[TYPE]) == (FAMILY_COMMISSIONING, TYPE_WHO_HEARS_ME_RESPONSE)
+    if who_hears_me:
+        # the one frame without an alarm line: it has to name a made-up module instead
+        if line != NO_LINE or len(frame) != 32:
+            raise ValueError("answer to 'who hears me?' with an alarm line or of the wrong length")
+        asked_by = struct.unpack(">I", frame[REQUESTER:REQUESTER + 4])[0]
+        if not is_made_up_module(asked_by):
+            raise ValueError("answer to radio module %d - only made-up modules" % asked_by)
+    elif not testdata.is_test_line(line):
         raise ValueError("frame for alarm line %d - only made-up lines are sent" % line)
     if not (is_made_up_module(origin) and is_made_up_module(sender)):
         raise ValueError("frame of radio module %d / %d - only made-up modules are sent" % (origin, sender))

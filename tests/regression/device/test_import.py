@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.events import EventStream
 
 pytestmark = [pytest.mark.device, pytest.mark.slow]
@@ -151,9 +151,9 @@ def test_import_reaches_home_assistant_and_an_empty_one_clears_it(dev_gg, ha, fo
     replace(dev_gg, [made_up(i) for i in IDS])
     time.sleep(8)
     for i in IDS:
-        assert ha.entity_by_unique_id("genius-%d_smoke" % i) is not None, i
+        assert ha.entity_by_unique_id(haid.detector(i) + "_smoke") is not None, i
     replace(dev_gg, [])
     time.sleep(8)
     assert dev_gg.devices() == []
     for i in IDS:
-        assert ha.entity_by_unique_id("genius-%d_smoke" % i) is None, "removed from Home Assistant"
+        assert ha.entity_by_unique_id(haid.detector(i) + "_smoke") is None, "removed from Home Assistant"

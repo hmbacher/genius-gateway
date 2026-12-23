@@ -8,6 +8,8 @@ import time
 import pytest
 import requests
 
+from bench.gateway import forget_connections
+
 pytestmark = [pytest.mark.ui, pytest.mark.slow]
 
 NETWORK, PASSWORD = "gg-regression-net", "gg-regression-pw-1"   # made up: no such network anywhere
@@ -27,7 +29,7 @@ def wifi(dev_gg):
 def open_settings(webui, page):
     webui.goto(page, "/wifi/sta", "text=Settings & Networks")
     page.locator(MODE).wait_for(state="visible", timeout=10000)
-    return page.locator(MODE).locator("xpath=ancestor::*[.//span[normalize-space()='Apply Settings']][1]")
+    return page.locator(MODE).locator("xpath=ancestor::*[.//button[normalize-space()='Apply']][1]")
 
 
 def networks(page):
@@ -36,7 +38,7 @@ def networks(page):
 
 def apply_and_reconnect(page, card, dev_gg, found):
     """Apply the settings and wait until the gateway is back in its network. Returns the seconds it took."""
-    card.get_by_role("button", name="Apply Settings").click()
+    card.get_by_role("button", name="Apply", exact=True).click()
     t = time.time()
     time.sleep(8)  # it announces the reconnect and drops the connection a few seconds later
     end = time.time() + 120
@@ -46,6 +48,7 @@ def apply_and_reconnect(page, card, dev_gg, found):
             time.sleep(3)
             again = wifi(dev_gg)
             if again.get("status") == CONNECTED:
+                forget_connections(dev_gg.base)  # the gateway started its WiFi anew
                 return time.time() - t
         time.sleep(1)
     pytest.fail("Dev-GG did not come back to its WiFi network within two minutes", pytrace=False)

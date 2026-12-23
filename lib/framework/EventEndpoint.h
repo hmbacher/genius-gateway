@@ -29,17 +29,21 @@ public:
      *                      knows that a client is signed in, not whether it is an administrator - a state that
      *                      only administrators may change (its HTTP endpoint is IS_ADMIN) must pass false: the
      *                      event then only reports the state.
+     * @param predicate     Who may subscribe to the event. A state that only administrators may read over
+     *                      HTTP must pass IS_ADMIN, or every signed-in user reads it here.
      */
     EventEndpoint(JsonStateReader<T> stateReader,
                   JsonStateUpdater<T> stateUpdater,
                   StatefulService<T> *statefulService,
                   EventSocket *socket, const char *event,
-                  bool acceptUpdates = true) : _stateReader(stateReader),
+                  bool acceptUpdates = true,
+                  AuthenticationPredicate predicate = nullptr) : _stateReader(stateReader),
                                                _stateUpdater(stateUpdater),
                                                _statefulService(statefulService),
                                                _socket(socket),
                                                _event(event),
-                                               _acceptUpdates(acceptUpdates)
+                                               _acceptUpdates(acceptUpdates),
+                                               _predicate(predicate)
     {
         _statefulService->addUpdateHandler([&](const String &originId)
                                            { syncState(originId); },
@@ -48,7 +52,7 @@ public:
 
     void begin()
     {
-        _socket->registerEvent(_event);
+        _socket->registerEvent(_event, _predicate);
         if (_acceptUpdates)
             _socket->onEvent(_event, std::bind(&EventEndpoint::updateState, this, std::placeholders::_1, std::placeholders::_2));
         _socket->onSubscribe(_event, [&](const String &originId)
@@ -62,6 +66,7 @@ private:
     EventSocket *_socket;
     const char *_event;
     bool _acceptUpdates;
+    AuthenticationPredicate _predicate;
 
     void updateState(JsonObject &root, int originId)
     {

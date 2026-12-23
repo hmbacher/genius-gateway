@@ -36,12 +36,32 @@ WSLoggerSettingsService::WSLoggerSettingsService(ESP32SvelteKit *sveltekit) : _h
                                                                                             AuthenticationPredicates::IS_ADMIN,
                                                                                             // Read by the Packet Visualizer of every signed-in user
                                                                                             AuthenticationPredicates::IS_AUTHENTICATED),
-                                                                              _fsPersistence(WSLoggerSettings::read,
-                                                                                             WSLoggerSettings::update,
+                                                                              _fsPersistence(WSLoggerSettings::readStored,
+                                                                                             WSLoggerSettings::updateStored,
                                                                                              this,
                                                                                              sveltekit->getFS(),
                                                                                              WSLOGGER_SETTINGS_FILE)
 {
+}
+
+String WSLoggerSettingsService::renewAccessToken(bool revoke)
+{
+    String token;
+    if (!revoke)
+    {
+        // 128 random bits as 32 hex digits. The radio is on whenever this runs (WiFi), so
+        // esp_random() gives true random numbers.
+        char text[33];
+        for (int i = 0; i < 4; i++)
+            snprintf(text + i * 8, 9, "%08lx", (unsigned long)esp_random());
+        token = text;
+    }
+    update([&](WSLoggerSettings &settings)
+           {
+               settings.accessToken = token;
+               return StateUpdateResult::CHANGED; },
+           "token");
+    return token;
 }
 
 void WSLoggerSettingsService::begin()

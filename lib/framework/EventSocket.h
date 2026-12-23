@@ -41,7 +41,20 @@ public:
 
     void begin();
 
-    void registerEvent(String event);
+    /**
+     * @param predicate Who may subscribe to the event and send it. Without one: every client the
+     *                  event socket accepts. An event that reports what only administrators may
+     *                  read over HTTP is registered with IS_ADMIN.
+     */
+    void registerEvent(String event, AuthenticationPredicate predicate = nullptr);
+
+    /**
+     * @brief Close the connections whose token is no longer valid
+     *
+     * A connection is checked when it is opened. Call this when users, passwords or the secret
+     * changed, so that a token that just ended does not go on receiving events.
+     */
+    void closeClientsWithInvalidToken();
 
     void onEvent(String event, EventCallback callback);
 
@@ -69,6 +82,9 @@ public:
 
     bool isEventValid(String event);
 
+    /// Whether anybody would get the event - for a sender whose data is not worth preparing otherwise
+    bool hasSubscribers(const String &event);
+
     unsigned int getConnectedClients();
 
 private:
@@ -79,6 +95,8 @@ private:
 
     std::vector<String> events;
     std::map<String, std::list<int>> client_subscriptions;
+    std::map<String, AuthenticationPredicate> event_predicates; ///< Events not every client may use. Filled before the server starts.
+    std::map<int, String> client_tokens;                        ///< Socket -> the token of its handshake. Guarded by clientSubscriptionsMutex.
     std::map<String, std::list<EventCallback>> event_callbacks;
     std::map<String, std::list<SubscribeCallback>> subscribe_callbacks;
     void handleEventCallbacks(String event, JsonObject &jsonObject, int originId);
@@ -86,6 +104,11 @@ private:
 
     /// Remove these sockets from every subscription list. Caller holds clientSubscriptionsMutex.
     void removeSubscriptions(const std::vector<int> &sockets);
+
+    /// The handshake of a new connection: keep its token, and drop what an earlier connection with the same socket number left behind
+    void rememberHandshake(PsychicRequest *request);
+    /// Whether the client on this socket may subscribe to the event or send it
+    bool mayUse(const String &event, int socket);
 
     void onWSOpen(PsychicWebSocketClient *client);
     void onWSClose(PsychicWebSocketClient *client);

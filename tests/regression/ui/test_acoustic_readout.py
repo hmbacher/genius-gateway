@@ -32,7 +32,10 @@ DECODED = "Data received successfully!"
 # what the test chooses in the editor for the old radio module, whose readout does not tell its line
 ROTARY = ("C", 3)
 OLD_MODULE = "sd-genius-plus-x-fm-basis.wav"
-RETRIES = 2  # how often "Retry" is clicked after a readout that failed
+# How often "Retry" is clicked after a readout that failed. None: the test browser puts silence into the
+# sound of its microphone now and then, which the decoder has to take out again (two retries were allowed
+# as long as it did not - about every fifth attempt failed then).
+RETRIES = 0
 
 
 def wav(sn, age, selftest, radio=FM_BASIS_X, radio_sn=0, line=(0, None, None), status=0, alarms=(0, 0), last_alarm=NEVER,
@@ -141,8 +144,7 @@ def read_out(playwright, front, name, credentials, existing=None, rotary=ROTARY)
                 break
             retry = page.locator("[role=dialog] button:has-text('Retry')")
             if retry.count():
-                # a readout can fail - a gap in the sound is a checksum error - and the dialog offers
-                # another try, which a user takes; the smoke detector keeps repeating itself
+                # the dialog offers another try after a readout that failed
                 if seen["retries"] == RETRIES:
                     break
                 seen["retries"] += 1
@@ -314,12 +316,14 @@ def test_faults_of_the_readout_are_pointed_out(readout, sent):
     assert listed.strip() == " ".join(readout["file"]["faults"])
 
 
-def test_unknown_alarm_line_is_offered_only_if_the_readout_names_one(readout, sent, dev_gg):
+def test_adoption_of_the_alarm_line_is_offered_only_if_the_readout_names_one(readout, sent, dev_gg):
+    """A readout is no proof of whose the alarm line is: the page offers to adopt a line that is not registered."""
     file = readout["file"]
-    offers = [text for text in readout["follow-ups"] if text.startswith("Unknown Alarm Line detected")]
-    known = [line["id"] for line in dev_gg.lines()]
-    if file["radio"] == FM_BASIS_X and file["line"][0] and file["line"][0] not in known:
-        assert len(offers) == 1 and "Alarm Line ID %d " % file["line"][0] in offers[0]
+    offers = [text for text in readout["follow-ups"] if text.startswith("Alarm line not registered")]
+    registered = [line["id"] for line in dev_gg.lines() if line["registered"]]
+    if file["radio"] == FM_BASIS_X and file["line"][0] and file["line"][0] not in registered:
+        assert len(offers) == 1 and "is on alarm line %d, which is not registered" % file["line"][0] in offers[0]
+        assert offers[0].endswith("Skip Adopt alarm line")
     else:
         assert offers == []
     assert not [text for text in readout["follow-ups"] if text.startswith("Set alarm line")], \

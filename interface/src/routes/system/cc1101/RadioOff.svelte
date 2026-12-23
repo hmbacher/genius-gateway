@@ -88,10 +88,8 @@
 			</div>
 		{:else}
 			<div class="flex flex-wrap items-end justify-between gap-2">
-				<div class="form-control">
-					<label class="label py-1" for="radio-off-duration">
-						<span class="label-text">Off for</span>
-					</label>
+				<div class="fieldset py-0">
+					<label class="label" for="radio-off-duration">Off for</label>
 					<select
 						id="radio-off-duration"
 						class="select select-bordered w-full sm:w-64"

@@ -41,7 +41,8 @@ GatewaySettingsService::GatewaySettingsService(ESP32SvelteKit *sveltekit) : _htt
                                                                                           this,
                                                                                           sveltekit->getSocket(),
                                                                                           GATEWAY_SETTINGS_EVENT,
-                                                                                          false), // reports only: changing them is for administrators (REST)
+                                                                                          false, // reports only: changing them is for administrators (REST)
+                                                                                          AuthenticationPredicates::IS_ADMIN), // ... and so is reading them
                                                                             _fsPersistence(GatewaySettings::read,
                                                                                            GatewaySettings::update,
                                                                                            this,

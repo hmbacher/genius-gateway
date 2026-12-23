@@ -105,7 +105,7 @@ The JWT secret is a cryptographic key used to sign and verify authentication tok
 To change the JWT secret:
 
 1. Enter a new value in the **JWT Secret** field
-2. Click **Apply Settings** to save the change
+2. Click **Apply** to save the change
 
 !!! warning "Sign-Out Warning"
     If you modify the JWT Secret, all users will be signed out immediately. All active sessions will be invalidated, and users must log in again with their credentials.
@@ -147,7 +147,15 @@ sequenceDiagram
     Gateway-->>User: Return response (if valid)
     
     Note over User,Gateway: Token Invalidation
-    User->>Gateway: Logout or JWT secret changed
+    User->>Gateway: Logout, password or JWT secret changed
     User->>User: Clear stored token
     User-->>Gateway: Must re-authenticate
 ```
+
+A token has no expiry date. It ends
+
+- when the **password** of its user is changed: every token issued for the old password is refused from then on, and the open connections of that user are closed. Who changes the own password signs in again,
+- when the user is deleted, or gets or loses the administrator right,
+- when the JWT secret is changed - for all users at once.
+
+Signing out makes the browser forget its token; the token itself stays valid until one of the above happens. The tokens of the other users are not touched by any of this.

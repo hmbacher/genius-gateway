@@ -69,7 +69,7 @@ def test_list_marks_the_detector(webui, admin, detector):
     webui.goto(admin, "/gateway/smoke-detectors", "button[aria-label='Show activity log']", settle=1500)
     tips = admin.evaluate("() => [...document.querySelectorAll('[data-tip]')].map(e => e.getAttribute('data-tip'))")
     assert "FM Basis / FM Pro modules do not answer the range test" in tips
-    assert "Line required" in admin.locator("body").inner_text(), "rotary position not entered yet"
+    assert "Line not known" in admin.locator("body").inner_text(), "rotary position not entered yet"
 
 
 def test_details_show_a_learned_line_and_its_source(webui, admin, dev_gg, detector):
@@ -152,7 +152,7 @@ def test_editor_presets_no_rotary_position_and_saving_stores_none(webui, admin, 
     asked = [dialog_text(admin)] if admin.locator(DIALOG).count() else []
     assert not [text for text in asked if "Set alarm line" in text or "Rotary" in text], asked
     if asked:
-        assert asked[0].startswith("Unknown Alarm Line detected")
+        assert asked[0].startswith("Alarm line not registered")
         admin.locator(DIALOG).get_by_role("button", name="Skip", exact=True).click()
 
 

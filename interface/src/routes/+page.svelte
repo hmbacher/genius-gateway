@@ -116,7 +116,7 @@
 		>
 			{#if !geniusDevices.isLoaded}
 				<div class="col-span-full">
-					<Spinner text="Loading devices..." />
+					<Spinner />
 				</div>
 			{:else if geniusDevices.devices.length > 0}
 				{#if geniusDevices.isAlarming && $user.admin}

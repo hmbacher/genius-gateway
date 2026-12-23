@@ -4,6 +4,7 @@
 	import { cubicOut } from 'svelte/easing';
 	import InputPassword from '$lib/components/InputPassword.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import UriInput, { type UriProtocol } from '$lib/components/UriInput.svelte';
 	import DirtyField from '$lib/components/DirtyField.svelte';
 	import DirtyMarker from '$lib/components/DirtyMarker.svelte';
@@ -358,12 +359,9 @@
 						</label>
 					</div>
 				</div>
-				<div class="divider mb-2 mt-0"></div>
-				<div class="mx-4 flex flex-wrap justify-end gap-2">
-					<button class="btn btn-primary" type="submit" disabled={hasErrors || !isSettingsDirty}
-						>Apply Settings</button
-					>
-				</div>
+				<ApplyRow class="px-4" gap="0.375rem" tail="0.25rem">
+					<button class="btn btn-primary" type="submit" disabled={hasErrors || !isSettingsDirty}>Apply</button>
+				</ApplyRow>
 			</form>
 			{/if}
 		</Collapsible>

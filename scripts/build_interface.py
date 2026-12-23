@@ -44,10 +44,20 @@ build_dir = interface_dir + "/build"
 filesystem_dir = project_dir + "/data/www"
 
 
+# What the embedded interface is built from, besides the sources in src/: the fonts of the PDF
+# report, the scripts that stage and stamp files, and the configuration of the build. A change
+# there alone - the reduced fonts in pdf-fonts/ were the case - left the old interface in the
+# firmware without a word.
+other_inputs = ["pdf-fonts", "scripts", "package.json", "vite.config.ts", "svelte.config.js",
+                "vite-plugin-app-version.ts", "vite-plugin-littlefs.ts"]
+
+
 def find_latest_timestamp_for_app():
-    return max(
-        (getmtime(f) for f in glob.glob(f"{source_www_dir}/**/*", recursive=True))
-    )
+    files = glob.glob(f"{source_www_dir}/**/*", recursive=True)
+    for name in other_inputs:
+        path = f"{interface_dir}/{name}"
+        files += glob.glob(f"{path}/**/*", recursive=True) if os.path.isdir(path) else [path] if exists(path) else []
+    return max(getmtime(f) for f in files)
 
 
 def output_file_has_app():

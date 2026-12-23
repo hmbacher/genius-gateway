@@ -15,7 +15,9 @@ import { getSmokeDetectorFaults, getRadioModuleFaults } from '$lib/utils/deviceS
 import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 import InfoDialog from '$lib/components/InfoDialog.svelte';
 import EditSmokeDetector from './EditSmokeDetector.svelte';
-import { authHeaders, fetchRegisteredLineIds, registerAlarmLine } from './restApi';
+import { authHeaders, fetchRegisteredLineIds } from './restApi';
+import { adoptAlarmLine } from '$lib/genius/adoptLine';
+import { AlarmLineAcquisition } from '$lib/types/enums';
 import Cancel from '~icons/tabler/x';
 import Check from '~icons/tabler/check';
 import Edit from '~icons/tabler/pencil';
@@ -46,7 +48,7 @@ export async function apiPutDevice(device: GeniusDevice): Promise<boolean> {
 	}
 }
 
-/** Check if the device's alarm line ID is already configured; if not, offer to add it */
+/** A smoke detector on an alarm line that is not registered: offer to adopt the line */
 async function checkAndOfferAlarmLine(device: GeniusDevice) {
 	const lineId = device.radioModule.lineId;
 	// 0x00000000 = unassigned (ALARMLINES_ID_NONE), 0xFFFFFFFF = broadcast - neither is a user line
@@ -56,15 +58,17 @@ async function checkAndOfferAlarmLine(device: GeniusDevice) {
 	if (registeredIds.includes(lineId >>> 0)) return;
 
 	modals.open(ConfirmDialog, {
-		title: 'Unknown Alarm Line detected',
-		message: `The device contains Alarm Line ID ${lineId} which is not yet configured. Would you like to add it?`,
+		title: 'Alarm line not registered',
+		message:
+			`The smoke detector is on alarm line ${lineId}, which is not registered: the gateway sends nothing ` +
+			'for it. Would you like to adopt it?',
 		labels: {
 			cancel: { label: 'Skip', icon: Cancel },
-			confirm: { label: 'Add alarm line', icon: Check }
+			confirm: { label: 'Adopt alarm line', icon: Check }
 		},
 		onConfirm: async () => {
-			await registerAlarmLine(lineId);
 			modals.close();
+			await adoptAlarmLine(lineId, AlarmLineAcquisition.Acoustic);
 		}
 	});
 }
@@ -158,11 +162,15 @@ export interface DeviceEditorOptions {
  * Open the smoke detector editor and run the full save pipeline when the user saves.
  *
  * @param device Detector to edit, or the pre-filled data of a new one. Omit it for an empty editor.
+ * @returns Once the editor is closed: whether the smoke detector was saved.
  *
  * A failed save closes the editor and stops there - no follow-up dialogs for a device the
  * gateway did not store.
  */
-export async function openDeviceEditor(device?: GeniusDevice, options: DeviceEditorOptions = {}) {
+export async function openDeviceEditor(
+	device?: GeniusDevice,
+	options: DeviceEditorOptions = {}
+): Promise<boolean> {
 	// Copy first: the device list may change while the HA option is being fetched.
 	const copy = device ? $state.snapshot(device) : undefined;
 
@@ -170,7 +178,8 @@ export async function openDeviceEditor(device?: GeniusDevice, options: DeviceEdi
 	const exists = copy !== undefined && geniusDevices.devices.some((d) => d.id === copy.id);
 	const warnOnRename = exists ? await loadHaRenameOption() : false;
 
-	modals.open(EditSmokeDetector, {
+	let saved = false;
+	await modals.open(EditSmokeDetector, {
 		title: options.title ?? 'Edit smoke detector',
 		titleIcon: options.titleIcon ?? Edit,
 		haRenamesEntityIds: warnOnRename,
@@ -178,11 +187,12 @@ export async function openDeviceEditor(device?: GeniusDevice, options: DeviceEdi
 		...(options.saveButtonLabel ? { saveButtonLabel: options.saveButtonLabel } : {}),
 		onSaveGeniusDevice: async (edited: GeniusDevice) => {
 			await options.beforeSave?.();
-			const saved = await apiPutDevice(edited);
+			saved = await apiPutDevice(edited);
 			modals.close();
 			if (!saved) return;
 			options.onSaved?.(edited);
 			afterDeviceSaved(edited);
 		}
 	});
+	return saved;
 }

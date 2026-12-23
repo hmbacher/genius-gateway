@@ -49,21 +49,11 @@ void GatewayDeviceMqttService::begin()
             [](const GatewaySettings &s) { return s.alertOnUnknownDetectors; },
             [](GatewaySettings &s, bool v) { s.alertOnUnknownDetectors = v; },
             "mdi:toggle-switch-off-outline", HACategory::Config)
-        .addSwitch(
-            "line_commissioning", "Add Line from Commissioning",
-            [](const GatewaySettings &s) { return s.addALarmLineFromCommissioningPacket; },
-            [](GatewaySettings &s, bool v) { s.addALarmLineFromCommissioningPacket = v; },
-            "mdi:toggle-switch-off-outline", HACategory::Config)
-        .addSwitch(
-            "line_alarm", "Add Line from Alarm",
-            [](const GatewaySettings &s) { return s.addAlarmLineFromAlarmPacket; },
-            [](GatewaySettings &s, bool v) { s.addAlarmLineFromAlarmPacket = v; },
-            "mdi:toggle-switch-off-outline", HACategory::Config)
-        .addSwitch(
-            "line_test", "Add Line from Line Test",
-            [](const GatewaySettings &s) { return s.addAlarmLineFromLineTestPacket; },
-            [](GatewaySettings &s, bool v) { s.addAlarmLineFromLineTestPacket = v; },
-            "mdi:toggle-switch-off-outline", HACategory::Config);
+        // Up to v1.7.0 three switches had the gateway add alarm lines from radio packets. They are
+        // gone (a line has to be adopted), and so are their entities in Home Assistant.
+        .retire("line_commissioning")
+        .retire("line_alarm")
+        .retire("line_test");
 
     _switchPublisher.begin();
 

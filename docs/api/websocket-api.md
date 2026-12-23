@@ -14,12 +14,14 @@ This document describes the WebSocket endpoints for the Genius Gateway. The gate
 
 ### Authentication
 
-`/ws/events` takes the JWT token (from [`POST /rest/signIn`](http-api.md#restsignin)) in one of two ways:
+Both endpoints take a token in one of two ways:
 
 1. **Query parameter:** `?access_token=<token>` - the way for a browser, whose WebSocket API cannot set headers
 2. **Header:** `Authorization: Bearer <token>`
 
-`/ws/logger` needs no token.
+`/ws/events` takes the JWT token of a user (from [`POST /rest/signIn`](http-api.md#restsignin)). `/ws/logger` takes the JWT token of any user as well, or the [logger token](#logger-token) of the gateway.
+
+Without a valid token the gateway answers the WebSocket handshake with `403 Forbidden`.
 
 ---
 
@@ -30,7 +32,7 @@ This document describes the WebSocket endpoints for the Genius Gateway. The gate
 | Endpoint | Auth | Description |
 |----------|------|-------------|
 | `/ws/events` | 🔒 | Real-time event stream for system and application events |
-| `/ws/logger` | none | Real-time RF packet stream from CC1101 radio (no login, see below) |
+| `/ws/logger` | 🔒 or logger token | Real-time RF packet stream from CC1101 radio |
 
 ---
 
@@ -211,7 +213,7 @@ Version of the firmware and its web interface
 ### `features`
 Feature flags
 
-**Trigger:** When a client subscribes (sent to all subscribers) and when the firmware changes a flag at runtime. The `data` of this event is currently empty (`null`); read the flags with [`GET /rest/features`](http-api.md#restfeatures)
+**Trigger:** When a client subscribes (sent to that client) and when the firmware changes a flag at runtime (sent to all subscribers). The `data` are the flags as [`GET /rest/features`](http-api.md#restfeatures) returns them. Up to v1.7.0 the `data` was empty (`null`) and the answer to a subscription went to all subscribers
 
 ---
 
@@ -232,6 +234,44 @@ Notices for the web interface
 - `type` - `error`, `warning`, `info` or `success`
 
 The event is registered, but the firmware currently sends none.
+
+---
+
+### `log`, `log-guest` {#log-log-guest}
+New log lines
+
+**Trigger:** A few times per second while lines are logged. `log` is for administrators only and holds every line; `log-guest` is for every signed-in user and holds the lines up to the guest level ([`/rest/logSettings`](http-api.md#restlogsettings)). The subscription of a user without administrator rights to `log` is ignored.
+
+**Data Format:**
+```json
+{
+  "event": "log",
+  "data": {
+    "prev": 411,
+    "last": 413,
+    "now": 5025310,
+    "lines": [
+      [412, 5018204, 3, "FSPersistence: /config/logSettings.json written by the writer task (deadline, 61 ms)."],
+      [413, 5024877, 2, "HAService: publishAll() called but MQTT is not connected"]
+    ]
+  }
+}
+```
+
+- `lines` - as in [`GET /rest/log`](http-api.md#restlog): number, milliseconds since the start, level, text
+- `prev`, `last` - the event covers the lines after number `prev` up to `last`. A client whose last line is older than `prev` missed lines - it subscribed later or was disconnected - and fetches them with `GET /rest/log?after=<its number>`
+- `now` - milliseconds since the start of the gateway. A value lower than the one before means the gateway restarted and counts its lines from 1 again
+
+Lines the buffer of the gateway held before the subscription come from `GET /rest/log`.
+
+---
+
+### `log-status`
+State of the log and its outputs
+
+**Trigger:** Every 3 seconds, for administrators only (the subscription of another user is ignored). The Log page shows it; as an event because a request over HTTP every few seconds would fill the log at Debug, where the HTTP server logs about 80 lines per request.
+
+**Data Format:** What [`GET /rest/log/status`](http-api.md#restlogstatus) answers.
 
 ---
 
@@ -284,9 +324,9 @@ The per-device status is part of the device list (`status` object, see [`/rest/g
 ---
 
 ### `new-alarm-line`
-New alarm line added automatically
+An alarm line was heard for the first time
 
-**Trigger:** An alarm line was added from a received radio packet (see the `add_alarm_line_from_*` options of [`/rest/gateway-settings`](http-api.md#restgateway-settings)). The new line is then part of [`GET /rest/alarm-lines`](http-api.md#restalarm-lines)
+**Trigger:** A radio packet named an alarm line the gateway did not list. The line is then part of [`GET /rest/alarm-lines`](http-api.md#restalarm-lines), as a line that is not registered (up to v1.7.0 the event told of a line that was added as a line of the gateway, see [`/rest/gateway-settings`](http-api.md#restgateway-settings))
 
 **Data Format:**
 ```json
@@ -301,6 +341,31 @@ New alarm line added automatically
 **Fields:**
 
 - `newAlarmLineId` - ID of the new alarm line
+
+---
+
+### `alarm-line-adoption`
+How the [adoption](http-api.md#restalarm-linesadopt) of an alarm line goes on
+
+**Trigger:** An adoption was started, got its proof, ran out of time or was ended
+
+**Data Format:**
+```json
+{
+  "event": "alarm-line-adoption",
+  "data": {
+    "lineId": 123456789,
+    "state": "adopted",
+    "secondsLeft": 0
+  }
+}
+```
+
+**Fields:**
+
+- `lineId` - The alarm line
+- `state` - `waiting` (started, or started anew), `adopted` (the start of a test was heard: the line is registered), `expired` (no test within the 5 minutes) or `cancelled` (ended by the user, or the line was removed meanwhile)
+- `secondsLeft` - What is left of the 5 minutes with `waiting`, otherwise 0
 
 ---
 
@@ -330,7 +395,7 @@ An alarm line action is being sent
 ### `alarm-line-action-finished`
 A transmission of the gateway has ended
 
-**Trigger:** The transmission of an alarm line action has ended. Also sent after each sweep of a [Signal Probe](#config-check-probe) survey, which has no `alarm-line-action-started`
+**Trigger:** The transmission of an alarm line action has ended. Up to v1.7.0 it was also sent after each sweep of a [Signal Probe](#config-check-probe) survey
 
 **Data Format:**
 ```json
@@ -408,6 +473,69 @@ Progress and result of a [Signal Probe](http-api.md#signal-probe) survey
 
 ---
 
+### `radio-survey`
+Progress of a discovery of the [Radio Survey](http-api.md#radio-survey), and changes of the survey
+
+**Trigger:** For administrators only, like the HTTP endpoint: the subscription of another user is ignored. `phase` tells which:
+
+- `discovery` - A discovery ([`POST /rest/radio-survey/discovery`](http-api.md#restradio-surveydiscovery)) moved on. Sent at each step, every second during its Signal Probe and its line tests, every ten seconds while it waits for the choice of the alarm lines, and when it ends
+- `changed` - The survey changed - radio modules were heard, a line test of a discovery ended, or the survey was cleared. Sent at most once in two seconds and without further fields; read the survey with [`GET /rest/radio-survey`](http-api.md#restradio-survey). During a discovery only when one of its line tests ended
+
+**Data Format:**
+```json
+{
+  "event": "radio-survey",
+  "data": {
+    "phase": "discovery",
+    "discovery": {
+      "id": 3,
+      "step": "lines",
+      "withProbe": true,
+      "startedAt": 1765540800,
+      "elapsedMs": 41200,
+      "stepMs": 90000,
+      "current": 0,
+      "responders": [{ "sn": 87654321, "line": 123456789, "code": 3, "rssi": -62, "gwRssi": -57, "known": true }],
+      "lines": [
+        {
+          "line": 123456789,
+          "code": 3,
+          "registered": true,
+          "step": "running",
+          "started": true,
+          "endSent": false,
+          "testLeftMs": 858800,
+          "startedAt": 1765540870,
+          "modules": 5,
+          "others": 2,
+          "links": 12
+        }
+      ]
+    }
+  }
+}
+```
+
+**Fields of `discovery`:**
+
+- `id` - Counts the discoveries since the start of the gateway
+- `step` - `idle` (none, or its result was put away), `probe` (its Signal Probe), `choose` (it waits for the choice of the alarm lines), `lines` (its line tests), `alarm-wait` (an alarm stopped it; the line test is ended once the alarm is over); after its end `done`, `cancelled`, `failed`, `alarm`, or `interrupted` (the gateway restarted during a line test). With `idle` there are no other fields
+- `reason` - Why it failed or stopped; with `done` if no alarm lines were chosen in time
+- `withProbe` - It started with a Signal Probe; `startedAt` - its start (Unix time, missing without a valid time)
+- `elapsedMs`, `stepMs` - Time in the current step and how long the step takes, in milliseconds; only while it runs
+- `current` - Index in `lines` of the line under test, -1 before the first
+- `responders` - The radio modules that answered its Signal Probe: `sn`, alarm line `line`, line setting `code`, signal `rssi` in dBm, the signal `gwRssi` in dBm at which the module heard the probe (missing if its answer did not tell), and whether it belongs to a smoke detector of the gateway (`known`)
+- `lines` - The alarm lines to test, in this order:
+    - `line`, `code` - Alarm line and the line setting the test is sent with; `registered` - an alarm line of the gateway
+    - `step` - `waiting`, `running`, `done` (ran its full time; it replaced what earlier tests said), `stopped` (ended by the user), `failed` (see `reason`), `alarm` (stopped by an alarm), `skipped` (the discovery ended before)
+    - `started`, `endSent` - The test was sent, and its end as well
+    - `testLeftMs` - Only for a test that was sent and not ended: how long the smoke detectors may still be in it (they end it by themselves after about 15 minutes); -1 if not known
+    - `modules` - Radio modules of the line heard during the test: the ones that asked who hears them, or whose question was answered, and those known to be of the line
+    - `others` - Radio modules that only answered the questions of the line's modules: they belong to other installations
+    - `links` - "One module hears another" entries heard during the test
+    - `heard` - The radio modules heard during the test, the others included; once it is over
+
+---
 ### `cc1101_status`
 Set-up state of the radio
 
@@ -433,7 +561,7 @@ Set-up state of the radio
 ### `cc1101-pins`
 Pin configuration of the radio
 
-**Trigger:** Sent to a new subscriber right away and whenever the configuration changes
+**Trigger:** Sent to a new subscriber right away and whenever the configuration changes. For administrators only, like the HTTP endpoint: the subscription of another user is ignored. Up to v1.7.0 every signed-in user got this event
 
 **Data Format:** the object of [`GET /rest/cc1101-pins`](http-api.md#restcc1101-pins)
 
@@ -444,7 +572,7 @@ Report only: a message with this event name sent by a client is ignored. The pin
 ### `gateway-settings`
 Gateway settings
 
-**Trigger:** Sent to a new subscriber right away and whenever the settings change
+**Trigger:** Sent to a new subscriber right away and whenever the settings change. For administrators only, like the HTTP endpoint: the subscription of another user is ignored. Up to v1.7.0 every signed-in user got this event
 
 **Data Format:** the object of [`GET /rest/gateway-settings`](http-api.md#restgateway-settings)
 
@@ -672,15 +800,24 @@ connect('your_jwt_token');
 ### Connection Details
 
 - **URL:** `/ws/logger`
-- **Auth:** none - any client in the network can connect while the logger is enabled
+- **Auth:** 🔒 User, or the logger token - see [below](#logger-token). Up to v1.7.0 the stream needed no token
 - **Description:** Real-time binary stream of RF packets received by the CC1101 radio transceiver. Provides raw packet data for debugging, analysis, and visualization.
 
 ### Connection Flow
 
-1. **Connect** - Establish the WebSocket connection; no login is needed
+1. **Connect** - Establish the WebSocket connection with a token
 2. **Receive ID** - Server sends unique client ID
 3. **Stream** - Receive binary packet data continuously
 4. **Disconnect** - Close connection when done
+
+### Logger Token {#logger-token}
+
+The packet stream is sent to clients that identify themselves, in one of two ways:
+
+- **As a user** - with the JWT token of any signed-in user, administrator or not. This is what the built-in Packet Visualizer does. The connection is closed when the token ends, that is when the password of the user changes or the user is removed
+- **With the logger token** - one token of the gateway for tools that have no login. An administrator generates it on the WebSocket Logger page or with [`POST /rest/wslogger/token`](http-api.md#restwsloggertoken). It gives access to the packet stream and to nothing else. A new token replaces the present one; replacing or revoking it disconnects the clients that came with it
+
+Either token goes into the query parameter `access_token` or into the header `Authorization: Bearer <token>`.
 
 ### Message Format
 
@@ -723,10 +860,10 @@ For further details, also see [WebSocket Logging Interface](../features/websocke
 ### Usage Notes
 
 - Only available when WebSocket logger is enabled (via `/rest/wslogger` or web frontend)
-- No login: the connection filter only checks that the logger is enabled. Anyone in the network can read the received radio packets while it is - switch the logger off when it is not needed
+- A token is needed: the JWT token of a user or the [logger token](#logger-token)
 - Multiple clients can connect simultaneously
 - Each client receives all packets (broadcast)
-- The gateway holds up to 13 HTTP and WebSocket connections at once; beyond that it closes the least recently used one, which can be an idle logger connection. A tool should connect again when its connection closes - the built-in Packet Visualizer does
+- The gateway holds up to 16 HTTP and WebSocket connections at once; beyond that it closes the least recently used one, which can be an idle logger connection. A tool should connect again when its connection closes - the built-in Packet Visualizer does
 - A client can name itself with the query parameter `client` (`/ws/logger?client=my-recorder`); the name is shown in the list of connected clients on the WebSocket Logger page and in [`/rest/wslogger/clients`](http-api.md#restwsloggerclients)
 - Binary format requires client-side parsing
 - Timestamp is in microseconds since device boot
@@ -736,8 +873,9 @@ For further details, also see [WebSocket Logging Interface](../features/websocke
 ### Error Handling
 
 **Connection Errors:**
-- No login is checked, so there is no authentication error
-- While the logger is disabled (via `/rest/wslogger` settings), a connection is not accepted: it gets neither a client ID nor packets
+- Without a valid token the handshake is answered with `403 Forbidden` and no WebSocket is opened
+- While the logger is disabled (via `/rest/wslogger` settings), a connection is refused in the same way
+- Up to v1.7.0 the gateway answered the handshake before it checked: a refused connection opened and was closed again at once
 
 **Stream Errors:**
 - Connection drops if logger is disabled during active session
@@ -748,7 +886,7 @@ For further details, also see [WebSocket Logging Interface](../features/websocke
 
 ### Best Practices
 
-1. **Check Logger Status** - Verify logger is enabled via `/rest/wslogger` before connecting
+1. **Check Logger Status** - Verify logger is enabled via `/rest/wslogger` before connecting (needs a login; a tool with the logger token just connects)
 2. **Binary Type Setting** - Always set `ws.binaryType = 'arraybuffer'` or `'blob'` for proper binary handling
 3. **Efficient Parsing** - Use DataView for efficient binary data access
 4. **High Data Rate** - Prepare for high packet rates during active RF communication
@@ -763,7 +901,8 @@ For further details, also see [WebSocket Logging Interface](../features/websocke
 
 #### JavaScript (Browser)
 ```javascript
-const loggerWs = new WebSocket('ws://gateway.local/ws/logger?client=browser-logger');
+// LOGGER_TOKEN: the logger token from the WebSocket Logger page
+const loggerWs = new WebSocket('ws://gateway.local/ws/logger?client=browser-logger&access_token=' + LOGGER_TOKEN);
 loggerWs.binaryType = 'arraybuffer';
 
 loggerWs.onopen = () => {
@@ -819,7 +958,8 @@ import struct
 import json
 
 class PacketLoggerClient:
-    def __init__(self, name='python-logger'):
+    def __init__(self, token, name='python-logger'):
+        self.token = token  # the logger token from the WebSocket Logger page
         self.name = name  # shown on the WebSocket Logger page
         self.ws = None
     
@@ -859,6 +999,7 @@ class PacketLoggerClient:
     def connect(self):
         self.ws = websocket.WebSocketApp(
             f"ws://gateway.local/ws/logger?client={self.name}",
+            header={"Authorization": "Bearer " + self.token},
             on_open=self.on_open,
             on_message=self.on_message,
             on_error=self.on_error,
@@ -867,7 +1008,7 @@ class PacketLoggerClient:
         self.ws.run_forever()
 
 # Usage
-client = PacketLoggerClient(name='python-logger')
+client = PacketLoggerClient(token='<logger token>', name='python-logger')
 client.connect()
 ```
 
@@ -876,12 +1017,15 @@ client.connect()
 const WebSocket = require('ws');
 
 class PacketLoggerClient {
-  constructor(name) {
+  constructor(token, name) {
+    this.token = token; // the logger token from the WebSocket Logger page
     this.name = name; // shown on the WebSocket Logger page
   }
   
   connect() {
-    this.ws = new WebSocket(`ws://gateway.local/ws/logger?client=${this.name}`);
+    this.ws = new WebSocket(`ws://gateway.local/ws/logger?client=${this.name}`, {
+      headers: { Authorization: `Bearer ${this.token}` }
+    });
     this.ws.binaryType = 'arraybuffer';
     
     this.ws.on('open', () => {
@@ -927,6 +1071,6 @@ class PacketLoggerClient {
   }
 }
 
-const client = new PacketLoggerClient('node-logger');
+const client = new PacketLoggerClient('<logger token>', 'node-logger');
 client.connect();
 ```

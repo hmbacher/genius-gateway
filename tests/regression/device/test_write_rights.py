@@ -2,8 +2,9 @@
 a request without a login and from the non-admin user; a wrong password and a doctored token get nothing.
 
 Every request is built so that it changes nothing should it be wrongly accepted: settings get a JSON array
-instead of an object, which every handler answers with 400; actions get a body they refuse. Two endpoints are
-never sent: the factory reset (would wipe Dev-GG) and the start of a Signal Probe (would transmit).
+instead of an object, which every handler answers with 400; actions get a body they refuse. Not sent from
+here: the factory reset (would wipe Dev-GG), the start of a Signal Probe (would transmit), the new logger
+token and clearing the radio survey (they take no body - their refusals are tested next to what they change).
 """
 import base64
 import json
@@ -23,26 +24,36 @@ ADMIN_WRITES = [
     ("POST", "/rest/gateway-devices/device/delete"), ("POST", "/rest/gateway-devices/device/reset-status"),
     ("POST", "/rest/gateway-devices/reorder"), ("POST", "/rest/gateway-devices/import/chunk"),
     ("POST", "/rest/gateway-devices/import/commit"), ("POST", "/rest/gateway-devices/import/abort"),
-    ("POST", "/rest/alarm-lines"), ("POST", "/rest/alarm-lines/do"), ("POST", "/rest/end-alarms"),
+    ("POST", "/rest/alarm-lines"), ("POST", "/rest/alarm-lines/do"), ("POST", "/rest/alarm-lines/adopt"),
+    ("POST", "/rest/end-alarms"),
     ("POST", "/rest/gateway-settings"), ("POST", "/rest/packet-visualizer"), ("POST", "/rest/cc1101-pins"),
     ("POST", "/rest/cc1101/probe"), ("POST", "/rest/cc1101/radio"), ("POST", "/rest/haSettings"),
-    ("POST", "/rest/apSettings"),
+    ("POST", "/rest/apSettings"), ("POST", "/rest/logSettings"),
     ("POST", "/rest/mqttSettings"), ("POST", "/rest/ntpSettings"), ("POST", "/rest/securitySettings"),
     ("POST", "/rest/wifiSettings"), ("POST", "/rest/time"), ("POST", "/rest/downloadUpdate"),
+    ("POST", "/rest/radio-survey/discovery"), ("POST", "/rest/radio-survey/discovery/lines"),
+    ("POST", "/rest/radio-survey/discovery/end-test"), ("POST", "/rest/radio-survey/positions"),
+    ("POST", "/rest/radio-survey/forget"),
     # every signed-in user may read these, up to v1.6.1 also change them
     ("POST", "/rest/alarm-publishing"), ("POST", "/rest/report-settings"), ("POST", "/rest/wslogger"),
 ]
 # Administrators only, without a body: harmless should one be wrongly accepted (nothing runs, nothing is open)
 ADMIN_ACTIONS = ["/rest/end-alarmblocking", "/rest/config-check-probe/stop", "/rest/config-check-probe/cancel",
-                 "/rest/cc1101/rx", "/rest/migrations/retry", "/rest/gateway-devices/unreadable/acknowledge"]
+                 "/rest/cc1101/rx", "/rest/migrations/retry", "/rest/gateway-devices/unreadable/acknowledge",
+                 "/rest/radio-survey/discovery/cancel", "/rest/radio-survey/discovery/dismiss",
+                 "/rest/alarm-lines/adopt/cancel"]
 # Sent on their own below
 OWN_TESTS = ["/rest/gateway-devices/import/begin", "/rest/restart", "/rest/uploadFirmware"]
 # Never sent: why
 NOT_SENT = {
     "/rest/factoryReset": "would wipe Dev-GG should it be wrongly accepted",
     "/rest/config-check-probe": "would transmit a Signal Probe should it be wrongly accepted",
+    "/rest/radio-survey/clear": "takes no body, so a wrongly accepted request would clear the radio survey of "
+                                "Dev-GG - test_radio_survey.py sends it and compares the survey afterwards",
     "/rest/sleep": "not in the build (FT_SLEEP=0)",
     "/rest/signIn": "open to everybody - see the sign-in tests",
+    "/rest/wslogger/token": "takes no body, so a wrongly accepted request would replace the logger token - "
+                            "test_wslogger_clients.py sends it and compares the token afterwards",
 }
 
 

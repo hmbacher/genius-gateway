@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.cleanup import remove_test_data
 from bench.webui import DIALOG, ROWS
 
@@ -106,7 +106,7 @@ def test_old_module_loses_its_unreliable_line_in_a_version_1_file(webui, admin, 
     load(admin, write(tmp_path_factory, "v1.json", {"version": 1, "devices": [device, manual]}))
     finish_import(admin)
     old = dev_gg.device(OLD)["radioModule"]
-    assert not old.get("lineCharacter") and not old.get("lineId"), "Line required"
+    assert not old.get("lineCharacter") and not old.get("lineId"), "Line not known"
     kept = dev_gg.device(NEW)["radioModule"]
     assert (kept.get("lineCharacter"), kept.get("lineNumber")) == ("B", 2), "a line entered by hand stays"
 
@@ -163,7 +163,7 @@ def test_delete_all_asks_first(webui, admin, dev_gg, ha_or_none, found):
     assert dev_gg.devices() == []
     if ha_or_none is not None:
         time.sleep(5)
-        assert ha_or_none.entity_by_unique_id("genius-%d_smoke" % NEW) is None, "gone from Home Assistant"
+        assert ha_or_none.entity_by_unique_id(haid.detector(NEW) + "_smoke") is None, "gone from Home Assistant"
 
 
 def test_no_page_errors(webui):

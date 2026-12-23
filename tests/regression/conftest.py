@@ -7,10 +7,11 @@ import time
 import pytest
 import requests
 
-from bench import testdata
+from bench import haid, testdata
 from bench.broker import Broker
 from bench.cleanup import leftovers_of_made_up_devices, remove_test_data
 from bench.env import REPO_ROOT, BenchEnv, find_env_file
+from bench import adoption
 from bench.gateway import Gateway
 from bench.guard import BenchError, ProdRadio, check_device_under_test, radio_tests_allowed
 from bench.homeassistant import HomeAssistant
@@ -27,18 +28,22 @@ def pytest_addoption(parser):
                                         "then .gg-test.env in the repository root)")
     group.addoption("--expect-version", help="Firmware version Dev-GG must run, e.g. 1.6.1")
     group.addoption("--firmware-bin", help="The firmware file under test; its MD5 goes into the report")
-    group.addoption("--upgrade-from", default="1.4.0,1.5.0,1.6.0,1.6.2",
+    group.addoption("--upgrade-from", default="1.4.0,1.5.0,1.6.0,1.7.0",
                     help="Old releases the upgrade stage starts from, separated by commas "
-                         "(default: 1.4.0,1.5.0,1.6.0,1.6.2)")
-    group.addoption("--github-update-to", default="1.6.2",
+                         "(default: 1.4.0,1.5.0,1.6.0,1.7.0)")
+    group.addoption("--github-update-to", default="1.7.0",
                     help="Release the gateway is told to download from GitHub and install by itself "
-                         "(default: 1.6.2)")
+                         "(default: 1.7.0)")
     group.addoption("--profile", choices=("quick", "full", "release"), default="full",
                     help="quick: without the radio stage, the upgrade stage and the tests marked slow - for a "
                          "check during development. full (default): every stage; one that cannot run is "
                          "skipped. release: every stage; one that cannot run (radio tests while Prod-GG "
                          "listens, the upgrade stage without firmware file or serial port) fails")
     group.addoption("--release", action="store_true", help="The same as --profile=release")
+    group.addoption("--ui-base", help="Address the tests of the web interface open in place of Dev-GG's own, "
+                                      "e.g. http://localhost:5173 of a vite dev server that passes the "
+                                      "requests on to Dev-GG: a change of the interface is checked without "
+                                      "a build. Not for a release run")
 
 
 def _keep_awake(on):
@@ -60,7 +65,19 @@ def pytest_configure(config):
     path = config.getoption("--firmware-bin")
     if path:
         with open(path, "rb") as f:
-            RUN_INFO["firmware file"] = "%s (md5 %s)" % (os.path.basename(path), hashlib.md5(f.read()).hexdigest())
+            md5 = hashlib.md5(f.read()).hexdigest()
+        RUN_INFO["firmware file"] = "%s (md5 %s)" % (os.path.basename(path), md5)
+        # The upgrade stage uploads the MD5 file beside the firmware first, as a user does. The gateway takes
+        # exactly the 32 characters and nothing else: a line end in the file made every upload of a complete
+        # run fail after three hours (2026-12-23). So the file is looked at before anything runs.
+        md5_file = os.path.splitext(path)[0] + ".md5"
+        if os.path.isfile(md5_file):
+            with open(md5_file, "rb") as f:
+                written = f.read()
+            if written != md5.encode():
+                raise pytest.UsageError(
+                    "%s does not hold exactly the MD5 of the firmware file (%d bytes, expected the 32 characters %s)"
+                    % (md5_file, len(written), md5))
 
 
 def release_run(config):
@@ -75,6 +92,11 @@ def pytest_collection_modifyitems(config, items):
     """The quick profile leaves out the radio stage, the upgrade stage and the slow tests. The safety rules
     and the bench checks run first - a run on a bench that is not ready stops early - and the check that
     nothing was left behind runs last."""
+    # A test that sends frames is a radio test wherever its file is: a registered alarm line needs the
+    # adoption, and the adoption needs the start of a test on the air
+    for item in items:
+        if "simulator" in getattr(item, "fixturenames", ()) and item.get_closest_marker("rf") is None:
+            item.add_marker(pytest.mark.rf)
     if config.getoption("--profile") == "quick" and not config.getoption("--release"):
         left_out = [item for item in items if any(item.get_closest_marker(m) for m in QUICK_LEAVES_OUT)]
         if left_out:
@@ -171,6 +193,7 @@ def dev_gg(bench_env, broker, serial_log, ha_or_none, record_testsuite_property)
         if key in RUN_INFO:
             record_testsuite_property(key, RUN_INFO[key])
     gg.mac_id = mac
+    haid.GATEWAY = mac
     saved, path = backup(gg, BACKUP_DIR, "dev-gg-%s" % mac)
     RUN_INFO["backup"] = path
     gg.found = gateway_configuration(gg)
@@ -278,6 +301,14 @@ def simulator(bench_env, _radio_gate, pytestconfig):
     sim.remember()
     yield sim
     sim.restore()
+
+
+@pytest.fixture(scope="session")
+def register_lines(dev_gg, simulator):
+    """register_lines(lines): store the alarm lines on Dev-GG and adopt the made-up ones among them that are not
+    registered - the simulator sends the start of a line test for each. A test that needs an alarm line of the
+    gateway (actions, Home Assistant, the list of the page) gets it this way; it is a radio test then."""
+    return lambda lines, **kw: adoption.register(dev_gg, simulator, lines, **kw)
 
 
 @pytest.fixture(scope="session")

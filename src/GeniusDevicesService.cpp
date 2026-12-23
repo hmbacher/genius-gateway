@@ -27,7 +27,6 @@
  * See https://github.com/hmbacher/genius-gateway/blob/main/LICENSE for details.
  */
 
-#include <DeferredLog.h>
 #include <GeniusDevicesService.h>
 #include <GeniusPacket.h>
 #include <HomeAssistant/HAUtils.h>
@@ -387,6 +386,13 @@ void GeniusDevicesService::begin()
     _updateStatusSummary();
     _syncRuntimeTable();
 
+    // An alarm that ran before the restart lasts: a smoke detector reports its alarm once, when it starts,
+    // so the gateway cannot hear whether it still runs. It ends with the end the detector reports, or by hand.
+    _updateAlarmingState();
+    if (_numAlarming > 0)
+        ESP_LOGW(GeniusDevices::TAG, "%lu smoke detector(s) were alarming before the restart; the alarm lasts until its end is heard or it is ended by hand.",
+                 (unsigned long)_numAlarming);
+
     /* Update alarming state and status summary after every device update */
     this->addUpdateHandler([&](const String &originId)
                            {
@@ -447,6 +453,7 @@ void GeniusDevicesService::begin()
     /* Register sub-devices for devices already loaded from FS. MQTT is not up yet, so a pending
      * entity-ID rename is not requested here - the first connect runs the comparison again. */
     _syncSmokeDetectorSubDevices(false);
+    _haSubDevicesReady = true;
 
     // Heap snapshot after all HA sub-devices are constructed - useful for verifying
     // PSRAM-routing sdkconfig changes actually moved allocations off internal RAM.
@@ -518,7 +525,7 @@ const GeniusDevice *GeniusDevicesService::setAlarm(uint32_t detectorSN)
 
                 updatedDevice = &device;
 
-                DEFER_LOGI(GeniusDevices::TAG, "Alarm started for smoke detector with SN '%lu'.", detectorSN);
+                ESP_LOGI(GeniusDevices::TAG, "Alarm started for smoke detector with SN '%lu'.", detectorSN);
             }
             break;
         }
@@ -548,14 +555,14 @@ const GeniusDevice *GeniusDevicesService::resetAlarm(uint32_t detectorSN, genius
 
                 if (!device.status.endAlarm(time(nullptr), static_cast<uint32_t>(endingReason)))
                 {
-                    DEFER_LOGW(GeniusDevices::TAG, "No active alarm found for smoke detector with SN '%lu' when trying to reset alarm.", detectorSN);
+                    ESP_LOGW(GeniusDevices::TAG, "No active alarm found for smoke detector with SN '%lu' when trying to reset alarm.", detectorSN);
                 }
 
                 device.published = false; // Mark as not published for MQTT publishing
 
                 updatedDevice = &device;
 
-                DEFER_LOGI(GeniusDevices::TAG, "Alarm ended for smoke detector with SN '%lu'.", detectorSN);
+                ESP_LOGI(GeniusDevices::TAG, "Alarm ended for smoke detector with SN '%lu'.", detectorSN);
             }
             break;
         }
@@ -629,7 +636,7 @@ const GeniusDevice *GeniusDevicesService::applyStatusChange(uint32_t detectorSN,
             updatedDevice = &device;
             deviceId = device.id;
 
-            DEFER_LOGI(GeniusDevices::TAG, "Status of smoke detector with SN '%lu' changed (set 0x%04lX, cleared 0x%04lX) - active now 0x%04lX.",
+            ESP_LOGI(GeniusDevices::TAG, "Status of smoke detector with SN '%lu' changed (set 0x%04lX, cleared 0x%04lX) - active now 0x%04lX.",
                      detectorSN, (unsigned long)delta.set, (unsigned long)(delta.cleared | delta.removed),
                      (unsigned long)device.status.activeMask());
         }
@@ -708,7 +715,7 @@ void GeniusDevicesService::applyModuleMissing(uint32_t reporterModuleSN, uint32_
 
     endTransaction();
 
-    DEFER_LOGI(GeniusDevices::TAG, "Radio module %lu reports radio module %lu as missing%s.",
+    ESP_LOGI(GeniusDevices::TAG, "Radio module %lu reports radio module %lu as missing%s.",
              (unsigned long)reporterModuleSN, (unsigned long)missingModuleSN,
              missingDeviceId ? "" : (changed ? " (not a registered detector or already known)" : " (nothing new)"));
 
@@ -756,7 +763,7 @@ void GeniusDevicesService::applyModulePresent(uint32_t confirmingModuleSN, uint3
     if (!presentDeviceId)
         return;
 
-    DEFER_LOGI(GeniusDevices::TAG, "Radio module %lu, reported missing before, is confirmed present by radio module %lu.",
+    ESP_LOGI(GeniusDevices::TAG, "Radio module %lu, reported missing before, is confirmed present by radio module %lu.",
              (unsigned long)presentModuleSN, (unsigned long)confirmingModuleSN);
 
     callUpdateHandlers(DEVICE_STATUS_CHANGE); // persist, update summary, notify front end
@@ -787,7 +794,7 @@ void GeniusDevicesService::applyMountEvent(uint32_t moduleSN, uint8_t mountEvent
     if (!logged)
         return; // not a registered detector, or another copy of the same event
 
-    DEFER_LOGI(GeniusDevices::TAG, "Radio module %lu: smoke detector %s.", (unsigned long)moduleSN,
+    ESP_LOGI(GeniusDevices::TAG, "Radio module %lu: smoke detector %s.", (unsigned long)moduleSN,
                mountEvent == GENIUS_MOUNT_EVENT_DISMOUNTED ? "taken off its base"
                : mountEvent == GENIUS_MOUNT_EVENT_MOUNTED  ? "put back on its base"
                                                            : "removed");
@@ -1271,22 +1278,22 @@ bool GeniusDevicesService::learnAlarmLine(uint32_t originModuleSN, uint32_t send
         return false;
 
     if (replacedManual)
-        DEFER_LOGW(GeniusDevices::TAG, "Line setting of smoke detector '%s' was entered by hand as %c.%u, its radio module %lu sends %c.%u - taken over.",
+        ESP_LOGW(GeniusDevices::TAG, "Line setting of smoke detector '%s' was entered by hand as %c.%u, its radio module %lu sends %c.%u - taken over.",
                  location.c_str(), genius_line_code_letter(manualCode), genius_line_code_number(manualCode),
                  (unsigned long)originModuleSN, genius_line_code_letter(originLineCode), genius_line_code_number(originLineCode));
     else if (confirmedManual)
-        DEFER_LOGI(GeniusDevices::TAG, "Line setting %c.%u of smoke detector '%s' (entered by hand) confirmed by a packet of its radio module %lu.",
+        ESP_LOGI(GeniusDevices::TAG, "Line setting %c.%u of smoke detector '%s' (entered by hand) confirmed by a packet of its radio module %lu.",
                  genius_line_code_letter(originLineCode), genius_line_code_number(originLineCode), location.c_str(),
                  (unsigned long)originModuleSN);
     else if (codeChanged)
-        DEFER_LOGI(GeniusDevices::TAG, "Line setting of smoke detector '%s' learned from a packet of its radio module %lu: %c.%u.",
+        ESP_LOGI(GeniusDevices::TAG, "Line setting of smoke detector '%s' learned from a packet of its radio module %lu: %c.%u.",
                  location.c_str(), (unsigned long)originModuleSN, genius_line_code_letter(originLineCode),
                  genius_line_code_number(originLineCode));
     if (lineChanged && previous == 0)
-        DEFER_LOGI(GeniusDevices::TAG, "Alarm line of smoke detector '%s' learned from a packet of its radio module %lu: %lu.",
+        ESP_LOGI(GeniusDevices::TAG, "Alarm line of smoke detector '%s' learned from a packet of its radio module %lu: %lu.",
                  location.c_str(), (unsigned long)originModuleSN, (unsigned long)lineId);
     else if (lineChanged)
-        DEFER_LOGI(GeniusDevices::TAG, "Alarm line of smoke detector '%s' changed from %lu to %lu (packet of its radio module %lu).",
+        ESP_LOGI(GeniusDevices::TAG, "Alarm line of smoke detector '%s' changed from %lu to %lu (packet of its radio module %lu).",
                  location.c_str(), (unsigned long)previous, (unsigned long)lineId, (unsigned long)originModuleSN);
 
     callUpdateHandlers(DEVICE_STATUS_CHANGE); // persist, rebuild the RAM table, notify front end
@@ -1584,6 +1591,13 @@ void GeniusDevice::logEvent(genius_device_event_t type, uint32_t value)
     status.addEvent({time(nullptr), static_cast<uint8_t>(type), 0, 0, value});
 }
 
+// The location as a client sent it. A value that is null or missing is no location - as<String>()
+// alone would make the word "null" of it, and Home Assistant an area of that name.
+static String locationFromJson(JsonVariantConst location)
+{
+    return location.isNull() ? String() : location.as<String>();
+}
+
 bool GeniusDevice::buildFromJson(JsonVariant src, GeniusDevice &out)
 {
     uint32_t deviceId = src["id"].as<uint32_t>();
@@ -1596,7 +1610,7 @@ bool GeniusDevice::buildFromJson(JsonVariant src, GeniusDevice &out)
     out = GeniusDevice(
         GeniusSmokeDetectorInfo::fromJson(smokeDetectorJson),
         GeniusRadioModuleInfo::fromJson(radioModuleJson),
-        src["location"].as<String>(),
+        locationFromJson(src["location"]),
         deviceId);
 
     out.isAlarming = src["isAlarming"].is<bool>() ? src["isAlarming"].as<bool>() : false;
@@ -1710,7 +1724,8 @@ bool GeniusDevice::mergeFromJson(JsonVariant src)
         changed = true;
     }
 
-    String newLocation = src["location"].as<String>();
+    // A change that names no location leaves it as it is, like the other fields
+    String newLocation = src["location"].isNull() ? this->location : src["location"].as<String>();
     if (this->location != newLocation)
     {
         this->location = newLocation;
@@ -1857,7 +1872,7 @@ StateUpdateResult GeniusDevices::update(JsonObject &root, GeniusDevices &geniusD
             GeniusDevice newDevice = GeniusDevice(
                 GeniusSmokeDetectorInfo::fromJson(smokeDetectorJson),
                 GeniusRadioModuleInfo::fromJson(radioModuleJson),
-                jsonDeviceArrItem["location"].as<String>(),
+                locationFromJson(jsonDeviceArrItem["location"]),
                 deviceId); // Use the ID from JSON
 
             // Set optional properties with defaults
@@ -1962,7 +1977,8 @@ StateUpdateResult GeniusDevices::update(JsonObject &root, GeniusDevices &geniusD
             }
 
             // Update location
-            String newLocation = jsonDeviceArrItem["location"].as<String>();
+            String newLocation = jsonDeviceArrItem["location"].isNull() ? updatedDevice.location
+                                                                        : jsonDeviceArrItem["location"].as<String>();
             if (updatedDevice.location != newLocation)
             {
                 ESP_LOGD(GeniusDevices::TAG, "Device @ '%s': location->'%s'",
@@ -2482,6 +2498,17 @@ void GeniusDevicesService::_syncLinkEntities(const GeniusDevice &device)
     if (_haService->isReady())
         link->publishAll();
     it->second.link = std::move(link);
+}
+
+bool GeniusDevicesService::haLeftoversMayBeCleared()
+{
+    if (!_haSubDevicesReady.load() || !_fsPersistence.unreadableElements().empty())
+        return false;
+
+    beginTransaction();
+    const bool any = !_state.devices.empty();
+    endTransaction();
+    return any;
 }
 
 void GeniusDevicesService::_removeSmokeDetectorSubDevice(uint32_t deviceId)
@@ -3231,7 +3258,7 @@ GeniusDevicesService::importBegin(String &tokenOut)
     _importSession.staging.clear();
     _importSession.staging.reserve(GATEWAY_MAX_DEVICES);
     tokenOut = _importSession.token;
-    ESP_LOGI(GeniusDevices::TAG, "Import session %s started.", _importSession.token.c_str());
+    ESP_LOGI(GeniusDevices::TAG, "Import session started.");
 
     xSemaphoreGiveRecursive(_importMutex);
     return ImportResult::OK;
@@ -3244,8 +3271,8 @@ GeniusDevicesService::importChunk(const String &token, JsonArray devices)
     // Useful when troubleshooting reports where the chunk request appears to "hang":
     // absence of this line means PsychicHttp blocked before invoking the callback
     // (body recv, JSON parse, etc.), not anything in our code.
-    ESP_LOGI(GeniusDevices::TAG, "importChunk: token=%s incoming=%u devices, staged=%u",
-             token.c_str(), (unsigned)devices.size(), (unsigned)_importSession.staging.size());
+    ESP_LOGI(GeniusDevices::TAG, "importChunk: incoming=%u devices, staged=%u",
+             (unsigned)devices.size(), (unsigned)_importSession.staging.size());
 
     xSemaphoreTakeRecursive(_importMutex, portMAX_DELAY);
     _expireImportSessionIfStale();

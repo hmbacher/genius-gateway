@@ -1,5 +1,7 @@
 """The web interface of a gateway in a headless browser (Playwright)."""
 import re
+import sys
+import time
 
 # The session token appears in WebSocket URLs and with them in browser errors - it must not reach a report.
 _TOKEN = re.compile(r"(access_token=)[^&\s'\"]+")
@@ -48,6 +50,7 @@ class WebUi:
     def __init__(self, browser, base_url, firmware=None):
         self.browser, self.base = browser, base_url.rstrip("/")
         self.errors = []
+        self.failed_requests = []  # the last requests of the pages that did not get an answer, for a failure message
         self._contexts = []
         self.real_release_check = False
         self._firmware = firmware or {}
@@ -58,14 +61,28 @@ class WebUi:
         made_up_release_check(route, self._firmware.get("firmware_version", "0.0.0"),
                               self._firmware.get("build_target", ""))
 
+    def _request_failed(self, request):
+        self.failed_requests.append("%s %s %s: %s" % (time.strftime("%H:%M:%S"), request.method,
+                                                      redact(request.url)[-70:], request.failure))
+        del self.failed_requests[:-30]
+
     def sign_in(self, username, password, width=1280, height=1500):
         context = self.browser.new_context(viewport={"width": width, "height": height})
         context.route("**/rest/github-release*", self._release_check)
         self._contexts.append(context)
         page = context.new_page()
         page.on("pageerror", lambda e: self.errors.append(redact(e.message)[:300]))
+        # A page whose browser process died leaves the next call waiting without an end: say so at once
+        page.on("crash", lambda *_: print("\nPAGE CRASHED at %s" % page.url, file=sys.stderr, flush=True))
+        page.on("requestfailed", self._request_failed)
         page.goto(self.base + "/", wait_until="domcontentloaded")
-        page.wait_for_selector("input[type=password]", timeout=60000)
+        try:
+            page.wait_for_selector("input[type=password]", timeout=60000)
+        except Exception:
+            # The login did not come up: the web application was not loaded. Say which requests failed.
+            print("\nLOGIN PAGE DID NOT COME UP. Requests without an answer:\n  %s"
+                  % "\n  ".join(self.failed_requests[-10:]), file=sys.stderr, flush=True)
+            raise
         page.locator("input#user").fill(username)
         page.locator("input#pwd").fill(password)
         page.get_by_role("button", name="Login").click()

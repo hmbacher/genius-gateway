@@ -9,7 +9,13 @@
 	import Spinner from '$lib/components/Spinner.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
 	import { notifications } from '$lib/components/toasts/notifications';
-	import { githubFailureText } from '$lib/utils/githubRelease';
+	import {
+		githubFailureText,
+		breakingChangesBetween,
+		type GithubRelease
+	} from '$lib/utils/githubRelease';
+	import BreakingChangesDialog from '$lib/components/BreakingChangesDialog.svelte';
+	import Breaking from '~icons/tabler/alert-octagon';
 	import Github from '~icons/tabler/brand-github';
 	import CloudDown from '~icons/tabler/cloud-download';
 	import Cancel from '~icons/tabler/x';
@@ -83,19 +89,22 @@
 				},
 				body: JSON.stringify({ download_url: url })
 			});
+			// The update dialog is open and waits for the gateway's reports: it is told, or it would wait for ever
 			if (!apiResponse.ok) {
-				notifications.error(
-					`Failed to start firmware download (HTTP ${apiResponse.status}).`,
-					5000
-				);
+				telemetry.otaStartFailed(`Failed to start firmware download (HTTP ${apiResponse.status})`);
 			}
 		} catch (error) {
 			console.error('Error:', error);
-			notifications.error('Failed to start firmware download.', 5000);
+			telemetry.otaStartFailed('Failed to start firmware download');
 		}
 	}
 
-	function confirmGithubUpdate(url: string, isCompatible: boolean = true) {
+	function confirmGithubUpdate(
+		url: string,
+		isCompatible: boolean = true,
+		release?: GithubRelease,
+		releases: GithubRelease[] = []
+	) {
 		if (!url) {
 			modals.open(InfoDialog as unknown as ModalComponent<any>, {
 				title: 'No matching firmware found',
@@ -103,6 +112,30 @@
 					'No matching firmware was found for the current device. Upload the firmware manually or build from sources.',
 				dismiss: { label: 'OK', icon: Check },
 				onDismiss: () => modals.close()
+			});
+			return;
+		}
+
+		const start = () => {
+			modals.close();
+			telemetry.setOTAStatus({ status: 'none', progress: 0, error: '' });
+			postGithubDownload(url);
+			modals.open(FirmwareUpdateDialog as unknown as ModalComponent<any>, {
+				title: 'Downloading Firmware'
+			});
+		};
+
+		// Breaking changes of this release and of those the update skips: shown, and to be confirmed
+		const breaking = release
+			? breakingChangesBetween(releases, $firmware.currentVersion, release.tag_name)
+			: [];
+		if (release && breaking.length > 0) {
+			modals.open(BreakingChangesDialog as unknown as ModalComponent<any>, {
+				from: $firmware.currentVersion,
+				to: release.tag_name,
+				releases: breaking,
+				incompatible: !isCompatible,
+				onConfirm: start
 			});
 			return;
 		}
@@ -119,14 +152,7 @@
 				confirm: { label: isCompatible ? 'Update' : 'Update anyway', icon: CloudDown }
 			},
 			confirmClass: isCompatible ? 'btn-warning' : 'btn-error',
-			onConfirm: () => {
-				modals.close();
-				telemetry.setOTAStatus({ status: 'none', progress: 0, error: '' });
-				postGithubDownload(url);
-				modals.open(FirmwareUpdateDialog as unknown as ModalComponent<any>, {
-					title: 'Downloading Firmware'
-				});
-			}
+			onConfirm: start
 		});
 	}
 </script>
@@ -171,15 +197,16 @@
 			</div>
 		{:else}
 			{#if hasIncompatible}
-				<div class="form-control">
-					<label class="label cursor-pointer justify-start gap-4">
+				<!-- "fieldset" as in the other forms: it sets the size of the labels -->
+				<div class="fieldset py-0">
+					<label class="label cursor-pointer justify-start gap-2 items-center">
 						<input
 							type="checkbox"
-							class="toggle toggle-primary"
+							class="toggle toggle-primary shrink-0"
 							checked={hideIncompatible}
 							onchange={(e) => (hideIncompatible = (e.target as HTMLInputElement).checked)}
 						/>
-						<span class="label-text">Hide incompatible build targets</span>
+						<span>Hide incompatible build targets</span>
 					</label>
 				</div>
 			{/if}
@@ -209,6 +236,9 @@
 						<div class="text-center">Install</div>
 					</div>
 					{#each githubReleases as release}
+						{@const isInstalled =
+							!!$firmware.currentVersion &&
+							compareVersions($firmware.currentVersion, release.tag_name) === 0}
 						{@const filteredAssets =
 							hideIncompatible && buildTarget
 								? release.assets.filter((a: any) => a.name.includes(buildTarget))
@@ -235,6 +265,19 @@
 										>
 										{#if release.prerelease}
 											<span class="badge badge-warning">Pre-release</span>
+										{/if}
+										{#if release.breaking?.length}
+											<a
+												href={release.html_url}
+												class="inline-flex shrink-0 {isInstalled ? '' : 'text-error'}"
+												target="_blank"
+												rel="noopener noreferrer"
+												title="Breaking changes - read the release notes"
+												aria-label="Breaking changes in {release.name} - read the release notes"
+												data-testid="breaking-icon"
+											>
+												<Breaking class="h-5 w-5" />
+											</a>
 										{/if}
 									</div>
 									<div class="sm:hidden text-xs opacity-60 mt-0.5">
@@ -265,7 +308,13 @@
 											class="btn {isCompatible
 												? 'btn-primary'
 												: 'btn-error'} btn-soft btn-circle btn-sm"
-											onclick={() => confirmGithubUpdate(asset.browser_download_url, isCompatible)}
+											onclick={() =>
+												confirmGithubUpdate(
+													asset.browser_download_url,
+													isCompatible,
+													release,
+													githubReleases
+												)}
 										>
 											<CloudDown class="h-6 w-6" />
 										</button>

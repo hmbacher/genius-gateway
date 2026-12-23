@@ -62,7 +62,7 @@
 #define ALARMLINES_MAX_NUM 100                                ///< Maximum number of alarm lines supported
 
 #define ALARMLINES_NAME_MAX_LENGTH 100                        ///< Maximum length for alarm line names
-#define ALARMLINES_AUTO_NAME_FORMAT "%lu (automatically added)" ///< Name of an alarm line learned from a received packet (%lu: line ID, decimal)
+#define ALARMLINES_AUTO_NAME_FORMAT "Line %lu"                 ///< Name of an alarm line that was heard (%lu: line ID, decimal)
 #define ALARMLINES_ORIGIN_ID "alarm-lines"                    ///< Origin ID for update handler tracking
 /// Origin ID of a change made by the packet reception task (line added or line setting learned from a
 /// packet): it must not publish to Home Assistant there - see syncHaSubDevices()
@@ -73,6 +73,10 @@
 #define ALARMLINES_TX_TASK_CORE_AFFINITY 1                    ///< CPU core affinity for transmission task (0 or 1)
 #define ALARMLINES_TX_PERIOD_TIMER_NAME "alarmlines-tx-timer" ///< Timer name for transmission period timing
 #define ALARMLINES_TX_TIMEOUT_MS 10000LU                      ///< Transmission timeout in milliseconds (10 seconds)
+/// A step of the transmission task that takes longer is logged as stuck: the burst is 3.1 s, its own
+/// stall watchdog ends it after ALARMLINES_TX_TIMEOUT_MS without progress, every other step takes
+/// milliseconds
+#define ALARMLINES_TX_STEP_STUCK_MS 30000LU
 
 /// Task notification array index for transmission task (must be < CONFIG_FREERTOS_TASK_NOTIFICATION_ARRAY_ENTRIES)
 #define ALARMLINES_TX_TASK_NOTIFICATION_INDEX 0
@@ -112,19 +116,59 @@ enum class TxTimingMode : uint8_t
     Realistic = 1,      ///< Airtime-paced like the RMs: back-to-back send + a one-tick (1 ms) safety yield
 };
 
+/// What the transmission task is doing - for the log when an order cannot be handed over or a step
+/// takes too long (a gateway whose task hung after a transmission sent nothing any more)
+enum class TxStep : uint8_t
+{
+    Waiting = 0,     ///< Waits for the next order
+    IndicatorOn,     ///< Radio indicator of the web interface to "transmitting"
+    RxMonitoringOff, ///< RX monitoring off
+    RxFifoFlush,     ///< RX FIFO flushed, radio to IDLE
+    Burst,           ///< The copies go out
+    IndicatorOff,    ///< Radio indicator back to "receiving"
+    FinishedEvent,   ///< Event "action finished" to the web interfaces
+    FinishedMqtt,    ///< Transmission state of the line to Home Assistant
+    ReceiveState,    ///< Radio back to RX
+    RxMonitoringOn,  ///< RX monitoring on
+    FinishedLog,     ///< Log line at the end
+};
+
 #define ALARMLINES_EVENT_NEW_LINE "new-alarm-line"                    ///< WebSocket event for new alarm line discovery
 #define ALARMLINES_EVENT_ACTION_STARTED "alarm-line-action-started"   ///< WebSocket event for action start notification
 #define ALARMLINES_EVENT_ACTION_FINISHED "alarm-line-action-finished" ///< WebSocket event for action completion notification
+#define ALARMLINES_EVENT_ADOPTION "alarm-line-adoption"               ///< WebSocket event: an adoption waits, succeeded or ended
+
+#define ALARMLINES_PATH_ADOPT ALARMLINES_SERVICE_PATH "/adopt"         ///< Start an adoption (POST), its state (GET)
+#define ALARMLINES_PATH_ADOPT_CANCEL ALARMLINES_PATH_ADOPT "/cancel"   ///< End a waiting adoption
+/// How long the gateway waits for the proof after an adoption was started
+#define ALARMLINES_ADOPT_WINDOW_MS (5UL * 60UL * 1000UL)
+/// After the proof the test is ended: not before the copies of its start are off the air
+#define ALARMLINES_ADOPT_STOP_DELAY_MS 4000UL
+/// ... and the end is tried this long while the radio is busy
+#define ALARMLINES_ADOPT_STOP_RETRY_MS 15000UL
+/// The transmitter task takes the stop within that time: only then its sending tells whether the stop is off the air
+#define ALARMLINES_ADOPT_STOP_HANDOVER_MS 1000UL
 
 #define ALARMLINES_NVS_NAMESPACE "gg-alarmlines" ///< NVS namespace for alarm lines data storage
 #define ALARMLINES_NVS_SEQ_KEY "pkt_seq_num"     ///< NVS key for packet sequence number storage
 #define ALARMLINES_NVS_SEQ_DEFAULT 0             ///< Default packet sequence number value
+#define ALARMLINES_NVS_REG_INIT_KEY "reg_init"   ///< NVS key: the registered lines were taken over once (see begin())
+#define ALARMLINES_NVS_REG_LINES_KEY "reg_lines" ///< NVS key: IDs of the registered alarm lines (blob of uint32_t)
+
+/// Colours proposed for alarm lines, in this order (the first is the blue of the radio survey map).
+/// The same in the light and in the dark design; they keep away from the red of a fault and the
+/// amber of a weak spot.
+static const uint32_t ALARMLINES_COLOR_TABLE[] = {
+    0x257de0, 0x3fad1e, 0xa30877, 0x516000, 0x6a37bf, 0x04a19b, 0x9e5cad, 0x1746f4,
+    0x8f791b, 0x285994, 0xb386e4, 0x348757, 0x006154, 0xcb4afc, 0xe22cc9, 0x6e9b55};
+#define ALARMLINES_COLOR_COUNT (sizeof(ALARMLINES_COLOR_TABLE) / sizeof(ALARMLINES_COLOR_TABLE[0]))
+#define ALARMLINES_COLOR_NONE 0xFFFFFFFFu ///< No colour given
 
 /// Enumeration for alarm line acquisition methods
 typedef enum alarm_line_acquisition
 {
     ALA_MIN = -1,      ///< Boundary check minimum value
-    ALA_BUILT_IN = 0,  ///< Built-in alarm line (e.g. broadcast line)
+    ALA_BUILT_IN = 0,  ///< Not used any more (was the built-in broadcast line); kept for the numbering
     ALA_GENIUS_PACKET, ///< Discovered via received genius packet
     ALA_MANUAL,        ///< Manually added via web interface
     ALA_ACOUSTIC,      ///< Discovered via acoustic device readout
@@ -149,6 +193,11 @@ typedef struct genius_alarm_line
     alarm_line_acquisition_t acquisition; ///< How this line was discovered/added
     uint8_t lineCode;                     ///< Line setting when lineCodeSource is not LCS_AUTOMATIC (see GeniusLineCode.h)
     alarm_line_code_source_t lineCodeSource; ///< Where the line setting comes from
+    uint32_t color;                       ///< Colour of the line in the web interface (0xRRGGBB)
+    bool registered;                      ///< The line is one of this gateway: it was adopted, or was there when the firmware
+                                          ///< that introduced the adoption was installed. Never taken from a file or a request
+                                          ///< (AlarmLines::registeredIds decides). A line that is not registered was only heard,
+                                          ///< created or imported: no actions, nothing in Home Assistant.
     bool published;                       ///< Whether the current line configuration has been published via MQTT (runtime state, not persisted)
 } genius_alarm_line_t;
 
@@ -159,6 +208,68 @@ public:
     static constexpr const char *TAG = "AlarmLines"; ///< Logging tag
     std::vector<genius_alarm_line_t> lines;          ///< Vector containing all managed alarm lines
     std::vector<uint32_t> deletedLineIds;            ///< Temporary storage for deleted line IDs (populated during update)
+    std::vector<uint32_t> registeredIds;             ///< IDs of the registered lines - kept in NVS by the service, not in the file
+    bool registeredChanged = false;                  ///< registeredIds changed in update() and is to be stored
+    bool takeOverAll = false;                        ///< Reading the file of a firmware without adoption: its lines are registered
+
+    /// The line is registered
+    bool isRegistered(uint32_t id) const
+    {
+        return std::find(registeredIds.begin(), registeredIds.end(), id) != registeredIds.end();
+    }
+
+    /// "#rrggbb" of a colour
+    static String colorToString(uint32_t color)
+    {
+        char text[8];
+        snprintf(text, sizeof(text), "#%06lx", (unsigned long)(color & 0xFFFFFF));
+        return String(text);
+    }
+
+    /// Colour of a "#rrggbb" text, ALARMLINES_COLOR_NONE if it is none
+    static uint32_t colorFromString(const char *text)
+    {
+        if (text == nullptr || text[0] != '#' || strlen(text) != 7)
+            return ALARMLINES_COLOR_NONE;
+        uint32_t color = 0;
+        for (int i = 1; i < 7; i++)
+        {
+            const char c = text[i];
+            uint32_t digit;
+            if (c >= '0' && c <= '9')
+                digit = c - '0';
+            else if (c >= 'a' && c <= 'f')
+                digit = c - 'a' + 10;
+            else if (c >= 'A' && c <= 'F')
+                digit = c - 'A' + 10;
+            else
+                return ALARMLINES_COLOR_NONE;
+            color = (color << 4) | digit;
+        }
+        return color;
+    }
+
+    /// The colour proposed for a new line: the first of the table no line has; with every colour
+    /// taken, the one the fewest lines have
+    static uint32_t nextColor(const std::vector<genius_alarm_line_t> &lines, const std::vector<genius_alarm_line_t> *more = nullptr)
+    {
+        size_t best = 0, bestUses = SIZE_MAX;
+        for (size_t i = 0; i < ALARMLINES_COLOR_COUNT; i++)
+        {
+            size_t uses = 0;
+            for (const auto &line : lines)
+                uses += line.color == ALARMLINES_COLOR_TABLE[i];
+            if (more != nullptr)
+                for (const auto &line : *more)
+                    uses += line.color == ALARMLINES_COLOR_TABLE[i];
+            if (uses < bestUses)
+            {
+                best = i;
+                bestUses = uses;
+            }
+        }
+        return ALARMLINES_COLOR_TABLE[best];
+    }
 
     /// Deserialize alarm lines from JSON object
     static void read(AlarmLines &alarmLines, JsonObject &root)
@@ -174,6 +285,9 @@ public:
             jsonLine["lineCodeSource"] = line.lineCodeSource;
             if (line.lineCodeSource != LCS_AUTOMATIC)
                 jsonLine["lineCode"] = line.lineCode;
+            jsonLine["color"] = colorToString(line.color);
+            // For the reader only: update() does not take it (see genius_alarm_line_t::registered)
+            jsonLine["registered"] = line.registered;
             // Note: 'published' flag is not serialized (runtime state only)
         }
 
@@ -322,17 +436,45 @@ public:
                                  (unsigned long)newLine.id, source, code);
                 }
 
+                // Registered or not is never read from the request or the file. Only the file of a
+                // firmware that had no adoption yet is taken as it is, once (see the service's begin()).
+                if (fromFile && alarmLines.takeOverAll && !alarmLines.isRegistered(newLine.id))
+                {
+                    alarmLines.registeredIds.push_back(newLine.id);
+                    alarmLines.registeredChanged = true;
+                }
+                newLine.registered = alarmLines.isRegistered(newLine.id);
+
                 // Check if this line existed before and preserve its published state if unchanged
                 newLine.published = false;
+                newLine.color = ALARMLINES_COLOR_NONE;
                 for (const auto &oldLine : alarmLines.lines)
                 {
-                    if (oldLine.id == newLine.id && oldLine.name == newLine.name)
+                    if (oldLine.id == newLine.id)
                     {
+                        newLine.color = oldLine.color;
                         // Line exists and name hasn't changed - preserve published state
-                        newLine.published = oldLine.published;
+                        if (oldLine.name == newLine.name)
+                            newLine.published = oldLine.published;
                         break;
                     }
                 }
+
+                // Colour: the one given; without one the line keeps its own, a new line gets the
+                // next of the table
+                if (jsonLine["color"].is<const char *>())
+                {
+                    const uint32_t given = colorFromString(jsonLine["color"].as<const char *>());
+                    if (given != ALARMLINES_COLOR_NONE)
+                        newLine.color = given;
+                    else if (!fromFile)
+                    {
+                        ESP_LOGW(AlarmLines::TAG, "Alarm line %lu: the colour must be given as #rrggbb.", (unsigned long)newLine.id);
+                        return StateUpdateResult::ERROR;
+                    }
+                }
+                if (newLine.color == ALARMLINES_COLOR_NONE)
+                    newLine.color = nextColor(newLines, &alarmLines.lines);
 
                 newLines.push_back(newLine);
                 newLineIds.push_back(newLine.id);
@@ -349,6 +491,13 @@ public:
                     // Line was deleted - store ID for unpublishing
                     alarmLines.deletedLineIds.push_back(oldId);
                     ESP_LOGI(AlarmLines::TAG, "Alarm line with ID %lu marked for deletion.", oldId);
+                    // A line that is removed is not registered any more: added again, it has to be adopted
+                    auto known = std::find(alarmLines.registeredIds.begin(), alarmLines.registeredIds.end(), oldId);
+                    if (known != alarmLines.registeredIds.end())
+                    {
+                        alarmLines.registeredIds.erase(known);
+                        alarmLines.registeredChanged = true;
+                    }
                 }
             }
 
@@ -375,39 +524,68 @@ public:
     /// Initialize the alarm lines service
     void begin();
 
+    /**
+     * Whether an alarm line that Home Assistant knows and this gateway does not may be removed
+     * there (HAService::enableLeftoverSweep). Not before the list is read and its lines are
+     * registered, and not with an empty list: a list that was emptied cannot be told from one
+     * that was lost.
+     */
+    bool haLeftoversMayBeCleared();
+
     /// Select the inter-send pacing mode for alarm-line transmissions.
     void setTxTimingMode(TxTimingMode mode) { _txTimingMode = mode; }
     /// Current inter-send pacing mode.
     TxTimingMode getTxTimingMode() const { return _txTimingMode; }
 
-    /// Add a new alarm line to the system
+    /// Add a new alarm line to the system. It is not registered: it has to be adopted.
     esp_err_t addAlarmLine(uint32_t id, String name, alarm_line_acquisition_t acquisition = ALA_GENIUS_PACKET, bool toFront = false,
                            int packetLineCode = -1);
 
     /**
-     * @brief Add an alarm line learned from a received packet
+     * @brief A radio packet of an alarm line was received
      *
-     * The line is named after its ID (ALARMLINES_AUTO_NAME_FORMAT) - the same name whatever
-     * kind of packet it was learned from. A line that is already known is left untouched.
+     * A line the gateway does not have yet is put on its list as a line that was heard, named
+     * after its ID (ALARMLINES_AUTO_NAME_FORMAT). It is not registered: the gateway sends nothing
+     * for it and Home Assistant is not told about it. Cheap for a line that is known already.
      *
      * @param id       Alarm line ID taken from the packet
      * @param lineCode Line code of the radio module that originated the packet: the new line takes it
      *                 as its line setting. -1 for a packet originated by a gateway (no line setting).
-     * The line gets no Home Assistant sub-device here: this is called by the packet reception
-     * task, whose stack is too small to publish discovery configs. The caller has
-     * syncHaSubDevices() run by another task.
-     *
-     * @return ESP_OK if the line was added, otherwise the error of addAlarmLine()
      */
-    esp_err_t addAlarmLineFromPacket(uint32_t id, int lineCode = -1);
+    void noteLineHeard(uint32_t id, int lineCode = -1);
 
     /**
-     * @brief Create and publish the Home Assistant sub-devices of lines that have none yet
+     * @brief Create and publish the Home Assistant sub-devices of registered lines that have none yet
      *
-     * For the lines added from a packet (addAlarmLineFromPacket()). Publishes to MQTT - not for the
-     * packet reception task.
+     * For a line that was adopted. Publishes to MQTT - not for the packet handling.
      */
     void syncHaSubDevices() { _syncAlarmLineSubDevices(); }
+
+    // ========== Adoption ==========
+    // A line becomes one of the gateway only with a proof that its user has the smoke detectors at
+    // hand: after the adoption of a line was started, a line test or a network test has to be
+    // started at one of its smoke detectors. The gateway hears its start (passed on or not), takes
+    // the line as registered and ends the test.
+
+    /// Tells why an adoption cannot be started now (nullptr: it can) - a discovery that is running
+    using AdoptionRefusal = std::function<const char *()>;
+    void setAdoptionRefusal(AdoptionRefusal refusal) { _adoptionRefusal = refusal; }
+
+    /// Has the Home Assistant entities of an adopted line published by a task that may do so
+    void setAdoptedHook(std::function<void()> hook) { _adoptedHook = hook; }
+
+    /// An adoption waits for its proof, or the test that proved it is still to be ended
+    bool isAdoptionActive() const { return _adoptPhase.load() != (uint8_t)AdoptPhase::Idle; }
+
+    /**
+     * @brief The start of a line test or network test of an alarm line was received
+     *
+     * Called by the packet handling for a start that a radio module originated (not a gateway).
+     * Cheap: the adoption itself is done by the loop of the service.
+     *
+     * @param lineId Alarm line of the packet
+     */
+    void testStartHeard(uint32_t lineId);
 
     /// Tells the line code of an alarm line from its smoke detectors (false: they do not tell it)
     using LineCodeResolver = std::function<bool(uint32_t lineId, uint8_t &code)>;
@@ -468,6 +646,32 @@ public:
      */
     esp_err_t transmitConfigCheckProbe();
 
+    /**
+     * @brief Start or end the line test of an alarm line - as the action of that name does
+     *
+     * For the radio survey, which starts a line test, listens and ends it again.
+     *
+     * @param lineId   The alarm line - a registered one
+     * @param start    Start (true) or end (false) the test
+     * @return ESP_OK if the frame was queued, ESP_ERR_NOT_FOUND for an alarm line that is not
+     *         registered, ESP_ERR_INVALID_STATE while another transmission runs,
+     *         ESP_ERR_NOT_ALLOWED with the radio switched off
+     */
+    esp_err_t triggerLineTest(uint32_t lineId, bool start)
+    {
+        return _triggerAction(lineId, start ? "line-test-start" : "line-test-stop");
+    }
+
+    /// The alarm line is a registered one of the gateway
+    bool isRegistered(uint32_t lineId);
+
+    /// This start was the first one of a firmware with the adoption: the lines the gateway had were
+    /// taken over as registered (see begin())
+    bool takenOverNow() const { return _takenOverNow; }
+
+    /// A frame of the gateway is on air
+    bool isTransmitting() const { return _isTransmitting; }
+
 private:
     // ========== Static Constants ==========
     static const uint8_t _packet_base_linetest[];  ///< Base packet template for line test transmissions
@@ -475,8 +679,27 @@ private:
     static const uint8_t _packet_base_configcheckprobe[]; ///< Base packet template for ConfigCheckProbe request
     static const uint8_t _packet_base_commissioning[];    ///< Base packet template for Alarm-Line Commissioning (start)
     LineCodeResolver _lineCodeResolver;            ///< Line code of a line from its smoke detectors
-    SemaphoreHandle_t _lineCodeCacheMutex;         ///< Guards _linesAwaitingCode
+    SemaphoreHandle_t _lineCodeCacheMutex;         ///< Guards _linesAwaitingCode and _knownLineIds
     std::vector<uint32_t> _linesAwaitingCode;      ///< Automatic lines whose smoke detectors do not tell the line code
+    std::vector<uint32_t> _knownLineIds;           ///< IDs of all lines of the list, sorted (for noteLineHeard())
+
+    // Adoption
+    enum class AdoptPhase : uint8_t
+    {
+        Idle = 0, ///< No adoption
+        Waiting,  ///< Waits for the start of a test of the line
+        Ending,   ///< Adopted; the test is still to be ended
+    };
+    std::atomic<uint8_t> _adoptPhase{(uint8_t)AdoptPhase::Idle};
+    std::atomic<uint32_t> _adoptLineId{0};        ///< The line that is being adopted
+    std::atomic<uint32_t> _adoptSinceMs{0};       ///< millis() of the start of the phase
+    std::atomic<bool> _adoptProof{false};         ///< The packet handling heard the start of a test of the line
+    std::atomic<bool> _adoptCancel{false};        ///< The adoption is to be ended
+    std::atomic<bool> _adoptStopSent{false};      ///< The stop of the proving test was handed to the transmitter task
+    std::atomic<bool> _listFullLogged{false};     ///< The log told that the list is full (once, until a line fits again)
+    bool _takenOverNow = false;                   ///< See takenOverNow()
+    AdoptionRefusal _adoptionRefusal;             ///< See setAdoptionRefusal()
+    std::function<void()> _adoptedHook;           ///< See setAdoptedHook()
     uint8_t _packet_sequence_number;               ///< Current packet sequence number (persisted in NVS)
 
     // ========== Member Variables ==========
@@ -497,8 +720,19 @@ private:
 
     // Transmission state
     volatile bool _isTransmitting;              ///< Current transmission status
+    volatile bool _txIsProbeSweep = false;      ///< The queued transmission is a Signal Probe sweep, not an alarm line action
     volatile uint32_t _transmissionTimeElapsed; ///< Elapsed transmission time
     volatile uint32_t _lastTXLoop;              ///< Last transmission loop timestamp
+
+    // Step of the transmission task (written by it only, read by the watch and the handover)
+    std::atomic<uint8_t> _txStep{(uint8_t)TxStep::Waiting}; ///< TxStep the task is in
+    std::atomic<uint32_t> _txStepSince{0};                  ///< millis() when it entered the step
+    std::atomic<uint32_t> _txStepCount{0};                  ///< Steps entered so far - tells one stay in a step from the next
+    // Kept by _watchTxTask() only
+    bool _txStuckReported = false;                    ///< The current stay was logged as stuck
+    uint32_t _txStuckCount = 0;                       ///< _txStepCount of the stay logged as stuck
+    uint32_t _txStuckSince = 0;                       ///< _txStepSince of the stay logged as stuck
+    TxStep _txStuckStep = TxStep::Waiting;            ///< Step of the stay logged as stuck
 
     // Transmission configuration
     uint8_t _txBuffer[CC1101_MAX_PACKET_LEN]; ///< Transmission buffer
@@ -539,6 +773,19 @@ private:
         static_cast<AlarmLinesService *>(_this)->_txLoop();
     }
 
+    /// The transmission task enters a step (called by that task only)
+    void _enterTxStep(TxStep step);
+
+    /// Name of a step for the log
+    static const char *_txStepName(TxStep step);
+
+    /// Loop function: logs once when the transmission task stays in a step longer than
+    /// ALARMLINES_TX_STEP_STUCK_MS, and when it goes on afterwards
+    void _watchTxTask();
+
+    /// Logs why an order (`what`) could not be handed over to the transmission task
+    void _logTxHandoverFailed(const char *what);
+
     /// Timer callback for transmission timing control
     void _onTimer();
 
@@ -559,8 +806,30 @@ private:
     /// Process HTTP action requests for alarm line operations
     esp_err_t _performAction(PsychicRequest *request, JsonVariant &json);
 
-    /// Trigger an action programmatically (used by MQTT command handler)
+    /// Trigger an action programmatically (used by MQTT command handler) - for a registered line only
     esp_err_t _triggerAction(uint32_t lineIdHostOrder, const String &action);
+
+    // ========== Adoption ==========
+    /// Start an adoption (POST {"lineId": n})
+    esp_err_t _handleAdopt(PsychicRequest *request, JsonVariant &json);
+    /// End a waiting adoption
+    esp_err_t _handleAdoptCancel(PsychicRequest *request);
+    /// State of the adoption
+    esp_err_t _handleAdoptState(PsychicRequest *request);
+    /// Loop function: takes the proof, ends the test, ends an adoption whose time is up
+    void _adoptionLoop();
+    /// Registers the line that proved itself
+    void _registerLine(uint32_t lineId);
+    /// Tells the web interfaces about the adoption ("waiting", "adopted", "expired", "cancelled")
+    void _emitAdoptionEvent(uint32_t lineId, const char *state, uint32_t secondsLeft = 0);
+    /// Fill the state of the adoption into a JSON object
+    void _adoptionToJson(JsonObject root);
+
+    // ========== Registered lines ==========
+    /// Read the IDs of the registered lines from NVS. false: this firmware did not store them yet.
+    bool _loadRegistered();
+    /// Store the IDs of the registered lines (and that they were taken over) in NVS
+    esp_err_t _saveRegistered();
 
     // ========== Event Emission ==========
     /// Emit WebSocket event for new alarm line discovery
@@ -608,6 +877,7 @@ private:
      * Called from the state update handler and once from begin().
      */
     void _syncAlarmLineSubDevices(bool forHttpRequest = false);
+    std::atomic<bool> _haSubDevicesReady{false};   ///< The lines read at the start are registered as HA sub-devices
     std::atomic<bool> _removalNotAnnounced{false}; ///< A line was removed over HTTP while Home Assistant could not be told
 
     /**

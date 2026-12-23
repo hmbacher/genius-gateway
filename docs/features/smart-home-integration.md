@@ -142,12 +142,26 @@ Home Assistant's MQTT Discovery allows devices to automatically register themsel
 
 ### Multiple Gateways on One Broker
 
-Multiple Genius Gateway instances can share the same MQTT broker without entity conflicts. Every MQTT discovery config topic is scoped under the individual gateway's unique device identifier, so Home Assistant registers each gateway and its sub-devices (smoke detectors, alarm lines) independently.
+Several Genius Gateways can share one MQTT broker and one Home Assistant. Each gateway is a device of its own there, and each publishes its states below its own topics.
+
+A smoke detector or an alarm line that two gateways have registered - both in range of the same alarm line, or a second gateway for tests - is a device below each of them, and each shows what its gateway receives. Up to v1.7.0 it was one device, and Home Assistant followed the gateway that announced it last; the update to v1.8.0 [re-creates the smoke detectors and alarm lines](../setup/connections.md#several-gateways) in Home Assistant.
 
 !!! warning "Upgrading from firmware v1.5.0 or earlier"
     The topic layout changed in v1.6.0: base topics lost a redundant namespace level and no longer derive from the (user-editable) Device Name, so they no longer embed the gateway's MAC address twice.
 
     The gateway clears its own old retained messages on the first MQTT connect after the upgrade, so no manual broker cleanup is normally needed. See [Home Assistant Integration](../setup/connections.md#home-assistant-integration) for the details and the two things worth verifying afterwards.
+
+### Removed Smoke Detectors and Alarm Lines {#leftovers}
+
+When a smoke detector or an alarm line is removed from the gateway, the gateway clears its discovery messages and states on the broker, and Home Assistant removes the device. If the broker is not connected at that moment, the messages stay - they are retained - and Home Assistant keeps showing the device.
+
+The gateway makes up for it. After every MQTT connect and every change of the Home Assistant settings it looks at what the broker retains below its own base topic. A smoke detector or an alarm line that has topics there but is not known to the gateway is a leftover: the gateway clears its states and its discovery messages, and the device disappears from Home Assistant. This takes about ten seconds after the connect.
+
+The gateway is careful with what it clears:
+
+- **Its own topics only** - a discovery message is cleared only if it points to the base topic of this gateway. Another gateway on the same broker that knows the same smoke detector keeps its entities.
+- **Not with an empty list** - while the gateway has no smoke detector at all, it clears no smoke detector, and likewise for alarm lines: an emptied list cannot be told from a lost one. After **Delete all** with the broker not connected, remove the devices in Home Assistant by hand - or they go once the gateway has a smoke detector again.
+- **Not while a smoke detector is unreadable** - if the gateway could not read the file of a detector at its start, that detector is missing, not removed. Nothing is cleared until the notice about it has been acknowledged.
 
 ### Configuration Requirements
 
@@ -178,8 +192,9 @@ The gateway device registers with:
 - **Device Information** - Manufacturer, model, firmware version, and web interface link
 - **1 Status Sensor** - Online/Offline state
 - **3 Diagnostic Sensors** - System health (free heap memory, core temperature) and the reason of the last reset
+- **1 Radio Sensor** - Whether the gateway listens
 - **1 Restart Button** - Remote restart capability
-- **4 Configuration Switches** - Remote settings control
+- **1 Configuration Switch** - Remote control of a gateway setting
 - **1 Update Entity** - Firmware update management with automatic version checking
 
 This integration enables proactive monitoring, remote maintenance, and dynamic configuration without requiring physical access to the gateway.
@@ -200,9 +215,6 @@ This integration enables proactive monitoring, remote maintenance, and dynamic c
 | **Sensor** | Radio | Whether the gateway listens: `listening`, `off` ([switched off](../setup/system.md#radio-off) for a limited time) or `not ready` (not set up) | On change | diagnostic |
 | **Button** | Restart | Trigger gateway restart remotely | On demand | - |
 | **Switch** | Alert on Unknown Detectors | Enable/disable processing of unknown detectors | On change | config |
-| **Switch** | Add Line from Commissioning | Auto-add lines from commissioning packets | On change | config |
-| **Switch** | Add Line from Alarm | Auto-add lines from alarm packets | On change | config |
-| **Switch** | Add Line from Line Test | Auto-add lines from line test packets | On change | config |
 | **Update** | Firmware Update | Automatic version checking and OTA updates | Every 6 hours | - |
 
 ### Monitoring Capabilities
@@ -240,17 +252,17 @@ Remote restart functionality eliminates the need for physical access to the gate
 - **Use Case:** Recover from transient issues without site visit
 - **Use Case:** Scheduled maintenance/restart via automation
 
-#### Configuration Switches
+#### Configuration Switch
 
-Four switches provide remote control of key gateway settings. For detailed explanations of each setting, see [Gateway Settings](gateway-settings.md):
+A switch gives remote control of a gateway setting, see [Gateway Settings](gateway-settings.md):
 
 - **[Alert on Unknown Detectors](gateway-settings.md#process-alerts-from-unknown-smoke-detectors)** - Control processing of alerts from unregistered smoke detectors
-- **[Add Line from Commissioning](gateway-settings.md#add-alarm-line-from-commissioning)** - Auto-discover alarm lines during detector commissioning
-- **[Add Line from Alarm](gateway-settings.md#add-alarm-line-from-alarm)** - Auto-discover alarm lines during alarm events
-- **[Add Line from Line Test](gateway-settings.md#add-alarm-line-from-line-test)** - Auto-discover alarm lines during line tests
 
 !!! info "Bidirectional Synchronization"
-    All switch states are synchronized bidirectionally between Home Assistant and the gateway web interface. Changes made in either location are immediately reflected in the other.
+    The switch state is synchronized bidirectionally between Home Assistant and the gateway web interface. A change made in either location is immediately reflected in the other.
+
+!!! info "Three switches less since v1.8.0"
+    *Add Line from Commissioning*, *Add Line from Alarm* and *Add Line from Line Test* belonged to settings that are gone: an alarm line becomes one of the gateway by [adoption](alarm-lines-management.md#adopting-an-alarm-line) only. The gateway removes the three entities from Home Assistant; an automation or a dashboard that used them has to be changed.
 
 #### Firmware Updates
 
@@ -259,6 +271,7 @@ The gateway includes automatic firmware update capability with Home Assistant in
 - **Automatic Version Checking** - Gateway checks for new releases. Until the first check after a start has succeeded, the entity is *unknown* - it does not read "up to date" before GitHub was asked
 - **Update Notification** - Home Assistant shows "Update Available" badge when new version is released. A release without a firmware file for the board of the gateway is not offered - there is nothing to install
 - **Release Notes** - Direct link to GitHub releases for changelog details
+- **Breaking Changes** - Home Assistant installs without a further question. If the update brings [breaking changes](../setup/system.md#breaking-changes) - in the latest release or in one it skips - the release summary of the entity names the versions: read their release notes first
 - **One-Click Installation** - Install updates directly from Home Assistant. The gateway only acts on the install command Home Assistant sends (`INSTALL`); any other message on the install topic and a retained one are ignored
 - **Progress Tracking** - Monitor installation progress via Home Assistant
 - **Automatic Restart** - Gateway restarts automatically after successful installation
@@ -415,7 +428,7 @@ Each alarm line registered in Genius Gateway is automatically published to Home 
 
 When Home Assistant Integration is enabled, each alarm line appears in Home Assistant with:
 
-- **4 Button Entities** - Start/Stop line test, Start/Stop fire alarm
+- **5 Button Entities** - Start commissioning, Start/Stop line test, Start/Stop fire alarm
 - **1 Sensor Entity** - Real-time transmission state monitoring
 
 The Button Entities provides comparable functionality to the Web Interface for starting/stopping line tests or fire alarms, as described in [Alarm Lines Management](alarm-lines-management.md#alarm-line-actions).

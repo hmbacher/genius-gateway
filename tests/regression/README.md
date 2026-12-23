@@ -23,7 +23,7 @@ and about running them.
 `test_github_limit.py` need no hardware at all; they also run in CI. `test_api_reference.py` holds the
 HTTP reference against the endpoints in the source - every endpoint documented, with the login check the
 code applies - and makes sure the access tests try every endpoint. `test_rx_task_logging.py` reads the
-source: nothing the reception task runs may print a log line.
+source: the log goes through the buffer in RAM, and nothing the reception task runs may print past it.
 
 ## The Bench
 
@@ -160,7 +160,7 @@ Some faults only show on an installation that has a past - a configuration writt
 entities Home Assistant remembers. The upgrade stage gives the device under test such a past:
 
 1. The complete flash of Dev-GG is saved over its serial port (`reports/backups/`).
-2. Dev-GG gets the old release (`--upgrade-from`, default `1.4.0,1.5.0,1.6.0,1.6.2` - one for each format
+2. Dev-GG gets the old release (`--upgrade-from`, default `1.4.0,1.5.0,1.6.0,1.7.0` - one for each format
    of the smoke detector file, v1.6.0 for the entity IDs it left in Home Assistant, and the release before
    the one under test; downloaded from the GitHub release once and kept in `reports/firmware/`) and
    a file system that only knows how to reach WiFi and the broker. Home Assistant discovery is switched
@@ -180,7 +180,7 @@ v1.6.0 is no longer on GitHub: put `Genius-Gateway_<target>_1-6-0.bin` and its `
 
 `upgrade/test_github_update.py` has the firmware under test update itself from GitHub, as the Firmware
 Update page starts it: asked for a file that is not there and for one that is no firmware, it has to say
-so and go on as before; asked for a release (`--github-update-to`, default `1.6.2`), it has to download
+so and go on as before; asked for a release (`--github-update-to`, default `1.7.0`), it has to download
 it, report the progress, restart and run it. The release is older than the firmware under test, so this
 is a downgrade - what is tested is the download and the installation. Then the saved flash is written
 back.
@@ -208,6 +208,10 @@ python -m pytest --profile=release \
     --expect-version=1.6.1 --firmware-bin=<path to the .bin> \
     --junitxml=report.xml --html=report.html --self-contained-html
 ```
+
+A `.md5` file beside the firmware file is uploaded before it in the upgrade stage, as a user does it. It has
+to hold exactly the 32 characters of the MD5, no line end - the build writes it that way. The run checks the
+file at its start and does not begin with another one.
 
 | Profile | Runs | A stage that cannot run |
 |---|---|---|

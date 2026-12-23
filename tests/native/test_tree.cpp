@@ -24,7 +24,8 @@ static int g_checks = 0, g_failed = 0;
 static const uint64_t S = 1000ULL; // one second in ms
 static const uint64_t MIN = 60 * S;
 static const uint32_t LINE = 2119672224u;
-static const std::vector<LineName> NO_NAMES;
+// the alarm line of dev(): registered, without a name
+static const std::vector<LineName> ONE_LINE = {{LINE, ""}};
 
 static DeviceSnapshot dev(uint32_t id = 7)
 {
@@ -130,7 +131,7 @@ static void testFirstPublishAndChangeOnly()
     bool deferred = false;
     uint64_t now = 100 * S;
 
-    auto m = asMap(t.plan({dev()}, NO_NAMES, g, now, false, &deferred));
+    auto m = asMap(t.plan({dev()}, ONE_LINE, g, now, false, &deferred));
     // values that are not known are not announced, known ones are
     CHECK(has(m, "devices/7/alarm", "false"));
     CHECK(has(m, "devices/7/location", "Hallway"));
@@ -141,21 +142,21 @@ static void testFirstPublishAndChangeOnly()
     CHECK(!deferred);
 
     // nothing changed: nothing is sent
-    CHECK(t.plan({dev()}, NO_NAMES, g, now + S, false, &deferred).empty());
+    CHECK(t.plan({dev()}, ONE_LINE, g, now + S, false, &deferred).empty());
 
     // an alarm goes out at once
     DeviceSnapshot d = dev();
     d.alarming = true;
     g.alarming = true;
     g.alarmingCount = 1;
-    m = asMap(t.plan({d}, NO_NAMES, g, now + 2 * S, false));
+    m = asMap(t.plan({d}, ONE_LINE, g, now + 2 * S, false));
     CHECK(m.size() == 5 && has(m, "devices/7/alarm", "true") && has(m, "alarm", "true") && has(m, "alarming_count", "1"));
     CHECK(has(m, "lines/2119672224/alarm", "true") && has(m, "lines/2119672224/alarming_count", "1"));
 
     // a status flag becomes known and active: one topic of the device, the fault counters
     d.knownFlags = d.activeFlags = GENIUS_STATUS_BATT_LOW;
     g.faultCount = 1;
-    m = asMap(t.plan({d}, NO_NAMES, g, now + 3 * S, false));
+    m = asMap(t.plan({d}, ONE_LINE, g, now + 3 * S, false));
     CHECK(m.size() == 3 && has(m, "devices/7/battery_low", "true") && has(m, "fault_count", "1") && has(m, "lines/2119672224/fault_count", "1"));
 }
 
@@ -169,28 +170,28 @@ static void testThrottle()
     d.hasRssi = true;
     d.rssi = -80;
     uint64_t now = 0;
-    auto m = asMap(t.plan({d}, NO_NAMES, g, now, false));
+    auto m = asMap(t.plan({d}, ONE_LINE, g, now, false));
     CHECK(has(m, "devices/7/last_seen", "2026-11-24T18:33:40.000Z") && has(m, "devices/7/rssi", "-80"));
 
     // last seen moves on every frame, but is only sent once a minute
     d.lastSeen = "2026-11-24T18:33:50.000Z";
-    CHECK(t.plan({d}, NO_NAMES, g, now + 10 * S, false, &deferred).empty());
+    CHECK(t.plan({d}, ONE_LINE, g, now + 10 * S, false, &deferred).empty());
     CHECK(deferred);
-    m = asMap(t.plan({d}, NO_NAMES, g, now + MIN, false, &deferred));
+    m = asMap(t.plan({d}, ONE_LINE, g, now + MIN, false, &deferred));
     CHECK(has(m, "devices/7/last_seen", "2026-11-24T18:33:50.000Z") && !deferred);
 
     // RSSI: 2 dB is noise, 3 dB is sent at once
     d.rssi = -82;
-    CHECK(t.plan({d}, NO_NAMES, g, now + MIN + S, false, &deferred).empty());
+    CHECK(t.plan({d}, ONE_LINE, g, now + MIN + S, false, &deferred).empty());
     CHECK(deferred);
     d.rssi = -83;
-    m = asMap(t.plan({d}, NO_NAMES, g, now + MIN + 2 * S, false));
+    m = asMap(t.plan({d}, ONE_LINE, g, now + MIN + 2 * S, false));
     CHECK(has(m, "devices/7/rssi", "-83"));
 
     // a small change is sent after 10 minutes at the latest
     d.rssi = -84;
-    CHECK(t.plan({d}, NO_NAMES, g, now + MIN + 3 * S, false, &deferred).empty() && deferred);
-    m = asMap(t.plan({d}, NO_NAMES, g, now + MIN + 2 * S + 10 * MIN, false, &deferred));
+    CHECK(t.plan({d}, ONE_LINE, g, now + MIN + 3 * S, false, &deferred).empty() && deferred);
+    m = asMap(t.plan({d}, ONE_LINE, g, now + MIN + 2 * S + 10 * MIN, false, &deferred));
     CHECK(has(m, "devices/7/rssi", "-84") && !deferred);
 }
 
@@ -200,32 +201,32 @@ static void testFirstValueIsNotThrottled()
     Globals g;
     bool deferred = false;
     DeviceSnapshot d = dev();
-    t.plan({d}, NO_NAMES, g, 0, false); // the detector is known, its module was not heard yet
+    t.plan({d}, ONE_LINE, g, 0, false); // the detector is known, its module was not heard yet
 
     // heard for the first time a few seconds later: both values appear at once
     d.lastSeen = "2026-11-24T18:33:40.000Z";
     d.hasRssi = true;
     d.rssi = -2; // closer to 0 than the change threshold
-    auto m = asMap(t.plan({d}, NO_NAMES, g, 5 * S, false, &deferred));
+    auto m = asMap(t.plan({d}, ONE_LINE, g, 5 * S, false, &deferred));
     CHECK(m.size() == 2 && has(m, "devices/7/last_seen", "2026-11-24T18:33:40.000Z") && has(m, "devices/7/rssi", "-2"));
     CHECK(!deferred);
 
     // the value after it is spaced out as usual
     d.lastSeen = "2026-11-24T18:33:50.000Z";
-    CHECK(t.plan({d}, NO_NAMES, g, 15 * S, false, &deferred).empty() && deferred);
+    CHECK(t.plan({d}, ONE_LINE, g, 15 * S, false, &deferred).empty() && deferred);
 
     // values that disappear are cleared at once
     d.lastSeen.clear();
     d.hasRssi = false;
-    m = asMap(t.plan({d}, NO_NAMES, g, 20 * S, false, &deferred));
+    m = asMap(t.plan({d}, ONE_LINE, g, 20 * S, false, &deferred));
     CHECK(m.size() == 2 && has(m, "devices/7/last_seen", "") && has(m, "devices/7/rssi", "") && !deferred);
 
     // the same after a forced publish (MQTT connect), which sends the empty topics as clears
     Tree f;
     DeviceSnapshot e = dev();
-    f.plan({e}, NO_NAMES, g, 0, true);
+    f.plan({e}, ONE_LINE, g, 0, true);
     e.lastSeen = "2026-11-24T18:33:40.000Z";
-    m = asMap(f.plan({e}, NO_NAMES, g, 5 * S, false, &deferred));
+    m = asMap(f.plan({e}, ONE_LINE, g, 5 * S, false, &deferred));
     CHECK(m.size() == 1 && has(m, "devices/7/last_seen", "2026-11-24T18:33:40.000Z") && !deferred);
 }
 
@@ -239,18 +240,18 @@ static void testClearsUnknownValues()
     d.rssi = -80;
     d.knownFlags = GENIUS_STATUS_BATT_LOW | GENIUS_STATUS_RADIO;
     d.activeFlags = GENIUS_STATUS_BATT_LOW;
-    t.plan({d}, NO_NAMES, g, 0, false);
+    t.plan({d}, ONE_LINE, g, 0, false);
 
     // the values disappear (gateway restarted: nothing heard yet): the retained topics are cleared
     d.lastSeen.clear();
     d.hasRssi = false;
-    auto m = asMap(t.plan({d}, NO_NAMES, g, 5 * MIN, false));
+    auto m = asMap(t.plan({d}, ONE_LINE, g, 5 * MIN, false));
     CHECK(has(m, "devices/7/last_seen", "") && has(m, "devices/7/rssi", ""));
 
     // the status is reset: an active flag becomes unknown again, a flag reported OK stays
     d.knownFlags = GENIUS_STATUS_RADIO;
     d.activeFlags = 0;
-    m = asMap(t.plan({d}, NO_NAMES, g, 6 * MIN, false));
+    m = asMap(t.plan({d}, ONE_LINE, g, 6 * MIN, false));
     // (the line no longer counts the detector as faulty)
     CHECK(m.size() == 2 && has(m, "devices/7/battery_low", "") && has(m, "lines/2119672224/fault_count", "0"));
 }
@@ -259,11 +260,11 @@ static void testForce()
 {
     Tree t;
     Globals g;
-    auto first = t.plan({dev(1), dev(2)}, NO_NAMES, g, 0, false);
+    auto first = t.plan({dev(1), dev(2)}, ONE_LINE, g, 0, false);
     CHECK(!first.empty());
 
     // after (re)connect every topic is sent again, the unknown ones as clears, so no stale retained value survives
-    auto m = t.plan({dev(1), dev(2)}, NO_NAMES, g, S, true);
+    auto m = t.plan({dev(1), dev(2)}, ONE_LINE, g, S, true);
     CHECK(m.size() == 2 * T_COUNT + Tree::GLOBAL_COUNT + L_COUNT); // both detectors share one alarm line
     auto mm = asMap(m);
     CHECK(has(mm, "devices/1/last_seen", "") && has(mm, "devices/2/rssi", "") && has(mm, "devices/2/battery_low", ""));
@@ -274,29 +275,29 @@ static void testRemovedDevices()
 {
     Tree t;
     Globals g;
-    t.plan({dev(1), dev(2)}, NO_NAMES, g, 0, false);
+    t.plan({dev(1), dev(2)}, ONE_LINE, g, 0, false);
 
     // device 2 is deleted: everything published for it is cleared (only the topics that had a value)
-    auto m = asMap(t.plan({dev(1)}, NO_NAMES, g, S, false));
+    auto m = asMap(t.plan({dev(1)}, ONE_LINE, g, S, false));
     CHECK(has(m, "devices/2/alarm", "") && has(m, "devices/2/location", "") && has(m, "devices/2/reported_missing", ""));
     CHECK(m.find("devices/2/rssi") == m.end()); // never had a value
     CHECK(m.find("devices/1/alarm") == m.end());
     CHECK(has(m, "lines/2119672224/device_count", "1")); // the line summary follows
-    CHECK(t.plan({dev(1)}, NO_NAMES, g, 2 * S, false).empty());
+    CHECK(t.plan({dev(1)}, ONE_LINE, g, 2 * S, false).empty());
 }
 
 static void testClearAll()
 {
     Tree t;
     Globals g;
-    t.plan({dev(1)}, NO_NAMES, g, 0, false);
+    t.plan({dev(1)}, ONE_LINE, g, 0, false);
     auto m = asMap(t.clearAll());
     CHECK(has(m, "devices/1/alarm", "") && has(m, "alarm", "") && has(m, "fault_count", ""));
     CHECK(has(m, "lines/2119672224/device_count", "") && has(m, "lines/2119672224/alarm", ""));
     CHECK(t.empty());
     CHECK(t.clearAll().empty());
     // after clearing, publishing starts from scratch
-    CHECK(!t.plan({dev(1)}, NO_NAMES, g, S, false).empty());
+    CHECK(!t.plan({dev(1)}, ONE_LINE, g, S, false).empty());
 }
 
 static void testLines()
@@ -313,13 +314,18 @@ static void testLines()
     c.knownFlags = c.activeFlags = GENIUS_STATUS_REPORTED_MISSING;
 
     // aggregation
+    // only a registered line exists: the detector on L2 is counted nowhere
     auto sum = summarizeLines({a, b, c, none_, bc}, {{L1, "Ground floor"}});
+    CHECK(sum.size() == 1);
+    CHECK(sum[0].id == L1 && sum[0].devices == 2 && sum[0].alarming == 1 && sum[0].faults == 1 && sum[0].name == "Ground floor");
+    sum = summarizeLines({a, b, c, none_, bc}, {{L1, "Ground floor"}, {L2, ""}});
     CHECK(sum.size() == 2);
     CHECK(sum[0].id == L2 && sum[0].devices == 1 && sum[0].faults == 1 && sum[0].alarming == 0 && sum[0].name.empty());
-    CHECK(sum[1].id == L1 && sum[1].devices == 2 && sum[1].alarming == 1 && sum[1].faults == 1 && sum[1].name == "Ground floor");
-    // a configured line without detectors still exists, the broadcast and the null line never do
+    CHECK(sum[1].id == L1 && sum[1].devices == 2);
+    CHECK(summarizeLines({a, b, c}, {}).empty());
+    // a registered line without detectors still exists, the broadcast and the null line never do
     sum = summarizeLines({a}, {{L2, "Basement"}, {0, "x"}, {0xFFFFFFFFu, "Broadcast"}});
-    CHECK(sum.size() == 2 && sum[0].id == L2 && sum[0].devices == 0 && sum[0].name == "Basement");
+    CHECK(sum.size() == 1 && sum[0].id == L2 && sum[0].devices == 0 && sum[0].name == "Basement");
 
     Tree t;
     Globals g;
@@ -349,6 +355,22 @@ static void testLines()
     m = asMap(t.plan({a, b, c, none_}, {{L1, "First floor"}}, g, 4 * S, false));
     CHECK(has(m, "lines/1234/name", "") && has(m, "lines/1234/device_count", "") && has(m, "lines/1234/alarm", ""));
     CHECK(t.plan({a, b, c, none_}, {{L1, "First floor"}}, g, 5 * S, false).empty());
+
+    // a line that is not registered has no topics, whatever its detectors do - they keep their own
+    Tree u;
+    c.lineId = L2;
+    c.alarming = true;
+    m = asMap(u.plan({a, c}, {{L1, "First floor"}}, g, 0, false));
+    CHECK(has(m, "devices/3/alarm", "true") && has(m, "devices/3/line_id", "1234") && has(m, "lines/2119672224/device_count", "1"));
+    for (const auto &kv : m)
+        CHECK(kv.first.compare(0, 11, "lines/1234/") != 0);
+    // it is adopted: it appears with its detector ...
+    m = asMap(u.plan({a, c}, {{L1, "First floor"}, {L2, "Basement"}}, g, S, false));
+    CHECK(m.size() == 5 && has(m, "lines/1234/name", "Basement") && has(m, "lines/1234/device_count", "1"));
+    CHECK(has(m, "lines/1234/alarm", "true") && has(m, "lines/1234/alarming_count", "1") && has(m, "lines/1234/fault_count", "1"));
+    // ... and is cleared when it is not registered any more, with the detector still on it
+    m = asMap(u.plan({a, c}, {{L1, "First floor"}}, g, 2 * S, false));
+    CHECK(m.size() == 5 && has(m, "lines/1234/name", "") && has(m, "lines/1234/device_count", "") && has(m, "lines/1234/alarm", ""));
 }
 
 static void testSweep()
@@ -374,7 +396,7 @@ static void testSweep()
     // the tree knows detectors 1 and 2 on one line; the broker also has topics of detector 3 and of another line
     Tree t;
     Globals g;
-    t.plan({dev(1), dev(2)}, NO_NAMES, g, 0, true);
+    t.plan({dev(1), dev(2)}, ONE_LINE, g, 0, true);
     auto m = asMap(t.sweep({1, 2, 3}, {2119672224u, 1234}));
     CHECK(m.size() == (size_t)T_COUNT + L_COUNT);
     CHECK(has(m, "devices/3/alarm", "") && has(m, "devices/3/serial/radio", "") && has(m, "devices/3/rssi", ""));
@@ -382,7 +404,7 @@ static void testSweep()
     CHECK(m.find("devices/1/alarm") == m.end() && m.find("lines/2119672224/name") == m.end());
     // nothing left over: nothing to do; the sweep does not change what the tree knows
     CHECK(t.sweep({1, 2}, {2119672224u}).empty() && t.sweep({}, {}).empty());
-    CHECK(t.plan({dev(1), dev(2)}, NO_NAMES, g, S, false).empty());
+    CHECK(t.plan({dev(1), dev(2)}, ONE_LINE, g, S, false).empty());
     // a tree that published nothing yet knows nobody: everything found is a leftover
     Tree fresh;
     CHECK(fresh.sweep({1}, {}).size() == (size_t)T_COUNT);
@@ -402,7 +424,7 @@ static void testAlarmsFirst()
     g.alarmingCount = 1;
     DeviceSnapshot a = dev(1), b = dev(2);
     b.alarming = true;
-    std::vector<Message> m = t.plan({a, b}, NO_NAMES, g, 0, true);
+    std::vector<Message> m = t.plan({a, b}, ONE_LINE, g, 0, true);
     const size_t total = m.size();
     alarmsFirst(m);
     CHECK(m.size() == total && total == 2 * T_COUNT + L_COUNT + Tree::GLOBAL_COUNT);

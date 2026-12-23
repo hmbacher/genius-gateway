@@ -1,9 +1,10 @@
 """Removing smoke detectors and alarm lines while Home Assistant cannot be told.
 
 The gateway tells Home Assistant over MQTT that something is gone. With the integration on and MQTT switched
-on but the broker not connected it cannot, and nothing makes up for it later: the device stays in Home
-Assistant. So the pages warn before the removal - they name what would stay behind, and the action can be
-aborted - and the REST API says "haInformed": false in its answer.
+on but the broker not connected it cannot. It makes up for it after the next connect (test_ha_leftovers.py) -
+unless nothing of the kind is left on the gateway: then the device stays in Home Assistant. So the pages warn
+before the removal - they name what would stay behind and for how long, and the action can be aborted - and
+the REST API says "haInformed": false in its answer.
 
 Dev-GG gets a broker address nobody answers at for the time of the tests (on the MQTT page, as the suite
 changes MQTT settings: the form is never read over REST, the host of the broker never printed) and its own
@@ -15,7 +16,7 @@ import time
 
 import pytest
 
-from bench import testdata
+from bench import haid, testdata
 from bench.cleanup import leftovers_of_made_up_devices, remove_test_data
 from bench.env import Secret
 from bench.webui import CLICK_IN_ROW, DIALOG, ROWS
@@ -63,7 +64,7 @@ def mqtt_form(webui, page):
 def set_host(webui, page, host):
     form = mqtt_form(webui, page)
     page.locator(HOST).fill(host)
-    form.get_by_role("button", name="Apply Settings").click()
+    form.get_by_role("button", name="Apply", exact=True).click()
     page.wait_for_timeout(2000)
 
 
@@ -76,7 +77,7 @@ def clear_leftovers(broker, dev_gg):
 
 
 @pytest.fixture(scope="module")
-def made_up(webui, admin, dev_gg, broker, ha_or_none):
+def made_up(webui, admin, dev_gg, broker, ha_or_none, register_lines):
     """Made-up smoke detectors and alarm lines on a Dev-GG that is connected and announces to Home Assistant."""
     if not connected(dev_gg):
         pytest.skip("Dev-GG is not connected to MQTT")
@@ -85,12 +86,12 @@ def made_up(webui, admin, dev_gg, broker, ha_or_none):
     if any(not testdata.is_made_up(d) for d in dev_gg.devices()):
         pytest.skip("Dev-GG has real smoke detectors - the import in these tests would replace them")
     lines = dev_gg.lines()
-    if any(not testdata.is_test_line(line["id"]) for line in lines):
-        pytest.skip("Dev-GG has real alarm lines - the tests replace the list of lines")
+    if any(line.get("registered") and not testdata.is_test_line(line["id"]) for line in lines):
+        pytest.skip("Dev-GG has real registered alarm lines - the tests replace the lines of the gateway")
     for device_id, location in LOCATIONS.items():
         dev_gg.put_device(testdata.detector(device_id, location))
         time.sleep(1)
-    dev_gg.set_lines(lines + [testdata.alarm_line(name, line_id) for line_id, name in LINE_NAMES.items()])
+    register_lines(lines + [testdata.alarm_line(name, line_id) for line_id, name in LINE_NAMES.items()])
     time.sleep(10)  # announced to Home Assistant
     form = mqtt_form(webui, admin)
     state = {"host": Secret(admin.locator(HOST).input_value()), "lines": lines}
@@ -165,9 +166,9 @@ def test_delete_warns_names_the_detector_and_can_be_aborted(webui, admin, dev_gg
     open_list(webui, admin)
     dialog, text = ask_to_delete(admin, LOCATIONS[ONE])
     warning = " ".join(dialog.locator(WARNING).inner_text().split())
-    assert warning == ("Home Assistant cannot be told right now - the MQTT connection is down. It will keep the "
-                       "smoke detector %s until you remove it there by hand. Abort and try again once MQTT is "
-                       "connected, or go on." % LOCATIONS[ONE])
+    assert warning == ("Home Assistant cannot be told right now - the MQTT connection is down. It keeps the "
+                       "smoke detector %s until the gateway is connected again and removes it there. Abort and "
+                       "try again once MQTT is connected, or go on." % LOCATIONS[ONE])
     dialog.get_by_role("button", name="Abort", exact=True).click()
     admin.wait_for_timeout(1500)
     assert dev_gg.device(ONE) is not None, "aborted: still there"
@@ -194,8 +195,8 @@ def test_delete_all_names_every_detector(webui, admin, dev_gg, cut_off):
     dialog = admin.locator(DIALOG, has_text="Delete all smoke detectors")
     dialog.wait_for(timeout=10000)
     warning = " ".join(dialog.locator(WARNING).inner_text().split())
-    assert "It will keep the smoke detectors %s, %s until you remove them there by hand" % (
-        LOCATIONS[THREE], LOCATIONS[FOUR]) in warning
+    assert ("It keeps the smoke detectors %s, %s until you remove them there by hand - with no smoke detector "
+            "left, the gateway clears nothing." % (LOCATIONS[THREE], LOCATIONS[FOUR])) in warning
     dialog.get_by_role("button", name="Cancel", exact=True).click()
     admin.wait_for_timeout(1500)
     assert sorted(d["id"] for d in dev_gg.devices()) == [THREE, FOUR]
@@ -210,7 +211,8 @@ def test_import_that_drops_a_detector_asks_first(webui, admin, dev_gg, cut_off, 
     dialog.wait_for(timeout=10000)
     text = " ".join(dialog.inner_text().split())
     assert "The import removes 1 smoke detector of the gateway that is not in the file." in text
-    assert "It will keep the smoke detector %s until you remove it there by hand" % LOCATIONS[FOUR] in text
+    assert ("It keeps the smoke detector %s until the gateway is connected again and removes it there"
+            % LOCATIONS[FOUR]) in text
     dialog.get_by_role("button", name="Cancel", exact=True).click()
     admin.wait_for_timeout(1500)
     assert sorted(d["id"] for d in dev_gg.devices()) == [THREE, FOUR], "cancelled: nothing was imported"
@@ -250,7 +252,8 @@ def test_line_delete_warns_and_can_be_aborted(webui, admin, dev_gg, cut_off):
     dialog = admin.locator(DIALOG, has_text="Confirm deletion")
     dialog.wait_for(timeout=10000)
     warning = " ".join(dialog.locator(WARNING).inner_text().split())
-    assert "It will keep the alarm line %s until you remove it there by hand" % LINE_NAMES[LINE_A] in warning
+    assert ("It keeps the alarm line %s until the gateway is connected again and removes it there"
+            % LINE_NAMES[LINE_A]) in warning
     dialog.get_by_role("button", name="Abort", exact=True).click()
     admin.wait_for_timeout(1500)
     assert LINE_A in [line["id"] for line in dev_gg.lines()]
@@ -264,7 +267,8 @@ def test_lines_from_a_file_name_what_home_assistant_keeps(webui, admin, dev_gg, 
     dialog.wait_for(timeout=10000)
     text = " ".join(dialog.inner_text().split())
     assert "Removed - not in the file: %s (%d)" % (LINE_NAMES[LINE_B], LINE_B) in text
-    assert "It will keep the alarm line %s until you remove it there by hand" % LINE_NAMES[LINE_B] in text
+    assert ("It keeps the alarm line %s until the gateway is connected again and removes it there"
+            % LINE_NAMES[LINE_B]) in text
     dialog.get_by_role("button", name="Abort", exact=True).click()
     admin.wait_for_timeout(1500)
     assert LINE_B in [line["id"] for line in dev_gg.lines()]
@@ -280,30 +284,26 @@ def test_rest_answer_for_lines_says_home_assistant_was_not_informed(dev_gg, cut_
     assert "haInformed" not in dev_gg.get("/rest/alarm-lines"), "and it is no part of the list"
 
 
-# -- connected again: what stayed behind, and that the advice of the warning works ---------------------------------
+# -- connected again: the gateway makes up for the removals - and where it does not, the advice of the warning works --
+
+
+def test_gateway_clears_after_the_connect_what_was_removed_meanwhile(broker, dev_gg, connected_again):
+    """One detector and two lines are left on the gateway: it clears on the broker what it no longer has."""
+    def left():
+        return leftovers_of_made_up_devices(broker.retained("homeassistant/#", 5), dev_gg.mac_id)
+    # state topics (.../genius-<id>/...) and discovery configs (.../genius-<id>-<mac>/...)
+    gone = [form % d for d in (ONE, TWO, FOUR) for form in ("/genius-%d/", "/genius-%d-")] + \
+           ["/genius-alarmline-%d/" % LINE_C, "/genius-alarmline-%d-" % LINE_C]
+    assert wait(lambda: not [t for t in left() if any(g in t for g in gone)], timeout=45), left()
+    kept = broker.retained("homeassistant/+/%s/+/config" % haid.detector(THREE), 4)
+    assert [t for t, payload in kept.items() if payload], "what the gateway still has stays announced"
 
 
 @pytest.mark.ha
-def test_home_assistant_kept_what_was_removed_meanwhile(ha, broker, dev_gg, connected_again):
-    """Nothing makes up for the removals: the detectors and the line are still devices in Home Assistant."""
+def test_home_assistant_drops_what_was_removed_meanwhile(ha, connected_again):
     for device_id in (ONE, TWO, FOUR):
-        assert ha.entity_by_unique_id("genius-%d_smoke" % device_id) is not None, device_id
-    left = leftovers_of_made_up_devices(broker.retained("homeassistant/#", 5), dev_gg.mac_id)
-    assert any("/genius-%d/" % ONE in topic for topic in left)
-    assert any("/genius-alarmline-%d/" % LINE_C in topic for topic in left)
-
-
-@pytest.mark.ha
-def test_removing_the_device_in_home_assistant_by_hand_is_for_good(ha, broker, connected_again):
-    """What the warning advises: the device is removed in Home Assistant - and does not come back, because
-    Home Assistant clears the announcement on the broker with it."""
-    device = next(d for d in ha.devices() if "genius-%d" % ONE in json.dumps(d.get("identifiers")))
-    for entry in device["config_entries"]:
-        ha.call(type="config/device_registry/remove_config_entry", device_id=device["id"], config_entry_id=entry)
-    assert wait(lambda: ha.entity_by_unique_id("genius-%d_smoke" % ONE) is None, timeout=30)
-    time.sleep(5)
-    assert not [t for t, payload in broker.retained("homeassistant/+/genius-%d/+/config" % ONE, 4).items() if payload]
-    assert not [d for d in ha.devices() if "genius-%d" % ONE in json.dumps(d.get("identifiers"))]
+        assert wait(lambda: ha.entity_by_unique_id(haid.detector(device_id) + "_smoke") is None, timeout=30), device_id
+    assert ha.entity_by_unique_id(haid.detector(THREE) + "_smoke") is not None, "the detector still on the gateway stays"
 
 
 def test_connected_again_no_warning(webui, admin, dev_gg, connected_again):
@@ -312,6 +312,37 @@ def test_connected_again_no_warning(webui, admin, dev_gg, connected_again):
     assert dialog.locator(WARNING).count() == 0 and "Home Assistant" not in text
     dialog.get_by_role("button", name="Abort", exact=True).click()
     assert dev_gg.request("POST", "/rest/gateway-devices/device/delete", json={"id": THREE}).json() == {"success": True}
+
+
+@pytest.mark.ha
+def test_with_no_detector_left_the_device_stays_until_removed_by_hand(webui, admin, ha, broker, dev_gg,
+                                                                      connected_again):
+    """The case the gateway does not make up for: the last smoke detector is removed while it is cut off. An
+    emptied list cannot be told from a lost one, so nothing is cleared after the connect. What the warning
+    advises works: the device is removed in Home Assistant - and does not come back, because Home Assistant
+    clears the announcement on the broker with it."""
+    assert dev_gg.devices() == [], "the test before removed the last smoke detector"
+    smoke = haid.detector(FIVE) + "_smoke"
+    dev_gg.put_device(testdata.detector(FIVE, LOCATIONS[FIVE]))
+    assert wait(lambda: ha.entity_by_unique_id(smoke) is not None, timeout=30), "announced to Home Assistant"
+
+    set_host(webui, admin, UNREACHABLE)
+    assert wait(lambda: not connected(dev_gg), timeout=40), "the connection is given up"
+    time.sleep(3)
+    answer = dev_gg.request("POST", "/rest/gateway-devices/device/delete", json={"id": FIVE}).json()
+    assert answer == {"success": True, "haInformed": False}
+    set_host(webui, admin, connected_again["host"])
+    assert wait(lambda: connected(dev_gg), timeout=90), "connected to its broker again"
+    time.sleep(25)  # longer than the gateway takes to publish everything and to look for what is left
+
+    assert ha.entity_by_unique_id(smoke) is not None, "with no smoke detector left the gateway clears nothing"
+    device = next(d for d in ha.devices() if ["mqtt", haid.detector(FIVE)] in d.get("identifiers", []))
+    for entry in device["config_entries"]:
+        ha.call(type="config/device_registry/remove_config_entry", device_id=device["id"], config_entry_id=entry)
+    assert wait(lambda: ha.entity_by_unique_id(smoke) is None, timeout=30)
+    time.sleep(5)
+    assert not [t for t, payload in broker.retained("homeassistant/+/%s/+/config" % haid.detector(FIVE), 4).items() if payload]
+    assert not [d for d in ha.devices() if ["mqtt", haid.detector(FIVE)] in d.get("identifiers", [])]
 
 
 def test_no_page_errors(webui):

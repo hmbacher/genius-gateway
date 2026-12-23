@@ -32,11 +32,11 @@ OLD_MODULE, OLD_LOCATION = 900233, "Regression TX old FM Basis"  # entered by ha
 
 
 @pytest.fixture(scope="module")
-def lines(dev_gg, ha_or_none, serial_log):
+def lines(dev_gg, ha_or_none, serial_log, register_lines):
     if not serial_log.available:
         pytest.skip("what the gateway sends is read from its serial log (DEV_GG_SERIAL_PORT)")
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line(name, line_id, source, code)
-                                       for line_id, name, source, code, _ in LINES])
+    register_lines(dev_gg.lines() + [testdata.alarm_line(name, line_id, source, code)
+                                     for line_id, name, source, code, _ in LINES])
     time.sleep(1)
     for device_id, location in DETECTORS:
         dev_gg.put_device(testdata.read_out_detector(device_id, location, RM_FM_PRO_X, FROM_DETECTORS, "A", 3))
@@ -93,13 +93,14 @@ def test_line_setting_changed_by_hand_is_used_at_once(dev_gg, serial_log, lines)
 def test_unknown_line_is_refused(dev_gg, lines):
     unknown = testdata.TEST_LINE + 0x1F
     assert unknown not in [line["id"] for line in dev_gg.lines()]
-    assert dev_gg.request("POST", ACTIONS, json={"lineId": unknown, "action": "line-test-stop"}).status_code == 500
+    assert dev_gg.request("POST", ACTIONS, json={"lineId": unknown, "action": "line-test-stop"}).status_code == 404
 
 
-def test_line_test_follows_the_rotary_position_of_an_old_module(dev_gg, serial_log, simulator, lines):
+def test_line_test_follows_the_rotary_position_of_an_old_module(dev_gg, serial_log, simulator, lines,
+                                                                register_lines):
     """An old module entered by hand as A.0 sends A.1 in its packets. Before its first packet the gateway sends
     the line test for A.0 - which modules set to A.1 ignore -, afterwards for A.1."""
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression TX: old module", OLD_LINE)])
+    register_lines(dev_gg.lines() + [testdata.alarm_line("Regression TX: old module", OLD_LINE)])
     dev_gg.put_device(testdata.read_out_detector(OLD_MODULE, OLD_LOCATION, RM_FM_BASIS, OLD_LINE, "A", 0, manual=True))
     time.sleep(2)
     try:

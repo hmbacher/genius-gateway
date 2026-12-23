@@ -124,7 +124,8 @@ CC1101PinsService::CC1101PinsService(ESP32SvelteKit *sveltekit) : _httpEndpoint(
                                                                                  this,
                                                                                  sveltekit->getSocket(),
                                                                                  CC1101_PINS_EVENT,
-                                                                                 false), // reports only: changing the pins is for administrators (REST)
+                                                                                 false, // reports only: changing the pins is for administrators (REST)
+                                                                                 AuthenticationPredicates::IS_ADMIN), // ... and so is reading them
                                                                   _fsPersistence(CC1101Pins::read,
                                                                                  CC1101Pins::update,
                                                                                  this,

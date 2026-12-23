@@ -209,8 +209,10 @@ export type ConfigCheckResponder = {
 	lineId: number;
 	/** Response status/capability byte. */
 	status: number;
-	/** Line code of the responder: position of its rotary switches (high nibble = letter A–H, low nibble = number 0–9). */
+	/** A byte of the answer (offset 30), as received. Not the line code: FM Basis X modules (A.0) send 0x28 or 0x29. */
 	groupLine: number;
+	/** Best signal at which the module heard the probe, in dBm, as its answers tell; missing if they do not. */
+	gwRssi?: number;
 };
 
 /** Payload of the `config-check-probe` WebSocket event. */
@@ -680,6 +682,14 @@ export type AlarmLine = {
 	lineCodeSource?: number;
 	/** Line setting (line code, see lib/genius/line.ts) unless the source is automatic. */
 	lineCode?: number;
+	/** Colour of the line (#rrggbb): proposed by the gateway, or set by the user. */
+	color?: string;
+	/**
+	 * The line is one of the gateway. A line that is not was only heard, created or imported: no
+	 * actions, nothing in Home Assistant, until it is adopted. Told by the gateway, never taken
+	 * from a request or a file.
+	 */
+	registered?: boolean;
 };
 
 export type AlarmLines = {
@@ -748,6 +758,8 @@ export type CC1101ProbeResult = {
 
 export type WSLoggerSettings = {
 	wsLoggerEnabled: boolean;
+	/** A logger token exists (the token itself: GET /rest/wslogger/token, administrators). */
+	accessTokenSet?: boolean;
 };
 
 /** One client connected to the WebSocket logger (GET /rest/wslogger/clients). */
@@ -760,6 +772,10 @@ export type WSLoggerClient = {
 	name?: string;
 	/** User-Agent of the connection request. */
 	userAgent?: string;
+	/** User whose access token the client connected with. */
+	user?: string;
+	/** The client connected with the logger token. */
+	loggerToken?: boolean;
 	/** Age of the connection when the list was made. */
 	connectedMs: number;
 	/** Radio packets sent to the client, every repetition counted. */
@@ -827,4 +843,77 @@ export type ReportSettings = {
 	propertyName: string;
 	propertyAddress: string;
 	customerName: string;
+};
+
+/** Log settings (GET/POST /rest/logSettings, administrators). Levels: 0 off, 1 error ... 5 verbose. */
+export type LogSettings = {
+	/** What the firmware logs at all (1-5). */
+	level: number;
+	serial_level: number;
+	file_level: number;
+	syslog_level: number;
+	syslog_host: string;
+	syslog_port: number;
+	/** What users without administrator rights may read. */
+	guest_level: number;
+	/** Read only: the highest level the firmware was built with - levels above it are stored as this one. */
+	max_level?: number;
+};
+
+/** A log line as the gateway sends it: number, milliseconds since the start, level, "tag: message". */
+export type LogLine = [number, number, number, string];
+
+/** GET /rest/log?after=<number> */
+export type LogRead = {
+	/** The level of the firmware. */
+	level: number;
+	/** The highest level the caller may read; 0: none. */
+	allowed: number;
+	/** Milliseconds since the start of the gateway, now. */
+	now: number;
+	lines: LogLine[];
+	/** The `after` of the next request. */
+	next: number;
+	/** There are more lines than this answer holds. */
+	more: boolean;
+};
+
+/** Events "log" (administrators) and "log-guest": the lines after `prev` up to `last`. */
+export type LogEvent = {
+	prev: number;
+	last: number;
+	now: number;
+	lines: LogLine[];
+};
+
+/** GET /rest/log/status (administrators) */
+export type LogStatus = {
+	active: boolean;
+	level: number;
+	newest: number;
+	/** Lines stored since the start: error, warning, info, debug, verbose. */
+	lines: number[];
+	overwritten: number;
+	cut: number;
+	from_isr: number;
+	limited: number;
+	serial: { skipped: number };
+	file: {
+		files: number;
+		bytes: number;
+		max_bytes: number;
+		writes: number;
+		dropped: number;
+		/** Lines stored - missing while the gateway still counts those a start found. */
+		lines?: number;
+		/** Error and warning lines stored - missing like `lines`. */
+		errors?: number;
+		warnings?: number;
+		/** Time of the oldest stored line as written there, "" if none. */
+		since: string;
+		/** The stored log reached its size: the oldest lines make room for new ones. */
+		rotating: boolean;
+	};
+	syslog: { address: string; sent: number; dropped: number };
+	event_lines: number;
 };

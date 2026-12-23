@@ -20,9 +20,9 @@ ON = {"state": "ok", "mode": "rx", "configured": True, "offRemaining": 0}
 
 
 @pytest.fixture(scope="module")
-def detector(dev_gg, made_up):
+def detector(dev_gg, made_up, register_lines):
     made_up(testdata.detector(DEVICE, "Regression Radio Off"))
-    dev_gg.set_lines(dev_gg.lines() + [testdata.alarm_line("Regression radio off")])
+    register_lines(dev_gg.lines() + [testdata.alarm_line("Regression radio off")])
     time.sleep(2)
     yield DEVICE
     dev_gg.post(RADIO, {"on": True})

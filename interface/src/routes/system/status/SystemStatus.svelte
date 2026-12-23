@@ -6,6 +6,7 @@
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import InfoDialog from '$lib/components/InfoDialog.svelte';
 	import SettingsCard from '$lib/components/SettingsCard.svelte';
+	import ApplyRow from '$lib/components/ApplyRow.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
@@ -414,21 +415,22 @@
 		{/await}
 	</div>
 
-	<div class="mt-4 flex flex-wrap justify-end gap-2">
-		{#if page.data.features.sleep}
-			<button class="btn btn-primary inline-flex items-center" onclick={confirmSleep}
-				><Sleep class="mr-2 h-5 w-5" /><span>Sleep</span></button
-			>
-		{/if}
-		{#if !page.data.features.security || $user.admin}
+	<!-- The row of the other settings cards: a line, then the buttons on the right. Not for a guest, who has none -->
+	{#if !page.data.features.security || $user.admin}
+		<ApplyRow>
+			{#if page.data.features.sleep}
+				<button class="btn btn-primary inline-flex items-center" onclick={confirmSleep}
+					><Sleep class="mr-2 h-5 w-5" /><span>Sleep</span></button
+				>
+			{/if}
 			<button class="btn btn-primary inline-flex items-center" onclick={confirmRestart}
 				><Power class="mr-2 h-5 w-5" /><span>Restart</span></button
 			>
 			<button class="btn btn-secondary inline-flex items-center" onclick={confirmReset}
 				><FactoryReset class="mr-2 h-5 w-5" /><span>Factory Reset</span></button
 			>
-		{/if}
-	</div>
+		</ApplyRow>
+	{/if}
 </SettingsCard>
 
 {#if restartState !== 'idle'}

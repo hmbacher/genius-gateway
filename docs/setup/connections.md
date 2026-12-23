@@ -85,7 +85,7 @@ When enabled, the broker discards all information about previous sessions when t
 
 **Applying Changes**
 
-Click **Apply Settings** to save and apply the MQTT configuration. The device will reconnect to the MQTT broker with the new settings.
+Click **Apply** to save and apply the MQTT configuration. The device will reconnect to the MQTT broker with the new settings.
 
 ### :tabler-smart-home: Home Assistant Integration {#home-assistant-integration}
 
@@ -195,12 +195,27 @@ The option needs Home Assistant 2025.10 or newer, which introduced `default_enti
     - **Home Assistant does not confirm the rename.** MQTT discovery has no acknowledgement, so the gateway knows that the new IDs were sent, not that they were applied. The progress dialog therefore ends with *Sent to Home Assistant*.
     - **Home Assistant must be running.** The gateway can only tell whether the MQTT broker is reachable, not whether Home Assistant is listening. If a rename is sent while the broker is up but Home Assistant is down, Home Assistant misses the removal, finds the entities still registered when it starts again and keeps the old IDs. The gateway does not repeat the rename in this case. Use *Recreate entity IDs* on the device page in Home Assistant, or change the location once more.
 
-**Applying Changes**
+#### Several gateways on one Home Assistant {#several-gateways}
 
-Click **Apply Settings** to save. Changes take effect immediately - if MQTT is connected, updated discovery messages are published automatically. Disabling the integration removes the device from Home Assistant immediately (see warning above).
+Several gateways can use one MQTT broker and one Home Assistant. Each gateway announces its smoke detectors and alarm lines as devices of its own: a smoke detector that two gateways have registered - one per floor that both receive it, or a second gateway for tests - appears twice in Home Assistant, once below each gateway, and each of the two shows what its gateway receives. Nothing has to be set for that. Both gateways ask for the same entity IDs for such a device; Home Assistant appends `_2` to those of the gateway it registers second.
 
-!!! abstract "MQTT Topics Reference"
-    See [Home Assistant Auto-Discovery](../api/mqtt-topics.md#home-assistant-auto-discovery) for topic structure and payload formats.
+!!! warning "The update to v1.8.0 re-creates the smoke detectors and alarm lines in Home Assistant"
+    Up to v1.7.0 a smoke detector or an alarm line was one device in Home Assistant, whichever gateway announced it. If two gateways had the same one, Home Assistant showed what the gateway that announced it last received, and an alarm only the other gateway received did not arrive there. From v1.8.0 on every gateway announces them with its MAC address in their IDs (see [Home Assistant Auto-Discovery](../api/mqtt-topics.md#sub-device-ids)).
+
+    At its first MQTT connect after the update the gateway removes its smoke detectors and alarm lines from Home Assistant and announces them again a few seconds later. This happens by itself, on every gateway, also if it is the only one. The gateway device and its own entities are not touched.
+
+    - **Kept:** the MQTT topics of the states and commands, and what is stored on the gateway.
+    - **Entity IDs - kept only if Home Assistant builds the same ones again.** The new entities get their IDs like those of any new device: Home Assistant builds them from the names it has now - area, device and entity name, in the way its current version does it - or, with *Update entity IDs when a detector's location changes* enabled, takes the ones the gateway asks for, built from the location and the entity name. An entity keeps its ID if that is how its ID was built, from the names of today. Its ID **changes** if the location of the detector or the name of the alarm line was changed after Home Assistant first registered it, if that option was switched on or off since, if the ID was changed in Home Assistant, or if the Home Assistant version of that time built IDs differently. The recorded history stays with the old ID, and automations, scripts and dashboards that use it have to be changed - or the new entity is given the old ID in Home Assistant by hand.
+    - **Lost:** what was set for these devices and entities in Home Assistant itself: a name changed there, another area, labels, an icon, entities that were disabled or hidden.
+    - **To be updated by hand:** automations and scripts that use a *device* trigger, condition or action of a smoke detector or an alarm line. They refer to the removed device.
+
+    **Before the update**, note the entity IDs of the smoke detectors and alarm lines (*Settings > Devices & services > Entities*, filtered by the MQTT integration), so that they can be compared afterwards. Entity IDs of the form `sensor.<location>_<entity>` - `sensor.living_room_alarm_line` - are the ones the gateway asks for with *Update entity IDs when a detector's location changes*: switch that option on before updating if it is off, and they stay.
+
+    **Home Assistant must be running and connected to the broker during the update.** If it is not, it misses the removal, keeps the old devices and gives the entities of the new ones IDs that end with `_2`. In that case delete the old devices in Home Assistant and use *Recreate entity IDs* on the new ones.
+
+    If two gateways had the same smoke detector or alarm line, the gateway Home Assistant followed for it keeps the entity IDs and the other one gets those with `_2`. Update all gateways on the broker: a gateway that stays on v1.7.0 announces such a device again only at its next MQTT connect.
+
+    Going back to v1.7.0 or older is covered in [Going Back to an Older Firmware](system.md#going-back-to-an-older-firmware).
 
 #### Related Documentation
 
@@ -301,4 +316,4 @@ Select your local timezone from the dropdown list. The device uses this to conve
 
 #### Applying Changes
 
-Click **Apply Settings** to save and apply the NTP configuration. The device will apply the new timezone and NTP server settings immediately and begin time synchronization.
+Click **Apply** to save and apply the NTP configuration. The device will apply the new timezone and NTP server settings immediately and begin time synchronization.

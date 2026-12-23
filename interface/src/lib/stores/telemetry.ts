@@ -57,6 +57,21 @@ function createTelemetry() {
 					error: data.error 
 				}
 			}));
+		},
+		/**
+		 * An update could not be started and the device reported nothing about it (the request
+		 * was turned away before it reached the update): the update dialog shows this message
+		 * instead of waiting for a report that does not come. A report of the device wins.
+		 */
+		otaStartFailed: (message: string) => {
+			update((telemetry_data) =>
+				telemetry_data.ota_status.status === 'none'
+					? {
+							...telemetry_data,
+							ota_status: { ...telemetry_data.ota_status, status: 'error', progress: 0, error: message }
+						}
+					: telemetry_data
+			);
 		}
 	};
 }

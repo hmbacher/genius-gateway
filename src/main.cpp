@@ -88,7 +88,13 @@ void init_nvs()
 /// Setup ESP32 application - initialize serial, NVS, and services
 void setup()
 {
-    // start serial and filesystem
+    // From here on every log line goes into a buffer in RAM instead of straight to the serial
+    // port, and from there to wherever the log settings send it (LogService)
+    LogBuffer::begin();
+
+    // start serial and filesystem. The log is printed in pieces the port takes without waiting,
+    // so it needs room for more than the 256 bytes it has by default.
+    Serial.setTxBufferSize(4096);
     Serial.begin(SERIAL_BAUD_RATE);
 
     // Initialize NVS flash storage
@@ -100,11 +106,13 @@ void setup()
     // Increase stack size to handle larger headers
     server.config.stack_size = 8192;  // Default is 4096
     // Allow more simultaneous connections  
-    server.config.max_open_sockets = 13;  // Default is 7, increased for SPA parallel loading
+    server.config.max_open_sockets = 16;  // Default is 7. Several pages and tools at once; lwIP has 24 sockets (platformio.ini)
     // Enable LRU purge to automatically close idle connections when needed
     server.config.lru_purge_enable = true;  // Critical for handling multiple parallel requests
-    // Increase max header length
-    server.config.max_req_hdr_len = 2048; // Default is 1024
+    // All header fields of a request together. A browser behind a reverse proxy sends, with every request,
+    // the cookies of all services of that domain and what the proxy adds: 2 KB were not enough for that.
+    // The server takes the memory as the headers come in, so a request with few headers costs no more.
+    server.config.max_req_hdr_len = 8192; // Default is 1024
     // Increase max URI length
     server.config.max_uri_len = 1024; // Default is 512
     // Enable SO_LINGER so that close() on each session socket blocks

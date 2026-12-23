@@ -1,4 +1,5 @@
-# Builds and runs the host-side unit tests (needs a C++17 compiler: MSVC via vcvars64.bat, or g++/clang on PATH).
+# Builds and runs the host-side unit tests (needs a C++17 compiler: MSVC via vcvars64.bat, or g++/clang on PATH),
+# then the test of the acoustic decoder (needs Node.js).
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -6,7 +7,7 @@ try {
     New-Item -ItemType Directory -Force $out | Out-Null
     $failed = $false
     # test -> the sources of src/ it needs besides the headers
-    $tests = [ordered]@{ 'test_tree' = @(); 'test_packets' = @('GeniusPacket.cpp'); 'test_status' = @() }
+    $tests = [ordered]@{ 'test_tree' = @(); 'test_packets' = @('GeniusPacket.cpp'); 'test_status' = @(); 'test_survey' = @() }
     foreach ($name in $tests.Keys) {
         $sources = @("$name.cpp") + @($tests[$name] | ForEach-Object { "../../src/$_" })
         if (Get-Command g++ -ErrorAction SilentlyContinue) {
@@ -22,5 +23,8 @@ try {
         & "$out/$name.exe"
         if ($LASTEXITCODE -ne 0) { $failed = $true }
     }
+    Write-Host '== test_acoustic_decoder'
+    node --test test_acoustic_decoder.mjs
+    if ($LASTEXITCODE -ne 0) { $failed = $true }
     exit ([int]$failed)
 } finally { Pop-Location }
