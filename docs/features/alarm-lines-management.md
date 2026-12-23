@@ -107,7 +107,7 @@ Below the alarm lines of the gateway the page lists the ones that are **not regi
 - **Heard on the radio**: every alarm line named in a radio packet the gateway receives - an alarm, a status change, a line test, a commissioning, the answer to a Signal Probe. Such a line is named `Line` and its ID, and carries the line setting of the packet. A notification tells when a line is heard for the first time: "An alarm line was heard. It is listed as not registered."
 - **Added by hand or imported**, until it is adopted
 
-A line that is not registered has a colour and a line setting, and the smoke detectors registered on it are named below its ID. The gateway sends nothing for it, and Home Assistant does not get it. The [MQTT value tree](../api/mqtt-topics.md#mqtt-value-tree) has only the counts of your smoke detectors on it - and nothing if none is registered on it.
+A line that is not registered has a colour and a line setting, and the smoke detectors registered on it are named below its ID. The gateway sends nothing for it, and neither Home Assistant nor the [MQTT value tree](../api/mqtt-topics.md#mqtt-value-tree) gets it. Your smoke detectors on it are published as before - what is missing there is the line with its sums.
 
 | Button | |
 |---|---|

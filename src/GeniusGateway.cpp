@@ -203,7 +203,7 @@ void GeniusGateway::begin()
     _geniusDevices.addUpdateHandler([this](const String &originId)
                                     { _alarmLines.refreshLineCodeCache(); },
                                     false);
-    /* MQTT value tree: its per-line topics carry the names of the alarm lines */
+    /* MQTT value tree: it has topics for the registered alarm lines, with their names */
     _geniusDevices.setLineNameProvider([this]()
                                        {
                                            std::vector<genius_tree::LineName> names;

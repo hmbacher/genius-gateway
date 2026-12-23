@@ -570,7 +570,7 @@ public:
     /// Something the tree publishes may have changed outside this service (e.g. the alarm lines)
     void treeMarkDirty() { _treeDirty = true; }
 
-    /// Where the tree gets the names of the configured alarm lines (called on the loop task, outside of our lock)
+    /// Where the tree gets the registered alarm lines and their names - it publishes no other line (called on the loop task, outside of our lock)
     void setLineNameProvider(std::function<std::vector<genius_tree::LineName>()> provider) { _treeLineNames = std::move(provider); }
 
     /// Number of devices with at least one active fault (GENIUS_STATUS_FAULT_MASK)

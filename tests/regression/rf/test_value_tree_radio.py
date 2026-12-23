@@ -18,9 +18,12 @@ SETTINGS = "/rest/alarm-publishing"
 
 
 @pytest.fixture(scope="module")
-def tree(dev_gg, broker, made_up):
+def tree(dev_gg, broker, made_up, register_lines):
     found = dev_gg.get(SETTINGS)
     made_up(testdata.detector(DEVICE, "Regression Tree Radio"))
+    # the tree has the sums of a registered alarm line only
+    register_lines([line for line in dev_gg.lines() if line["id"] != testdata.TEST_LINE]
+                   + [testdata.alarm_line("Regression Tree Radio line")])
     with broker.watch("gg-test/#", "homeassistant/+/%s/#" % haid.detector(DEVICE),
                       "homeassistant/genius-gateway-%s/genius-%d/#" % (dev_gg.mac_id, DEVICE)) as watch:
         started = time.time()

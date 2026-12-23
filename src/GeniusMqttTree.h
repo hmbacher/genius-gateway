@@ -55,6 +55,8 @@
  *   lines/<lineId>/alarming_count, fault_count, device_count    integers
  *
  * <lineId> is the alarm line ID as a decimal number, the same value as devices/<id>/line_id.
+ * Only a registered alarm line has topics: a detector on a line that is not registered keeps its
+ * own topics and is in the global sums, but there is no lines/<lineId>/ for it.
  * A value that is not known has no payload: its retained topic is cleared (empty payload).
  *
  * The tree only knows what it published since the gateway started. Retained topics of a detector
@@ -237,9 +239,9 @@ inline std::array<Value, L_COUNT> lineValues(const LineSummary &l)
 }
 
 /**
- * Sum the detectors up per alarm line. A line exists if it is configured (`names`) or if a detector
- * is assigned to it; detectors without a line (id 0) and the broadcast line (0xFFFFFFFF) are no lines.
- * Ordered by line id.
+ * Sum the detectors up per alarm line. A line exists if it is registered (`names`), with or without
+ * detectors; a detector on any other line is counted nowhere. The broadcast line (0xFFFFFFFF) and
+ * id 0 (a detector without a line) are no lines. Ordered by line id.
  */
 inline std::vector<LineSummary> summarizeLines(const std::vector<DeviceSnapshot> &devices, const std::vector<LineName> &names)
 {
@@ -255,10 +257,10 @@ inline std::vector<LineSummary> summarizeLines(const std::vector<DeviceSnapshot>
     }
     for (const DeviceSnapshot &d : devices)
     {
-        if (!valid(d.lineId))
+        auto it = lines.find(d.lineId);
+        if (it == lines.end())
             continue;
-        LineSummary &l = lines[d.lineId];
-        l.id = d.lineId;
+        LineSummary &l = it->second;
         l.devices++;
         if (d.alarming)
             l.alarming++;

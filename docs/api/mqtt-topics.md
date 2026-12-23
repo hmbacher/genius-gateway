@@ -1269,7 +1269,7 @@ The root can be changed in the [settings](../setup/connections.md#mqtt-value-tre
 | `{root}/lines/{lineId}/fault_count` | integer: detectors of the line with at least one fault |
 | `{root}/lines/{lineId}/device_count` | integer: detectors on the line |
 
-`{lineId}` is the alarm line ID as a decimal number, the same value as `devices/{id}/line_id`. A line is published if it is a registered [alarm line](../features/alarm-lines-management.md) of the gateway or if a detector is on it; a line the gateway only heard is not published; detectors without a known line and the broadcast line are not lines.
+`{lineId}` is the alarm line ID as a decimal number, the same value as `devices/{id}/line_id`. Only a registered [alarm line](../features/alarm-lines-management.md) of the gateway is published, with or without detectors on it. A line that is not registered has no topics, also if detectors of the gateway are on it: they keep their own topics under `devices/` and count in `{root}/alarm`, `{root}/alarming_count` and `{root}/fault_count`. Detectors without a known line and the broadcast line are not lines.
 
 The four status topics follow the [current status](../features/device-management.md#current-status) of the detector: a flag has a value once the detector reported it over the air or an acoustic readout delivered it, and none before - the gateway does not publish an OK that nobody confirmed.
 
